@@ -6,10 +6,21 @@ Write a natural-language evening brain-dump of what you actually accomplished. F
 
 ## Stack
 
-- **Frontend:** React + TypeScript (Vite)
-- **Backend:** Python + Django + Django REST Framework
-- **Database:** PostgreSQL
+- **Frontend:** React 19 + TypeScript + Vite 8 + Oxlint
+- **Backend:** Python 3.14 + Django 6.1 + Django REST Framework
+- **Database:** PostgreSQL 18
 - **Integrations:** Google OAuth2 & Calendar API, LLM API (Structured Outputs)
+
+## Local Development
+
+```bash
+make db        # start local PostgreSQL 18
+make setup     # venv, pip install, backend/.env, createdb, migrate, npm install
+make backend   # Django + DRF on http://127.0.0.1:8000
+make frontend  # Vite on http://localhost:5173 (proxies /api, /admin, /media, /static)
+make test      # run Django tests
+make check     # Django checks, migration drift check, oxlint, tsc + vite build
+```
 
 ## Documentation
 
