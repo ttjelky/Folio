@@ -41,15 +41,16 @@ Folio uses an LLM to parse your text into a structured daily checklist, calculat
 ### 1. `Dump` (Daily Brain-Dump & AI Synthesis)
 * **Purpose:** Primary daily capture and synthesis workspace.
 * **Input:** Large free-form text area where the user dumps everything they did and how their day went without worrying about structure.
-* **AI Processing:** LLM transforms the raw dump into two synchronized outputs:
-  1. **Structured Article** — a clean, readable, editorial narrative of the day.
-  2. **Extracted Accomplishments** — structured list of concrete completed items (with pillar, effort score, optional duration).
-* **Post-Submit View:** Displays the generated article alongside the AI-extracted items, with editing controls, daily score (`% vs 7-day rolling baseline`), and a one-click action to **sync/push to Google Calendar**.
+* **AI Processing:** LLM transforms the raw dump into three synchronized outputs:
+  1. **Day Title (`day_title`)** — a short, memorable title summarizing the day (e.g., *"Exams Sprint Day"*), used as the headline in `Calendar`, `Log`, and the article view.
+  2. **Structured Article (`article_markdown`)** — a clean, readable, editorial narrative of the day.
+  3. **Extracted Accomplishments** — structured list of concrete completed items (with pillar, effort score, optional duration).
+* **Post-Submit View:** Displays the AI-generated day title and article alongside the extracted items, with editing controls, daily score (`% vs 7-day rolling baseline`), and a one-click action to **sync/push to Google Calendar**.
 
 ### 2. `Calendar` (Google-Synced Progress Calendar)
 * **Purpose:** Visual time-based overview of execution and momentum.
 * **Sync:** Connected to Google Calendar (dedicated secondary calendar).
-* **Per-Day Display:** Shows each day's dump summary, completed items, and **daily score/rating**.
+* **Per-Day Display:** Shows each day's AI-generated **Day Title** (e.g., *"Exams Sprint Day"*), completed items/pillars, and **daily score/rating**.
 * **Per-Week Display:** Aggregates and displays a **weekly score/rating**.
 * **Navigation:** Every calendar entry links directly to the corresponding full **Dump article**.
 
@@ -81,13 +82,13 @@ Folio uses an LLM to parse your text into a structured daily checklist, calculat
 * **Models:**
   * `User` (profile, site/AI preferences, `llm_model`, `google_calendar_id` for the dedicated *"Folio — Daily Log"* calendar)
   * `Pillar` (`user`, `name`, `weight`, `sticker_slug`)
-  * `DailyLog` (`user`, `date`, `raw_brain_dump`, `article_markdown`, `total_score`, `baseline_score`, `delta_percent`, `google_event_id`)
+  * `DailyLog` (`user`, `date`, `raw_brain_dump`, `day_title`, `article_markdown`, `total_score`, `baseline_score`, `delta_percent`, `google_event_id`)
   * `ChecklistItem` (`daily_log`, `pillar`, `title`, `effort`, `duration_mins`, `is_completed`)
   * `Project` (`user`, `name`, `slug`, `description`, `status`, `created_at`, `updated_at`)
   * `ProjectChangelog` (`project`, `title`, `version_or_tag`, `raw_input`, `content_markdown`, `authoring_mode` [`ai_dump` | `manual`], `published_at`)
 * **Core Endpoints:**
   * `POST /api/google/init-calendar/` — Creates/connects the dedicated secondary Google Calendar.
-  * `POST /api/logs/parse/` — Processes raw brain-dump into a polished `article_markdown`, draft `ChecklistItems`, and preliminary `delta_percent`.
+  * `POST /api/logs/parse/` — Processes raw brain-dump into a short `day_title`, polished `article_markdown`, draft `ChecklistItems`, and preliminary `delta_percent`.
   * `POST /api/logs/{id}/sync/` — Saves edits and creates/updates the formatted event in Google Calendar.
   * `GET /api/logs/` & `GET /api/logs/{id}/` — Lists and retrieves past dumps/articles for `Log` and `Calendar`.
   * `GET /api/calendar/` — Returns calendar range data with daily dumps, accomplishments, daily scores, and weekly rollups.

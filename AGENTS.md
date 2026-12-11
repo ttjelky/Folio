@@ -15,14 +15,14 @@ Core loop:
 
 | Page | Primary Role | Core Capabilities & UX Contract |
 | :--- | :--- | :--- |
-| **`Dump`** | Daily capture & AI synthesis | Large free-form input for unstructured daily thoughts/actions. On submit, LLM generates: (1) a well-structured, readable **article** summarizing the day, and (2) **extracted accomplishment items**. Both appear on-page with edit controls, daily score, and a button to **send/sync to Google Calendar**. |
-| **`Calendar`** | Google-synced time view | Synced with Google Calendar. Shows each day's dump, accomplished items, **daily score/rating**, and **weekly score/rating**. Clicking any day/entry navigates directly to that day's full **Dump article**. |
+| **`Dump`** | Daily capture & AI synthesis | Large free-form input for unstructured daily thoughts/actions. On submit, LLM generates: (1) a short **Day Title** summarizing the day (e.g., `"Exams Sprint Day"`), (2) a well-structured, readable **article** summarizing the day, and (3) **extracted accomplishment items**. All appear on-page with edit controls, daily score, and a button to **send/sync to Google Calendar**. |
+| **`Calendar`** | Google-synced time view | Synced with Google Calendar. Each day cell displays the AI-generated **Day Title** (e.g., `"Exams Sprint Day"`), accomplished items, and **daily score/rating**, alongside a **weekly score/rating** per week. Clicking any day/entry navigates directly to that day's full **Dump article**. |
 | **`Log`** | Historical archive & progress | Stores all past dumps and long-term user progress. Enables browsing, filtering, and revisiting past days, articles, and progress metrics (including compounding trajectory). |
 | **`Projects`** | Project lifecycle & devlogs | Users create/manage projects and publish **changelog-style articles** (like game-dev patch notes / update logs) tracking each project's evolution. Supports **two authoring modes**: (1) raw brain-dump → LLM structures into a changelog article, or (2) direct manual writing with headings, lists, and formatting. |
 | **`Settings`** | Account, app & AI config | User profile, site/UI preferences, Focus Pillars (categories, weights, stickers), **LLM model configuration**, and Google Calendar integration settings. |
 
 ## 3. Core Domain Concepts & Invariants
-- **Daily Dump (`DailyLog`)**: Holds `raw_brain_dump` (immutable/editable source), `article_markdown` (LLM-organized narrative), extracted `ChecklistItem[]`, deterministic score metrics (`total_score`, `baseline_score`, `delta_percent`), and `google_event_id`.
+- **Daily Dump (`DailyLog`)**: Holds `raw_brain_dump` (immutable/editable source), `day_title` (short AI-generated title for the day, e.g. `"Exams Sprint Day"`, shown in Calendar & Log), `article_markdown` (LLM-organized narrative), extracted `ChecklistItem[]`, deterministic score metrics (`total_score`, `baseline_score`, `delta_percent`), and `google_event_id`.
 - **Scoring Math**:
   - Focus Pillars carry user-defined weights (`1.0x`–`2.5x`).
   - Each extracted task has an effort score (`1`–`5`) and optional duration.
