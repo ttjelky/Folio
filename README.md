@@ -25,3 +25,4 @@ make check     # Django checks, migration drift check, oxlint, tsc + vite build
 ## Documentation
 
 - [Project Specification & Blueprint](docs/BRIEF.md)
+- [AI Agent Context](AGENTS.md)
