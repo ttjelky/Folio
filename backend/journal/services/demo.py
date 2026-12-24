@@ -5,14 +5,13 @@ from datetime import date, timedelta
 from django.utils import timezone
 
 from journal.models import ChecklistItem, DailyLog, Pillar, Project, ProjectChangelog
-from journal.services.gcal import init_secondary_google_calendar
 from journal.services.scoring import blocks_to_markdown, ensure_default_pillars, recalculate_user_logs
 
 
 def seed_sample_notebook(user) -> dict[str, int]:
     """
     Populate a rich, realistic Folio notebook matching the Figma showcase data
-    (December 2026 logs, 28-day baseline history, inline photo blocks, and 3 devlog projects)
+    (December 2026 logs, baseline history, inline photo blocks, and 3 devlog projects)
     when requested by the user.
     """
     pillars = ensure_default_pillars(user)
@@ -39,7 +38,7 @@ def seed_sample_notebook(user) -> dict[str, int]:
         (-10, "OAuth Sync Shipped", "normal", [("Wired isolated Google Calendar creation flow", eng, 4, 85), ("20 algebra problems", study, 3, 45)]),
         (-9, "Schema Cleanup", "normal", [("Normalized ChecklistItem sort ordering", eng, 4, 80), ("30m tempo run", health, 3, 30)]),
         (-8, "Light Reading Day", "normal", [("Low-energy midweek recharge with two focused study chapters", study, 3, 55), ("Early screen-off & stretch", health, 2, 30)]),
-        (-7, "Baseline Math Lab", "normal", [("Tested 28-day rolling baseline edge cases", eng, 5, 105), ("Derivative tangent-line set", study, 3, 50)]),
+        (-7, "Baseline Math Lab", "normal", [("Tested 7-day rolling baseline edge cases", eng, 5, 105), ("Derivative tangent-line set", study, 3, 50)]),
         (-6, "Exams Sprint Day", "normal", [("Solved 40 NMT practice tasks back-to-back", study, 5, 100), ("4km evening jog", health, 3, 25)]),
         (-5, "Sunday Recovery", "normal", [("Reviewed weekly weak-spot notebook", study, 3, 50), ("Long mobility reset", health, 3, 40)]),
         (-4, "DRF API & Docs", "normal", [("Documented REST payloads for Calendar & Log", eng, 4, 85), ("Logarithmic inequalities drill", study, 3, 50)]),
@@ -60,6 +59,7 @@ def seed_sample_notebook(user) -> dict[str, int]:
         ]
         log = DailyLog.objects.create(
             user=user,
+            is_sample=True,
             date=d,
             day_type=day_type,
             authoring_mode=DailyLog.AuthoringMode.AI_DUMP,
@@ -69,8 +69,6 @@ def seed_sample_notebook(user) -> dict[str, int]:
             article_blocks=blocks,
             article_markdown=blocks_to_markdown(blocks),
             is_published=True,
-            google_event_id=f"folio-demo-{d.strftime('%Y%m%d')}",
-            synced_at=timezone.now(),
         )
         for s_idx, (t_title, p_obj, effort, mins) in enumerate(tasks):
             ChecklistItem.objects.create(
@@ -98,7 +96,7 @@ def seed_sample_notebook(user) -> dict[str, int]:
                 "text": (
                     "The afternoon centered on locking down the DailyLog serializer tests in Django. "
                     "Once the basic happy paths were green, I probed the rolling baseline calculation and "
-                    "caught two subtle edge cases when an account has fewer than fourteen logged days or skips a midweek dump."
+                    "caught two subtle edge cases when an account has fewer than seven logged days or skips a midweek dump."
                 ),
             },
             {
@@ -180,6 +178,7 @@ def seed_sample_notebook(user) -> dict[str, int]:
         )
         featured = DailyLog.objects.create(
             user=user,
+            is_sample=True,
             date=anchor,
             day_type=DailyLog.DayType.NORMAL,
             authoring_mode=DailyLog.AuthoringMode.AI_DUMP,
@@ -192,8 +191,6 @@ def seed_sample_notebook(user) -> dict[str, int]:
             article_blocks=featured_blocks,
             article_markdown=blocks_to_markdown(featured_blocks),
             is_published=True,
-            google_event_id=f"folio-demo-{anchor.strftime('%Y%m%d')}",
-            synced_at=timezone.now(),
         )
         ChecklistItem.objects.create(
             daily_log=featured,
@@ -225,19 +222,19 @@ def seed_sample_notebook(user) -> dict[str, int]:
         created_logs += 1
 
     recalculate_user_logs(user)
-    init_secondary_google_calendar(user)
 
     # Seed 3 Projects matching Figma 05 / Projects — Devlog & Changelogs
     created_projects = 0
     if not Project.objects.filter(user=user).exists():
         p_folio = Project.objects.create(
             user=user,
+            is_sample=True,
             name="Folio",
             monogram="F",
             color_theme="lavender",
             description=(
                 "Retrospective execution log and personal progress tracker — evening brain-dump to structured "
-                "daily checklist, 28-day rolling baseline math, and Google Calendar sync."
+                "daily checklist, 7-day rolling baseline math, and Google Calendar sync."
             ),
             status=Project.Status.ACTIVE,
             latest_version="v0.4.2",
@@ -257,7 +254,7 @@ def seed_sample_notebook(user) -> dict[str, int]:
                 },
                 {
                     "tag": "FIXED",
-                    "text": "Resolved 28-day rolling baseline division edge case in DailyLog serializer when a user has fewer than 14 logged days.",
+                    "text": "Resolved 7-day rolling baseline division edge case in DailyLog serializer when a user has fewer than 7 logged days.",
                 },
                 {
                     "tag": "NOTES",
@@ -267,7 +264,7 @@ def seed_sample_notebook(user) -> dict[str, int]:
             content_markdown=(
                 "### Calendar Heatmap & Serializer Hardening\n\n"
                 "- **ADDED**: Heatmap-tinted calendar day cells, weekly score sparklines, and accessible shape glyphs (● ◆ ■) for Focus Pillars.\n"
-                "- **FIXED**: Resolved 28-day rolling baseline division edge case in DailyLog serializer when a user has fewer than 14 logged days.\n"
+                "- **FIXED**: Resolved 7-day rolling baseline division edge case in DailyLog serializer when a user has fewer than 7 logged days.\n"
                 "- **NOTES**: Next milestone: wire Projects CRUD endpoints and manual Markdown toolbar with headings & checklists."
             ),
         )
@@ -297,6 +294,7 @@ def seed_sample_notebook(user) -> dict[str, int]:
 
         p_nmt = Project.objects.create(
             user=user,
+            is_sample=True,
             name="NMT Math Prep",
             monogram="N",
             color_theme="study",
@@ -321,6 +319,7 @@ def seed_sample_notebook(user) -> dict[str, int]:
 
         p_shader = Project.objects.create(
             user=user,
+            is_sample=True,
             name="Shader Sketchbook",
             monogram="S",
             color_theme="neutral",
@@ -346,3 +345,14 @@ def seed_sample_notebook(user) -> dict[str, int]:
     user.onboarding_completed = True
     user.save(update_fields=["onboarding_completed"])
     return {"logs_created": created_logs, "projects_created": created_projects}
+
+
+def remove_sample_notebook(user) -> dict[str, int]:
+    """Deletes only what `seed_sample_notebook` created."""
+    logs = DailyLog.objects.filter(user=user, is_sample=True)
+    projects = Project.objects.filter(user=user, is_sample=True)
+    counts = {"logs_removed": logs.count(), "projects_removed": projects.count()}
+    logs.delete()
+    projects.delete()
+    recalculate_user_logs(user)
+    return counts

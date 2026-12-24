@@ -7,7 +7,7 @@ Write a natural-language evening brain-dump of what you actually accomplished. F
 ## Stack
 
 - **Frontend:** React 19 + TypeScript + Vite 8 + Oxlint
-- **Backend:** Python 3.14 + Django 6.1 + Django REST Framework
+- **Backend:** Python 3.13+ + Django 6.1 + Django REST Framework
 - **Database:** PostgreSQL 18
 - **Integrations:** Google OAuth2 & Calendar API, LLM API (Structured Outputs)
 
@@ -21,6 +21,32 @@ make frontend  # Vite on http://localhost:5173 (proxies /api, /admin, /media, /s
 make test      # run Django tests
 make check     # Django checks, migration drift check, oxlint, tsc + vite build
 ```
+
+### Windows
+
+`make` is not needed. Install PostgreSQL 18 (`winget install PostgreSQL.PostgreSQL.18`), create a `folio` role with the
+`CREATEDB` right and a `folio` database that it owns, then:
+
+```powershell
+py -m venv backend\.venv
+backend\.venv\Scripts\python -m pip install -r backend\requirements.txt
+backend\.venv\Scripts\python backend\scripts\init_env.py   # creates backend\.env; put your DATABASE_URL there
+backend\.venv\Scripts\python backend\manage.py migrate
+npm --prefix frontend install
+```
+
+Run the two servers in separate terminals:
+
+```powershell
+backend\.venv\Scripts\python backend\manage.py runserver
+npm --prefix frontend run dev
+```
+
+### Google Calendar and AI
+
+Both are optional. Google sign-in and Calendar sync appear once `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set in
+`backend/.env` (see the comments in `backend/.env.example`). An AI key for Gemini, OpenAI or Claude is added in Settings
+and stored encrypted; without a key, entries are split into items by simple rules and the text stays exactly as written.
 
 ## Documentation
 

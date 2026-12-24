@@ -1,7 +1,11 @@
 asgiref==3.13.0
-Django==6.1.4
+cffi==2.1.1
+cryptography==51.0.1
 django-environ==0.14.0
+Django==6.1.4
 djangorestframework==3.18.3
-psycopg==3.3.10
 psycopg-binary==3.3.10
+psycopg==3.3.10
+pycparser==3.12
 sqlparse==0.6.1
+tzdata==2026.6

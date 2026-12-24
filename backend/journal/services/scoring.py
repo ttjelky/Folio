@@ -6,6 +6,9 @@ from typing import Any
 
 from journal.models import DailyLog, Pillar
 
+# Normal days in the rolling baseline; rest and sick days are skipped.
+BASELINE_DAYS = 7
+
 DEFAULT_PILLARS: list[dict[str, Any]] = [
     {
         "name": "Engineering",
@@ -48,7 +51,7 @@ def ensure_default_pillars(user) -> list[Pillar]:
     return created
 
 
-def compute_rolling_baseline(user, target_date: date, window_days: int = 28) -> float:
+def compute_rolling_baseline(user, target_date: date, window_days: int = BASELINE_DAYS) -> float:
     """
     Compute rolling average score across up to `window_days` preceding NORMAL days strictly before target_date.
     Rest and sick days are excluded so taking recovery days never penalizes the user's baseline.
@@ -66,10 +69,6 @@ def compute_rolling_baseline(user, target_date: date, window_days: int = 28) -> 
     if not preceding_scores:
         return 0.0
     return round(sum(float(s) for s in preceding_scores) / len(preceding_scores), 1)
-
-
-def compute_7d_baseline(user, target_date: date) -> float:
-    return compute_rolling_baseline(user, target_date, window_days=7)
 
 
 def compute_growth_delta(today_score: float, baseline_score: float, day_type: str = "normal") -> float:
@@ -95,26 +94,26 @@ def classify_pace(
             "state": "rest",
             "label": "Rest day",
             "short_label": "Rest",
-            "is_calibrating": normal_days_count < 14,
-            "calibration_days": min(normal_days_count, 14),
+            "is_calibrating": normal_days_count < BASELINE_DAYS,
+            "calibration_days": min(normal_days_count, BASELINE_DAYS),
         }
     if day_type == DailyLog.DayType.SICK:
         return {
             "state": "sick",
             "label": "Sick day",
             "short_label": "Sick",
-            "is_calibrating": normal_days_count < 14,
-            "calibration_days": min(normal_days_count, 14),
+            "is_calibrating": normal_days_count < BASELINE_DAYS,
+            "calibration_days": min(normal_days_count, BASELINE_DAYS),
         }
 
-    is_calibrating = normal_days_count < 14
+    is_calibrating = normal_days_count < BASELINE_DAYS
     if baseline_score <= 0:
         return {
             "state": "calibrating",
-            "label": f"Calibrating · {min(normal_days_count, 14)}/14d",
+            "label": f"Calibrating · {min(normal_days_count, BASELINE_DAYS)}/{BASELINE_DAYS}d",
             "short_label": "Baseline",
             "is_calibrating": True,
-            "calibration_days": min(normal_days_count, 14),
+            "calibration_days": min(normal_days_count, BASELINE_DAYS),
         }
 
     if delta_percent >= 3.0:
@@ -123,7 +122,7 @@ def classify_pace(
             "label": "Above your usual",
             "short_label": "Above",
             "is_calibrating": is_calibrating,
-            "calibration_days": min(normal_days_count, 14),
+            "calibration_days": min(normal_days_count, BASELINE_DAYS),
         }
     if delta_percent <= -8.0:
         return {
@@ -131,14 +130,14 @@ def classify_pace(
             "label": "Lighter day",
             "short_label": "Lighter",
             "is_calibrating": is_calibrating,
-            "calibration_days": min(normal_days_count, 14),
+            "calibration_days": min(normal_days_count, BASELINE_DAYS),
         }
     return {
         "state": "steady",
         "label": "Steady pace",
         "short_label": "Steady",
         "is_calibrating": is_calibrating,
-        "calibration_days": min(normal_days_count, 14),
+        "calibration_days": min(normal_days_count, BASELINE_DAYS),
     }
 
 
@@ -159,8 +158,7 @@ def recalculate_user_logs(user) -> None:
         items = list(log.items.all())
         total = round(sum(item.points for item in items if item.is_completed), 1)
 
-        # Rolling baseline uses up to 28 preceding normal days (inclusive of 7-day rolling philosophy)
-        window = normal_history[-28:]
+        window = normal_history[-BASELINE_DAYS:]
         baseline = round(sum(window) / len(window), 1) if window else 0.0
         delta = compute_growth_delta(total, baseline, log.day_type)
 

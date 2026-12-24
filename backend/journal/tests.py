@@ -1,8 +1,14 @@
-from datetime import date, timedelta
+import base64
+import json
+from datetime import UTC, date, datetime, timedelta
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.db import connection
+from django.test import TestCase, override_settings
+from django.utils import timezone
 
+from accounts.google import GoogleError
 from journal.models import ChecklistItem, DailyLog, Pillar, Project
 
 User = get_user_model()
@@ -91,27 +97,21 @@ class FolioJournalApiTests(TestCase):
         )
         self.assertEqual(parse_res.status_code, 200)
         log = parse_res.json()["log"]
-        self.assertEqual(log["day_title"], "Tests Before Rain")
+        self.assertEqual(log["day_title"], "Shipped the DRF serializer tests")
+        self.assertEqual(log["items"][0]["duration_mins"], 90)
+        self.assertIsNone(log["items"][1]["duration_mins"])
         self.assertGreaterEqual(len(log["items"]), 3)
         self.assertEqual(log["baseline_score"], 14.0)
         self.assertGreater(log["total_score"], 14.0)
         self.assertGreater(log["delta_percent"], 0.0)
 
-        # Sync to isolated secondary Google Calendar
-        sync_res = self.client.post(f"/api/logs/{log['id']}/sync/")
-        self.assertEqual(sync_res.status_code, 200)
-        sync_payload = sync_res.json()
-        self.assertTrue(sync_payload["log"]["google_event_id"].startswith("folio-evt-"))
-        self.assertTrue(sync_payload["user"]["google_calendar_id"])
-
-        # Verify Calendar month endpoint includes the synced entry & week summary
+        # Verify Calendar month endpoint includes the entry & week summary
         cal_res = self.client.get("/api/calendar/?year=2026&month=12")
         self.assertEqual(cal_res.status_code, 200)
         cal_data = cal_res.json()
-        self.assertTrue(cal_data["google_calendar_synced"])
         all_days = [day for wk in cal_data["weeks"] for day in wk["days"]]
         dec11 = next(d for d in all_days if d["date"] == "2026-12-11")
-        self.assertEqual(dec11["log"]["day_title"], "Tests Before Rain")
+        self.assertEqual(dec11["log"]["day_title"], log["day_title"])
 
     def _parse(self, text):
         res = self.client.post(
@@ -200,7 +200,9 @@ class FolioJournalApiTests(TestCase):
         self.assertEqual(create_res.status_code, 201)
         created = create_res.json()
         self.assertEqual(created["total_score"], 8.0)
-        self.assertTrue(created["google_event_id"])
+        # Google is not connected: the entry is saved, but nothing pretends to be synced.
+        self.assertEqual(created["google_event_id"], "")
+        self.assertIn("not connected", created["sync_error"])
 
         archive_res = self.client.get("/api/logs/?q=Manual&pillar=engineering")
         self.assertEqual(archive_res.status_code, 200)
@@ -276,3 +278,205 @@ class FolioJournalApiTests(TestCase):
         self.assertEqual(demo_res.status_code, 200)
         self.assertGreaterEqual(DailyLog.objects.filter(user=self.user).count(), 15)
         self.assertEqual(Project.objects.filter(user=self.user).count(), 3)
+        self.assertEqual(DailyLog.objects.exclude(google_event_id="").count(), 0)
+
+        mine = DailyLog.objects.create(user=self.user, date=date(2020, 1, 1), day_title="Mine")
+        self.assertEqual(self.client.delete("/api/settings/load-demo/").status_code, 200)
+        self.assertEqual(list(DailyLog.objects.filter(user=self.user)), [mine])
+        self.assertFalse(Project.objects.filter(user=self.user).exists())
+
+    def _patch(self, url, data):
+        return self.client.patch(url, data=data, content_type="application/json")
+
+    def test_invalid_numbers_are_rejected_with_400(self):
+        log = self._parse("Shipped the DRF serializer tests.")
+        item = log["items"][0]["id"]
+        self.assertEqual(self._patch(f"/api/logs/{log['id']}/items/{item}/", {"effort": "abc"}).status_code, 400)
+        self.assertEqual(
+            self._patch(f"/api/logs/{log['id']}/items/{item}/", {"duration_mins": "x"}).status_code, 400
+        )
+        self.assertEqual(self._patch(f"/api/logs/{log['id']}/items/{item}/", {"pillar_id": "x"}).status_code, 400)
+        bulk = self.client.put(
+            "/api/pillars/bulk/", {"pillars": [{"name": "A", "weight": "abc"}]}, content_type="application/json"
+        )
+        self.assertEqual(bulk.status_code, 400)
+        self.assertEqual(self.client.get("/api/calendar/?year=0&month=1").status_code, 400)
+        self.assertEqual(self.client.get("/api/logs/by-date/garbage/").status_code, 400)
+        self.assertEqual(self._patch("/api/settings/", {"timezone_name": "Mars/Base"}).status_code, 400)
+
+    def test_baseline_uses_seven_normal_days(self):
+        pillar = Pillar.objects.create(user=self.user, name="P", weight=1.0)
+        for i, effort in enumerate([5, 1, 1, 1, 1, 1, 1, 1, 2]):
+            log = DailyLog.objects.create(user=self.user, date=date(2026, 12, 1) + timedelta(days=i))
+            ChecklistItem.objects.create(daily_log=log, pillar=pillar, title="t", effort=effort)
+        self._patch(f"/api/logs/{log.id}/", {"day_title": "x"})
+        log.refresh_from_db()
+        self.assertEqual(log.baseline_score, 1.0)
+        self.assertEqual(log.delta_percent, 100.0)
+
+    def test_today_follows_the_user_timezone(self):
+        moment = datetime(2026, 12, 10, 23, 30, tzinfo=UTC)
+        for zone, expected in (("Asia/Tokyo", "2026-12-11"), ("America/New_York", "2026-12-10")):
+            self.user.timezone_name = zone
+            self.user.save()
+            with patch("django.utils.timezone.now", return_value=moment):
+                self.assertEqual(self.client.get("/api/calendar/").json()["today"], expected)
+
+    def test_parse_does_not_silently_replace_a_manual_article(self):
+        DailyLog.objects.create(
+            user=self.user, date=date(2026, 12, 11), authoring_mode="manual", day_title="By hand"
+        )
+        body = {"date": "2026-12-11", "raw_brain_dump": "Ran 5km."}
+        res = self.client.post("/api/logs/parse/", body, content_type="application/json")
+        self.assertEqual(res.status_code, 409)
+        self.assertEqual(DailyLog.objects.get().day_title, "By hand")
+        res = self.client.post("/api/logs/parse/", {**body, "overwrite": True}, content_type="application/json")
+        self.assertEqual(res.status_code, 200)
+
+    # --- AI -----------------------------------------------------------------
+
+    def test_ai_answer_is_used_and_cleaned(self):
+        self.user.llm_provider, self.user.llm_model, self.user.llm_api_key = "anthropic", "claude-opus-5-6", "k"
+        self.user.save()
+        answer = {
+            "day_title": "Дощ і тести",
+            "lead_subtitle": "Один рядок.",
+            "blocks": [{"type": "h2", "text": "Код"}, {"type": "paragraph", "text": "Написав тести."}],
+            "items": [{"title": "Тести", "pillar_id": 999999, "effort": 9, "duration_mins": 0}],
+        }
+        with patch("journal.services.providers._post") as post:
+            post.return_value = {
+                "stop_reason": "end_turn",
+                "content": [{"type": "text", "text": json.dumps(answer)}],
+            }
+            res = self.client.post(
+                "/api/logs/parse/", {"raw_brain_dump": "Написав тести."}, content_type="application/json"
+            ).json()
+        self.assertEqual(res["notice"], "")
+        self.assertEqual(res["log"]["synthesis_source"], "anthropic")
+        self.assertEqual(res["log"]["items"][0]["effort"], 5)
+        self.assertIsNone(res["log"]["items"][0]["duration_mins"])
+
+    def test_ai_failure_is_reported_not_hidden(self):
+        self.user.llm_api_key = "bad"
+        self.user.save()
+        from journal.services.providers import ProviderError
+
+        with patch("journal.services.providers._post", side_effect=ProviderError("Gemini rejected the API key.")):
+            res = self.client.post(
+                "/api/logs/parse/", {"raw_brain_dump": "Ran 5km."}, content_type="application/json"
+            ).json()
+            polish = self.client.post("/api/logs/polish/", {"text": "Ran."}, content_type="application/json")
+        self.assertIn("rejected the API key", res["notice"])
+        self.assertEqual(res["log"]["synthesis_source"], "builtin")
+        self.assertEqual(polish.status_code, 409)
+
+    def test_rules_add_no_text_of_their_own(self):
+        text = "Полагодив баг у бекенді за 2 години. Пробіг 5 км."
+        log = self._parse(text)
+        self.assertEqual(log["article_markdown"], text)
+        self.assertEqual(log["day_title"], "Полагодив баг у бекенді")
+        self.assertEqual([i["duration_mins"] for i in log["items"]], [120, None])
+
+    # --- Google Calendar ----------------------------------------------------
+
+    def _connect_google(self):
+        self.user.google_refresh_token = "refresh"
+        self.user.google_access_token = "access"
+        self.user.google_token_expires_at = timezone.now() + timedelta(hours=1)
+        self.user.google_calendar_id = "cal@group.calendar.google.com"
+        self.user.save()
+
+    def test_sync_creates_updates_and_deletes_the_event(self):
+        self._connect_google()
+        log = self._parse("Shipped the DRF serializer tests.")
+        with patch("accounts.google._send", return_value={"id": "evt1"}) as send:
+            res = self.client.post(f"/api/logs/{log['id']}/sync/")
+            self.assertEqual(res.json()["log"]["google_event_id"], "evt1")
+            event = json.loads(send.call_args[0][0].data)
+            self.assertEqual((event["start"]["date"], event["end"]["date"]), ("2026-12-11", "2026-12-12"))
+            self.client.post(f"/api/logs/{log['id']}/sync/")
+            self.assertEqual(send.call_args[0][0].get_method(), "PUT")
+            self.assertEqual(self.client.delete(f"/api/logs/{log['id']}/").json()["sync_error"], "")
+            self.assertEqual(send.call_args[0][0].get_method(), "DELETE")
+
+    def test_failed_sync_is_not_marked_as_synced(self):
+        log = self._parse("Shipped the DRF serializer tests.")
+        self.assertEqual(self.client.post(f"/api/logs/{log['id']}/sync/").status_code, 409)
+        self._connect_google()
+        with patch("accounts.google._send", side_effect=GoogleError("Google said no.", 500)):
+            self.assertEqual(self.client.post(f"/api/logs/{log['id']}/sync/").status_code, 502)
+        saved = DailyLog.objects.get(pk=log["id"])
+        self.assertEqual((saved.google_event_id, saved.synced_at), ("", None))
+
+    # --- Changelog editing --------------------------------------------------
+
+    def test_changelog_edit_and_delete_keep_latest_version_right(self):
+        project = self.client.post("/api/projects/", {"name": "Folio"}, content_type="application/json").json()
+        url = f"/api/projects/{project['id']}/changelogs/"
+        ids = []
+        for day, version in (("2026-12-01", "v0.1.0"), ("2026-12-05", "v0.2.0")):
+            body = {
+                "authoring_mode": "manual", "version_or_tag": version, "title": version,
+                "content_markdown": "- FIXED: a", "published_at": day,
+            }
+            ids.append(self.client.post(url, body, content_type="application/json").json()["changelog"]["id"])
+        res = self._patch(f"{url}{ids[0]}/", {"title": "Old one", "sections": [{"tag": "ADDED", "text": "b"}]})
+        self.assertEqual(res.json()["changelog"]["content_markdown"], "- ADDED: b")
+        self.assertEqual(res.json()["project"]["latest_version"], "v0.2.0")
+        self.assertEqual(self._patch(f"{url}{ids[0]}/", {"title": " "}).status_code, 400)
+        self.assertEqual(self.client.delete(f"{url}{ids[1]}/").json()["latest_version"], "v0.1.0")
+
+    def test_api_key_is_encrypted_in_the_database(self):
+        self._patch("/api/settings/", {"llm_api_key": "secret-test-key"})
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT llm_api_key FROM accounts_user WHERE id = %s", [self.user.pk])
+            stored = cursor.fetchone()[0]
+        self.assertTrue(stored.startswith("enc:v1:"))
+        self.assertNotIn("secret-test-key", stored)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.llm_api_key, "secret-test-key")
+
+
+@override_settings(GOOGLE_CLIENT_ID="client", GOOGLE_CLIENT_SECRET="secret")
+class GoogleSignInTests(TestCase):
+    def _finish(self, claims, scope="openid https://www.googleapis.com/auth/calendar.app.created"):
+        start = self.client.post("/api/auth/google/start/", {"next": "/app/settings"}, content_type="application/json")
+        self.assertIn("accounts.google.com", start.json()["auth_url"])
+        state = self.client.session["google_oauth"]["state"]
+        payload = base64.urlsafe_b64encode(json.dumps({"aud": "client", **claims}).encode()).decode().rstrip("=")
+        tokens = {
+            "id_token": f"h.{payload}.s", "access_token": "a", "refresh_token": "r", "expires_in": 3600, "scope": scope,
+        }
+        with patch("accounts.google.exchange_code", return_value=tokens), patch(
+            "accounts.google._send", return_value={"id": "cal1"}
+        ):
+            return self.client.get("/api/auth/google/callback/", {"state": state, "code": "c"})
+
+    def test_new_account_gets_its_calendar(self):
+        res = self._finish({"sub": "1", "email": "New@example.com", "email_verified": True, "given_name": "N"})
+        self.assertTrue(res.url.endswith("/onboarding"))
+        user = User.objects.get(google_sub="1")
+        self.assertEqual((user.email, user.google_calendar_id), ("new@example.com", "cal1"))
+        self.assertTrue(user.google_calendar_connected)
+
+    def test_existing_email_is_not_taken_over(self):
+        User.objects.create_user(username="a", email="a@example.com", password="Quiet!2026x")
+        res = self._finish({"sub": "2", "email": "a@example.com", "email_verified": True})
+        self.assertTrue(res.url.endswith("google=email_taken"))
+        self.assertFalse(self.client.get("/api/auth/me/").json()["authenticated"])
+
+    def test_connecting_from_settings(self):
+        user = User.objects.create_user(username="a", email="a@example.com", password="Quiet!2026x")
+        self.client.force_login(user)
+        res = self._finish({"sub": "3", "email": "other@gmail.com", "email_verified": True})
+        self.assertTrue(res.url.endswith("/app/settings?google=connected"))
+        user.refresh_from_db()
+        self.assertEqual((user.google_connected_email, user.google_refresh_token), ("other@gmail.com", "r"))
+
+    def test_wrong_state_and_missing_setup_are_refused(self):
+        self.client.post("/api/auth/google/start/", {}, content_type="application/json")
+        res = self.client.get("/api/auth/google/callback/", {"state": "forged", "code": "c"})
+        self.assertTrue(res.url.endswith("google=expired"))
+        with override_settings(GOOGLE_CLIENT_ID=""):
+            self.assertEqual(self.client.post("/api/auth/google/start/").status_code, 503)

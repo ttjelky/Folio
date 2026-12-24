@@ -1,12 +1,16 @@
 .PHONY: setup db backend frontend test check
 
+ifeq ($(OS),Windows_NT)
+PY := backend/.venv/Scripts/python.exe
+else
 PY := backend/.venv/bin/python
+endif
 
 # First-time setup: venv, dependencies, .env, local Postgres DB, migrations, npm install
 setup:
 	python3 -m venv backend/.venv
 	$(PY) -m pip install -r backend/requirements.txt
-	test -f backend/.env || sed "s|SECRET_KEY=change-me|SECRET_KEY=$$($(PY) -c 'import secrets; print(secrets.token_urlsafe(50))')|" backend/.env.example > backend/.env
+	$(PY) backend/scripts/init_env.py
 	createdb folio 2>/dev/null || true
 	$(PY) backend/manage.py migrate
 	cd frontend && npm install
@@ -22,7 +26,7 @@ frontend:
 	cd frontend && npm run dev
 
 test:
-	cd backend && .venv/bin/python manage.py test
+	$(PY) backend/manage.py test accounts journal
 
 check:
 	$(PY) backend/manage.py check

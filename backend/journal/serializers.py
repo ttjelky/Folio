@@ -7,8 +7,10 @@ from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework import serializers
 
+from accounts.middleware import is_valid_timezone
 from journal.models import ChecklistItem, DailyLog, Pillar, Project, ProjectChangelog
-from journal.services.scoring import classify_pace, compute_7d_baseline, markdown_to_blocks
+from journal.services.providers import LABELS
+from journal.services.scoring import classify_pace, markdown_to_blocks
 
 User = get_user_model()
 
@@ -87,8 +89,6 @@ class DailyLogSerializer(serializers.ModelSerializer):
     read_time_mins = serializers.ReadOnlyField()
     total_duration_mins = serializers.SerializerMethodField()
     pace = serializers.SerializerMethodField()
-    baseline_7d_score = serializers.SerializerMethodField()
-    delta_7d_percent = serializers.SerializerMethodField()
     excerpt = serializers.SerializerMethodField()
     blocks = serializers.SerializerMethodField()
     pillars_used = serializers.SerializerMethodField()
@@ -104,6 +104,7 @@ class DailyLogSerializer(serializers.ModelSerializer):
             "entry_number",
             "day_type",
             "authoring_mode",
+            "synthesis_source",
             "raw_brain_dump",
             "day_title",
             "lead_subtitle",
@@ -117,10 +118,9 @@ class DailyLogSerializer(serializers.ModelSerializer):
             "total_score",
             "baseline_score",
             "delta_percent",
-            "baseline_7d_score",
-            "delta_7d_percent",
             "pace",
             "is_published",
+            "is_sample",
             "google_event_id",
             "synced_at",
             "calendar_event_preview",
@@ -137,6 +137,7 @@ class DailyLogSerializer(serializers.ModelSerializer):
             "total_score",
             "baseline_score",
             "delta_percent",
+            "is_sample",
             "google_event_id",
             "synced_at",
             "created_at",
@@ -164,16 +165,6 @@ class DailyLogSerializer(serializers.ModelSerializer):
             obj.day_type,
             self._normal_days_count(obj),
         )
-
-    def get_baseline_7d_score(self, obj: DailyLog) -> float:
-        b7 = compute_7d_baseline(obj.user, obj.date)
-        return b7 if b7 > 0 else obj.baseline_score
-
-    def get_delta_7d_percent(self, obj: DailyLog) -> float:
-        b7 = self.get_baseline_7d_score(obj)
-        if obj.day_type != DailyLog.DayType.NORMAL or b7 <= 0:
-            return 0.0
-        return round(((obj.total_score - b7) / b7) * 100.0, 1)
 
     def get_blocks(self, obj: DailyLog) -> list[dict]:
         if obj.article_blocks:
@@ -271,7 +262,8 @@ class ProjectChangelogSerializer(serializers.ModelSerializer):
 
     def get_authoring_badge(self, obj: ProjectChangelog) -> str:
         if obj.authoring_mode == ProjectChangelog.AuthoringMode.AI_DUMP:
-            return "AI-structured"
+            label = LABELS.get(obj.synthesis_source)
+            return f"Structured by {label}" if label else "Structured automatically"
         return "Written manually"
 
 
@@ -319,6 +311,7 @@ class ProjectSerializer(serializers.ModelSerializer):
             "latest_version",
             "next_version_suggestion",
             "started_on",
+            "is_sample",
             "days_active",
             "updates_count",
             "last_updated_label",
@@ -329,6 +322,7 @@ class ProjectSerializer(serializers.ModelSerializer):
         read_only_fields = [
             "id",
             "slug",
+            "is_sample",
             "next_version_suggestion",
             "days_active",
             "updates_count",
@@ -375,3 +369,8 @@ class SettingsUpdateSerializer(serializers.Serializer):
         if User.objects.filter(email__iexact=normalized).exclude(pk=user.pk).exists():
             raise serializers.ValidationError("Another account already uses this email.")
         return normalized
+
+    def validate_timezone_name(self, value: str) -> str:
+        if not is_valid_timezone(value):
+            raise serializers.ValidationError("Unknown time zone.")
+        return value

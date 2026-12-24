@@ -35,8 +35,11 @@ Core loop:
 
 ## 4. Tech Stack & Repo Layout
 - **Frontend (`frontend/`)**: React 19, TypeScript, Vite 8, Oxlint.
-- **Backend (`backend/`)**: Python 3.14, Django 6.1, Django REST Framework.
+- **Backend (`backend/`)**: Python 3.13+, Django 6.1, Django REST Framework.
 - **Database**: PostgreSQL 18.
+- **Secrets at rest**: AI keys and Google tokens use `accounts.fields.EncryptedTextField` (`FIELD_ENCRYPTION_KEYS`).
+- **"Today"**: always `timezone.localdate()`; `UserTimezoneMiddleware` activates the user's timezone. The frontend uses `todayIso()` from `lib/dates.ts`.
+- **Baseline**: the last 7 *normal* days everywhere (`BASELINE_DAYS`); rest and sick days are skipped.
 - **Integrations**: Google OAuth2 & Calendar API (isolated secondary calendar), configurable LLM API with Structured Outputs.
 
 ## 5. Development Commands

@@ -104,6 +104,12 @@ class DailyLog(models.Model):
         choices=AuthoringMode.choices,
         default=AuthoringMode.AI_DUMP,
     )
+    synthesis_source = models.CharField(
+        max_length=24,
+        blank=True,
+        default="",
+        help_text="What structured the text: an LLM provider, 'builtin' (rules, no AI), or blank for manual.",
+    )
     raw_brain_dump = models.TextField(blank=True, default="")
     day_title = models.CharField(max_length=160, blank=True, default="")
     lead_subtitle = models.CharField(max_length=320, blank=True, default="")
@@ -115,6 +121,7 @@ class DailyLog(models.Model):
     delta_percent = models.FloatField(default=0.0)
 
     is_published = models.BooleanField(default=True)
+    is_sample = models.BooleanField(default=False, help_text="Created by the sample notebook, not by the user.")
     google_event_id = models.CharField(max_length=255, blank=True, default="")
     synced_at = models.DateTimeField(null=True, blank=True)
 
@@ -209,6 +216,7 @@ class Project(models.Model):
     )
     latest_version = models.CharField(max_length=32, blank=True, default="v0.1.0")
     started_on = models.DateField(default=timezone.localdate)
+    is_sample = models.BooleanField(default=False, help_text="Created by the sample notebook, not by the user.")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -261,6 +269,12 @@ class ProjectChangelog(models.Model):
         max_length=16,
         choices=AuthoringMode.choices,
         default=AuthoringMode.AI_DUMP,
+    )
+    synthesis_source = models.CharField(
+        max_length=24,
+        blank=True,
+        default="",
+        help_text="What structured the text: an LLM provider, 'builtin' (rules, no AI), or blank for manual.",
     )
     is_draft = models.BooleanField(default=False)
     published_at = models.DateField(default=timezone.localdate)

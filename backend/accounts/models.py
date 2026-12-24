@@ -1,6 +1,8 @@
 from django.contrib.auth.models import AbstractUser
 from django.db import models
 
+from .fields import EncryptedTextField
+
 
 class User(AbstractUser):
     """Custom user model storing Folio profile, LLM preferences, and Google Calendar sync settings."""
@@ -33,8 +35,7 @@ class User(AbstractUser):
         max_length=80,
         default="gemini-2.5-flash",
     )
-    llm_api_key = models.CharField(
-        max_length=255,
+    llm_api_key = EncryptedTextField(
         blank=True,
         default="",
         help_text="Optional user-supplied API key for their chosen LLM provider.",
@@ -59,11 +60,23 @@ class User(AbstractUser):
         blank=True,
         default="",
     )
-    google_access_token = models.TextField(
+    google_access_token = EncryptedTextField(
         blank=True,
         default="",
     )
-    google_refresh_token = models.TextField(
+    google_refresh_token = EncryptedTextField(
         blank=True,
         default="",
     )
+    google_token_expires_at = models.DateTimeField(null=True, blank=True)
+    google_sub = models.CharField(
+        max_length=64,
+        null=True,
+        blank=True,
+        unique=True,
+        help_text="Stable Google account ID used for 'Continue with Google'.",
+    )
+
+    @property
+    def google_calendar_connected(self) -> bool:
+        return bool(self.google_calendar_id and self.google_refresh_token)

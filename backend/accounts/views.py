@@ -1,11 +1,22 @@
-from django.contrib.auth import login, logout
+import secrets
+
+from django.conf import settings
+from django.contrib.auth import get_user_model, login, logout
+from django.shortcuts import redirect
 from django.views.decorators.csrf import ensure_csrf_cookie
+from django.views.decorators.http import require_GET
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from .serializers import LoginSerializer, RegisterSerializer, UserSerializer
+from journal.services.gcal import create_calendar
+
+from . import google
+from .middleware import is_valid_timezone
+from .serializers import LoginSerializer, RegisterSerializer, UserSerializer, build_unique_username
+
+User = get_user_model()
 
 
 @api_view(["GET"])
@@ -70,3 +81,108 @@ def logout_view(request):
     """Terminate the current session."""
     logout(request)
     return Response({"authenticated": False, "user": None})
+
+
+# ==============================================================================
+# GOOGLE SIGN-IN AND CALENDAR ACCESS
+# ==============================================================================
+
+GOOGLE_STATE_KEY = "google_oauth"
+GOOGLE_NEXT_PATHS = {"/app", "/app/settings", "/app/calendar", "/onboarding"}
+
+
+@api_view(["GET", "POST"])
+@permission_classes([AllowAny])
+def google_start_view(request):
+    """GET tells whether Google is set up on this server; POST returns the consent page URL."""
+    if request.method == "GET":
+        return Response({"available": google.is_configured()})
+    if not google.is_configured():
+        return Response(
+            {"detail": "Google is not set up on this server yet."},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+    next_path = request.data.get("next")
+    zone = str(request.data.get("timezone_name", ""))
+    state = secrets.token_urlsafe(32)
+    request.session[GOOGLE_STATE_KEY] = {
+        "state": state,
+        "next": next_path if next_path in GOOGLE_NEXT_PATHS else "/app",
+        "user_id": request.user.pk if request.user.is_authenticated else None,
+        "timezone_name": zone if is_valid_timezone(zone) else "",
+    }
+    return Response(
+        {"auth_url": google.build_auth_url(state, need_refresh_token=request.user.is_authenticated)}
+    )
+
+
+@require_GET
+def google_callback_view(request):
+    """Google redirects the browser here; always ends with a redirect back into the app."""
+    pending = request.session.pop(GOOGLE_STATE_KEY, None)
+    connecting = bool(pending and pending["user_id"])
+
+    def back(result: str):
+        path = pending["next"] if connecting else "/login"
+        return redirect(f"{settings.FRONTEND_URL}{path}?google={result}")
+
+    if not pending or not secrets.compare_digest(pending["state"], request.GET.get("state", "")):
+        return redirect(f"{settings.FRONTEND_URL}/login?google=expired")
+    if connecting and request.user.pk != pending["user_id"]:
+        return redirect(f"{settings.FRONTEND_URL}/login?google=expired")
+    if "code" not in request.GET:
+        return back("cancelled")
+
+    try:
+        tokens = google.exchange_code(request.GET["code"])
+        claims = google.read_id_token(tokens.get("id_token", ""))
+    except google.GoogleError:
+        return back("failed")
+
+    owner = User.objects.filter(google_sub=claims["sub"]).first()
+    if connecting:
+        user = request.user
+        if owner and owner.pk != user.pk:
+            return back("in_use")
+    elif owner:
+        user = owner
+    else:
+        email = str(claims.get("email", "")).lower()
+        if not email or not claims.get("email_verified"):
+            return back("failed")
+        if User.objects.filter(email__iexact=email).exists():
+            # Folio does not verify addresses at sign-up, so a matching email proves nothing about
+            # who owns that account. The owner can link Google from Settings after signing in.
+            return back("email_taken")
+        user = User(
+            username=build_unique_username(email),
+            email=email,
+            first_name=str(claims.get("given_name", ""))[:150],
+        )
+        if pending["timezone_name"]:
+            user.timezone_name = pending["timezone_name"]
+        user.set_unusable_password()
+
+    if user.google_sub != claims["sub"]:
+        # Another Google account: its calendar and tokens are not the ones stored so far.
+        user.google_calendar_id = ""
+        user.google_refresh_token = ""
+    user.google_sub = claims["sub"]
+    user.google_connected_email = str(claims.get("email", ""))[:254]
+    user.save()
+
+    calendar_ok = google.CALENDAR_SCOPE in tokens.get("scope", "").split()
+    if calendar_ok:
+        google.store_tokens(user, tokens)
+        if user.google_refresh_token and not user.google_calendar_id:
+            try:
+                create_calendar(user)
+            except google.GoogleError:
+                calendar_ok = False
+
+    if connecting:
+        return back("connected" if calendar_ok and user.google_calendar_connected else "no_calendar")
+    if not user.is_active:
+        return back("failed")
+    login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+    return redirect(f"{settings.FRONTEND_URL}{'/app' if user.onboarding_completed else '/onboarding'}")

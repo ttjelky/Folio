@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import calendar as pycalendar
+import re
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -10,9 +11,11 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from accounts import google
 from accounts.serializers import UserSerializer
 from journal.models import ChecklistItem, DailyLog, Pillar, Project, ProjectChangelog
 from journal.serializers import (
@@ -23,10 +26,16 @@ from journal.serializers import (
     ProjectSerializer,
     SettingsUpdateSerializer,
 )
-from journal.services.demo import seed_sample_notebook
-from journal.services.gcal import init_secondary_google_calendar, sync_daily_log_to_google_calendar
-from journal.services.llm import synthesize_daily_dump, synthesize_project_changelog
+from journal.services.demo import remove_sample_notebook, seed_sample_notebook
+from journal.services.gcal import delete_event, sync_daily_log
+from journal.services.llm import (
+    BUILTIN,
+    sections_to_markdown,
+    synthesize_daily_dump,
+    synthesize_project_changelog,
+)
 from journal.services.scoring import (
+    BASELINE_DAYS,
     blocks_to_markdown,
     classify_pace,
     ensure_default_pillars,
@@ -35,30 +44,59 @@ from journal.services.scoring import (
 )
 
 
-def _parse_iso_date(raw: Any, fallback: date | None = None) -> date:
-    if isinstance(raw, date):
-        return raw
-    if isinstance(raw, str) and raw.strip():
-        try:
-            return datetime.strptime(raw.strip()[:10], "%Y-%m-%d").date()
-        except ValueError:
-            pass
-    return fallback or timezone.localdate()
+def _parse_iso_date(raw: Any) -> date:
+    """A missing date means today; anything unreadable is an error rather than silently today."""
+    if raw in (None, ""):
+        return timezone.localdate()
+    try:
+        return datetime.strptime(str(raw).strip()[:10], "%Y-%m-%d").date()
+    except ValueError as exc:
+        raise ValidationError({"detail": "Use a date like 2026-12-24."}) from exc
+
+
+def _parse_effort(raw: Any) -> int:
+    try:
+        return max(1, min(5, int(3 if raw in (None, "") else raw)))
+    except (TypeError, ValueError) as exc:
+        raise ValidationError({"detail": "Effort must be a number from 1 to 5."}) from exc
+
+
+def _parse_minutes(raw: Any) -> int | None:
+    if raw in (None, ""):
+        return None
+    try:
+        minutes = int(raw)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValidationError({"detail": "Minutes must be a whole number."}) from exc
+    if minutes > 1440:
+        raise ValidationError({"detail": "A day only has 1440 minutes."})
+    return minutes if minutes > 0 else None
+
+
+def _find_pillar(user, raw: Any) -> Pillar | None:
+    if raw in (None, ""):
+        return None
+    try:
+        return Pillar.objects.filter(user=user, pk=int(raw)).first()
+    except (TypeError, ValueError) as exc:
+        raise ValidationError({"detail": "Unknown Focus Pillar."}) from exc
 
 
 def _replace_log_items(user, daily_log: DailyLog, raw_items: list[dict[str, Any]]) -> None:
     pillars_by_id = {p.id: p for p in Pillar.objects.filter(user=user)}
     default_pillar = next(iter(pillars_by_id.values()), None)
     ChecklistItem.objects.filter(daily_log=daily_log).delete()
-    for idx, spec in enumerate(raw_items[:12]):
+    for idx, spec in enumerate(raw_items):
+        if not isinstance(spec, dict):
+            continue
         title = str(spec.get("title", "")).strip()
         if not title:
             continue
-        raw_pid = spec.get("pillar_id")
-        pillar = pillars_by_id.get(int(raw_pid)) if raw_pid in pillars_by_id or (isinstance(raw_pid, (int, str)) and str(raw_pid).isdigit() and int(raw_pid) in pillars_by_id) else default_pillar
-        effort = max(1, min(5, int(spec.get("effort") or 3)))
-        dur = spec.get("duration_mins")
-        duration_mins = int(dur) if isinstance(dur, (int, float)) and dur > 0 else None
+        raw_pid = str(spec.get("pillar_id") or "")
+        pillar = pillars_by_id.get(int(raw_pid)) if raw_pid.isdigit() else None
+        pillar = pillar or default_pillar
+        effort = _parse_effort(spec.get("effort"))
+        duration_mins = _parse_minutes(spec.get("duration_mins"))
         is_completed = bool(spec.get("is_completed", True))
         ChecklistItem.objects.create(
             daily_log=daily_log,
@@ -114,7 +152,10 @@ def pillars_bulk_update_view(request):
             name = str(raw.get("name", "")).strip()
             if not name:
                 continue
-            weight = max(1.0, min(2.5, round(float(raw.get("weight") or 1.0), 1)))
+            try:
+                weight = max(1.0, min(2.5, round(float(raw.get("weight") or 1.0), 1)))
+            except (TypeError, ValueError) as exc:
+                raise ValidationError({"detail": "Weight must be a number from 1.0 to 2.5."}) from exc
             theme = raw.get("theme") if raw.get("theme") in dict(Pillar.Theme.choices) else Pillar.Theme.ENG
             description = str(raw.get("description", "")).strip()[:220]
             sticker_slug = str(raw.get("sticker_slug", "pixel-cursor")).strip()[:64] or "pixel-cursor"
@@ -194,33 +235,11 @@ def complete_onboarding_view(request):
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
-def google_init_calendar_view(request):
-    email = str(request.data.get("email", "")).strip() if isinstance(request.data, dict) else ""
-    result = init_secondary_google_calendar(request.user, connected_email=email)
-    return Response(
-        {
-            **result,
-            "user": UserSerializer(request.user).data,
-        }
-    )
-
-
-@api_view(["POST"])
-@permission_classes([IsAuthenticated])
 def google_disconnect_calendar_view(request):
-    request.user.google_calendar_id = ""
-    request.user.google_connected_email = ""
-    request.user.google_access_token = ""
-    request.user.google_refresh_token = ""
-    request.user.save(
-        update_fields=[
-            "google_calendar_id",
-            "google_connected_email",
-            "google_access_token",
-            "google_refresh_token",
-        ]
-    )
-    return Response({"synced": False, "user": UserSerializer(request.user).data})
+    """Forgets the tokens. The calendar stays in Google and is picked up again on reconnect."""
+    google.revoke(request.user)
+    google.clear_tokens(request.user)
+    return Response({"user": UserSerializer(request.user).data})
 
 
 # ==============================================================================
@@ -248,6 +267,18 @@ def parse_daily_dump_view(request):
     if day_type not in dict(DailyLog.DayType.choices):
         day_type = DailyLog.DayType.NORMAL
 
+    written_by_hand = DailyLog.objects.filter(
+        user=request.user, date=target_date, authoring_mode=DailyLog.AuthoringMode.MANUAL
+    ).exists()
+    if written_by_hand and not request.data.get("overwrite"):
+        return Response(
+            {
+                "detail": "This day already has an article you wrote yourself. Structuring would replace it.",
+                "code": "manual_article_exists",
+            },
+            status=status.HTTP_409_CONFLICT,
+        )
+
     pillars = list(
         Pillar.objects.filter(user=request.user, is_active=True).order_by("sort_order", "id")
     ) or ensure_default_pillars(request.user)
@@ -266,6 +297,8 @@ def parse_daily_dump_view(request):
                 "lead_subtitle": synthesized["lead_subtitle"],
                 "article_markdown": synthesized["article_markdown"],
                 "article_blocks": synthesized["article_blocks"],
+                "synthesis_source": synthesized["source"],
+                "is_sample": False,
                 "is_published": True,
             },
         )
@@ -280,7 +313,7 @@ def parse_daily_dump_view(request):
     return Response(
         {
             "log": serialized,
-            "provider_used": synthesized.get("provider_used", "builtin_structured"),
+            "notice": synthesized["notice"],
         },
         status=status.HTTP_200_OK,
     )
@@ -321,6 +354,7 @@ def extract_items_preview_view(request):
         {
             "suggested_title": synthesized["day_title"],
             "items": preview_items,
+            "notice": synthesized["notice"],
         }
     )
 
@@ -336,6 +370,13 @@ def polish_manual_article_view(request):
         Pillar.objects.filter(user=request.user, is_active=True).order_by("sort_order", "id")
     ) or ensure_default_pillars(request.user)
     synthesized = synthesize_daily_dump(request.user, text, pillars)
+    if synthesized["source"] == BUILTIN:
+        # Rules can split text but not edit it, so there is nothing to offer without a working model.
+        reason = synthesized["notice"].split(" This entry")[0] or "Polishing needs an AI model."
+        return Response(
+            {"detail": f"{reason} Check the AI key in Settings."},
+            status=status.HTTP_409_CONFLICT,
+        )
     return Response(
         {
             "day_title": synthesized["day_title"],
@@ -387,24 +428,33 @@ def logs_list_create_view(request):
                 defaults={
                     "day_type": day_type,
                     "authoring_mode": authoring_mode,
+                    "synthesis_source": "",
                     "raw_brain_dump": raw_brain_dump or article_markdown,
                     "day_title": day_title[:160],
                     "lead_subtitle": lead_subtitle[:320],
                     "article_markdown": article_markdown,
                     "article_blocks": article_blocks,
                     "is_published": is_published,
+                    "is_sample": False,
                 },
             )
             if isinstance(request.data.get("items"), list):
                 _replace_log_items(request.user, daily_log, request.data["items"])
             recalculate_user_logs(request.user)
             daily_log.refresh_from_db()
-            if sync_requested and is_published:
-                sync_daily_log_to_google_calendar(daily_log)
-                daily_log.refresh_from_db()
 
+        # The entry is saved by now; a Google failure is reported without losing it.
+        sync_error = ""
+        if sync_requested and is_published:
+            try:
+                sync_daily_log(daily_log)
+            except google.GoogleError as exc:
+                sync_error = str(exc)
         return Response(
-            DailyLogSerializer(daily_log, context={"include_neighbors": True}).data,
+            {
+                **DailyLogSerializer(daily_log, context={"include_neighbors": True}).data,
+                "sync_error": sync_error,
+            },
             status=status.HTTP_201_CREATED,
         )
 
@@ -416,8 +466,8 @@ def logs_list_create_view(request):
     )
     normal_logs = [lg for lg in all_logs if lg.day_type == DailyLog.DayType.NORMAL and lg.is_published]
     normal_days_count = len(normal_logs)
-    recent_28 = [lg.total_score for lg in normal_logs[:28]]
-    baseline_28d = round(sum(recent_28) / len(recent_28), 1) if recent_28 else 0.0
+    recent = [lg.total_score for lg in normal_logs[:BASELINE_DAYS]]
+    baseline_7d = round(sum(recent) / len(recent), 1) if recent else 0.0
 
     # Timeframe filter for chart
     timeframe = (request.query_params.get("range") or "30d").lower()
@@ -432,6 +482,14 @@ def logs_list_create_view(request):
     else:
         chart_source = chronological
 
+    # Where +1% a day would lead, starting from the first baseline inside the chosen range.
+    anchor = next((lg for lg in chart_source if lg.baseline_score > 0), None)
+
+    def compound_target(day: date) -> float | None:
+        if not anchor or day < anchor.date:
+            return None
+        return round(anchor.baseline_score * 1.01 ** (day - anchor.date).days, 1)
+
     chart_points = [
         {
             "id": lg.id,
@@ -440,8 +498,9 @@ def logs_list_create_view(request):
             "day_title": lg.day_title,
             "day_type": lg.day_type,
             "total_score": round(lg.total_score, 1),
-            "baseline_score": round(lg.baseline_score if lg.baseline_score > 0 else baseline_28d, 1),
+            "baseline_score": round(lg.baseline_score, 1),
             "delta_percent": round(lg.delta_percent, 1),
+            "compound_target": compound_target(lg.date),
         }
         for lg in chart_source
     ]
@@ -479,9 +538,9 @@ def logs_list_create_view(request):
             "summary": {
                 "total_dumps": len(all_logs),
                 "normal_days_count": normal_days_count,
-                "is_calibrating": normal_days_count < 14,
-                "calibration_days": min(normal_days_count, 14),
-                "baseline_28d": baseline_28d,
+                "is_calibrating": normal_days_count < BASELINE_DAYS,
+                "calibration_days": min(normal_days_count, BASELINE_DAYS),
+                "baseline_7d": baseline_7d,
                 "first_log_date": first_date.isoformat() if first_date else None,
                 "last_log_date": last_date.isoformat() if last_date else None,
             },
@@ -523,9 +582,15 @@ def log_detail_view(request, pk: int):
         return Response(DailyLogSerializer(daily_log, context={"include_neighbors": True}).data)
 
     if request.method == "DELETE":
+        event_id = daily_log.google_event_id
         daily_log.delete()
         recalculate_user_logs(request.user)
-        return Response(status=status.HTTP_204_NO_CONTENT)
+        sync_error = ""
+        try:
+            delete_event(request.user, event_id)
+        except google.GoogleError as exc:
+            sync_error = f"{exc} Its event is still in Google Calendar."
+        return Response({"sync_error": sync_error})
 
     with transaction.atomic():
         if "day_title" in request.data:
@@ -582,12 +647,19 @@ def regenerate_log_view(request, pk: int):
         daily_log.lead_subtitle = synthesized["lead_subtitle"]
         daily_log.article_markdown = synthesized["article_markdown"]
         daily_log.article_blocks = synthesized["article_blocks"]
+        daily_log.synthesis_source = synthesized["source"]
+        daily_log.authoring_mode = DailyLog.AuthoringMode.AI_DUMP
         daily_log.save()
         _replace_log_items(request.user, daily_log, synthesized["items"])
         recalculate_user_logs(request.user)
         daily_log.refresh_from_db()
 
-    return Response(DailyLogSerializer(daily_log, context={"include_neighbors": True}).data)
+    return Response(
+        {
+            **DailyLogSerializer(daily_log, context={"include_neighbors": True}).data,
+            "notice": synthesized["notice"],
+        }
+    )
 
 
 @api_view(["POST"])
@@ -622,6 +694,7 @@ def append_to_log_view(request, pk: int):
             daily_log.lead_subtitle = rewritten["lead_subtitle"]
             daily_log.article_markdown = rewritten["article_markdown"]
             daily_log.article_blocks = rewritten["article_blocks"]
+            daily_log.synthesis_source = rewritten["source"]
         else:
             blocks = list(daily_log.article_blocks or markdown_to_blocks(daily_log.article_markdown))
             stamp = int(timezone.now().timestamp() * 1000)
@@ -656,41 +729,32 @@ def append_to_log_view(request, pk: int):
         recalculate_user_logs(request.user)
         daily_log.refresh_from_db()
 
-    return Response(DailyLogSerializer(daily_log, context={"include_neighbors": True}).data)
+    return Response(
+        {
+            **DailyLogSerializer(daily_log, context={"include_neighbors": True}).data,
+            "notice": added["notice"],
+        }
+    )
 
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def sync_log_to_calendar_view(request, pk: int):
-    """POST /api/logs/<id>/sync/ — Saves optional inline edits and stamps/updates Google Calendar."""
-    daily_log = get_object_or_404(
-        DailyLog.objects.prefetch_related("items__pillar"),
-        pk=pk,
-        user=request.user,
-    )
-    if isinstance(request.data, dict) and request.data:
-        with transaction.atomic():
-            if "day_title" in request.data:
-                daily_log.day_title = str(request.data["day_title"]).strip()[:160]
-            if "article_markdown" in request.data:
-                daily_log.article_markdown = str(request.data["article_markdown"])
-                daily_log.article_blocks = markdown_to_blocks(daily_log.article_markdown)
-            if "day_type" in request.data and request.data["day_type"] in dict(DailyLog.DayType.choices):
-                daily_log.day_type = request.data["day_type"]
-            daily_log.save()
-            if isinstance(request.data.get("items"), list):
-                _replace_log_items(request.user, daily_log, request.data["items"])
-            recalculate_user_logs(request.user)
-            daily_log.refresh_from_db()
-
-    sync_info = sync_daily_log_to_google_calendar(daily_log)
-    daily_log.refresh_from_db()
-    request.user.refresh_from_db()
+    """POST /api/logs/<id>/sync/ — Creates or updates the day's event in Google Calendar."""
+    daily_log = get_object_or_404(DailyLog.objects.select_related("user"), pk=pk, user=request.user)
+    if not daily_log.user.google_calendar_connected:
+        return Response(
+            {"detail": "Connect Google Calendar in Settings first."},
+            status=status.HTTP_409_CONFLICT,
+        )
+    try:
+        sync_daily_log(daily_log)
+    except google.GoogleError as exc:
+        return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
     return Response(
         {
-            "sync": sync_info,
             "log": DailyLogSerializer(daily_log, context={"include_neighbors": True}).data,
-            "user": UserSerializer(request.user).data,
+            "user": UserSerializer(daily_log.user).data,
         }
     )
 
@@ -700,18 +764,12 @@ def sync_log_to_calendar_view(request, pk: int):
 def log_items_create_view(request, pk: int):
     daily_log = get_object_or_404(DailyLog, pk=pk, user=request.user)
     pillars = ensure_default_pillars(request.user)
-    raw_pid = request.data.get("pillar_id")
-    pillar = (
-        Pillar.objects.filter(user=request.user, pk=raw_pid).first()
-        if raw_pid
-        else (pillars[0] if pillars else None)
-    )
+    pillar = _find_pillar(request.user, request.data.get("pillar_id")) or pillars[0]
     title = str(request.data.get("title", "")).strip()
     if not title:
         return Response({"detail": "Item title is required."}, status=status.HTTP_400_BAD_REQUEST)
-    effort = max(1, min(5, int(request.data.get("effort") or 3)))
-    dur = request.data.get("duration_mins")
-    duration_mins = int(dur) if isinstance(dur, (int, float, str)) and str(dur).isdigit() and int(dur) > 0 else None
+    effort = _parse_effort(request.data.get("effort"))
+    duration_mins = _parse_minutes(request.data.get("duration_mins"))
 
     ChecklistItem.objects.create(
         daily_log=daily_log,
@@ -747,15 +805,13 @@ def log_item_detail_view(request, pk: int, item_id: int):
         if cleaned:
             item.title = cleaned[:240]
     if "effort" in request.data:
-        item.effort = max(1, min(5, int(request.data["effort"])))
+        item.effort = _parse_effort(request.data["effort"])
     if "duration_mins" in request.data:
-        dur = request.data["duration_mins"]
-        item.duration_mins = int(dur) if dur not in (None, "") and int(dur) > 0 else None
+        item.duration_mins = _parse_minutes(request.data["duration_mins"])
     if "is_completed" in request.data:
         item.is_completed = bool(request.data["is_completed"])
     if "pillar_id" in request.data:
-        pid = request.data["pillar_id"]
-        item.pillar = Pillar.objects.filter(user=request.user, pk=pid).first() if pid else None
+        item.pillar = _find_pillar(request.user, request.data["pillar_id"])
 
     item.save()
     recalculate_user_logs(request.user)
@@ -799,10 +855,10 @@ def calendar_month_view(request):
     try:
         year = int(request.query_params.get("year") or today.year)
         month = int(request.query_params.get("month") or today.month)
-        if month < 1 or month > 12:
-            month = today.month
-    except ValueError:
-        year, month = today.year, today.month
+    except ValueError as exc:
+        raise ValidationError({"detail": "Year and month must be numbers."}) from exc
+    if not (2000 <= year <= 2200 and 1 <= month <= 12):
+        raise ValidationError({"detail": "This month is out of range."})
 
     cal = pycalendar.Calendar(firstweekday=0)  # Monday = 0
     month_weeks: list[list[date]] = cal.monthdatescalendar(year, month)
@@ -822,14 +878,14 @@ def calendar_month_view(request):
             is_published=True,
         )
         .order_by("-date")
-        .values_list("total_score", flat=True)[:28]
+        .values_list("total_score", flat=True)[:BASELINE_DAYS]
     )
     normal_days_count = DailyLog.objects.filter(
         user=request.user,
         day_type=DailyLog.DayType.NORMAL,
         is_published=True,
     ).count()
-    baseline_28d = round(sum(normal_logs) / len(normal_logs), 1) if normal_logs else 0.0
+    baseline_7d = round(sum(normal_logs) / len(normal_logs), 1) if normal_logs else 0.0
 
     weeks_payload: list[dict[str, Any]] = []
     for week_dates in month_weeks:
@@ -839,7 +895,7 @@ def calendar_month_view(request):
         total_week_pts = round(sum(lg.total_score for lg in scored_logs), 1)
         avg_week_pts = round(total_week_pts / len(scored_logs), 1) if scored_logs else 0.0
 
-        max_bar_score = max([lg.total_score for lg in week_logs] + [baseline_28d or 16.0, 1.0])
+        max_bar_score = max([lg.total_score for lg in week_logs] + [baseline_7d or 16.0, 1.0])
         sparkline = []
         days_payload = []
 
@@ -910,7 +966,7 @@ def calendar_month_view(request):
                 "logged_days": len(week_logs),
                 "total_pts": total_week_pts,
                 "avg_pts_per_day": avg_week_pts,
-                "baseline_28d": baseline_28d,
+                "baseline_7d": baseline_7d,
                 "sparkline": sparkline,
                 "days": days_payload,
             }
@@ -922,9 +978,7 @@ def calendar_month_view(request):
             "month": month,
             "month_name": date(year, month, 1).strftime("%B %Y"),
             "today": today.isoformat(),
-            "google_calendar_synced": bool(request.user.google_calendar_id),
-            "google_calendar_id": request.user.google_calendar_id,
-            "baseline_28d": baseline_28d,
+            "baseline_7d": baseline_7d,
             "normal_days_count": normal_days_count,
             "weeks": weeks_payload,
         }
@@ -975,6 +1029,38 @@ def project_detail_view(request, pk: int):
     return Response(ProjectSerializer(project).data)
 
 
+def _markdown_to_sections(text: str) -> list[dict[str, str]]:
+    """Reads '- ADDED: text' lines; an untagged line counts as ADDED."""
+    sections = []
+    for line in text.splitlines():
+        cleaned = line.strip(" -•*\t")
+        if not cleaned or cleaned.startswith("#"):
+            continue
+        match = re.match(r"(ADDED|IMPROVED|FIXED|NOTES)\b[\s:*—-]*(.*)", cleaned, flags=re.IGNORECASE)
+        tag, body = (match[1].upper(), match[2]) if match else ("ADDED", cleaned)
+        if body:
+            sections.append({"tag": tag, "text": body})
+    return sections
+
+
+def _clean_sections(raw: list[Any]) -> list[dict[str, str]]:
+    return [
+        {"tag": s["tag"], "text": str(s.get("text", "")).strip()}
+        for s in raw
+        if isinstance(s, dict)
+        and s.get("tag") in ("ADDED", "IMPROVED", "FIXED", "NOTES")
+        and str(s.get("text", "")).strip()
+    ]
+
+
+def _refresh_latest_version(project: Project) -> None:
+    """The project shows the version of its newest published update."""
+    latest = project.changelogs.filter(is_draft=False).order_by("-published_at", "-id").first()
+    if latest:
+        project.latest_version = latest.version_or_tag[:32]
+    project.save(update_fields=["latest_version", "updated_at"])
+
+
 @api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
 def project_changelogs_view(request, pk: int):
@@ -990,6 +1076,7 @@ def project_changelogs_view(request, pk: int):
     is_draft = bool(request.data.get("is_draft", False))
     published_at = _parse_iso_date(request.data.get("published_at"))
 
+    notice = source = ""
     if mode == ProjectChangelog.AuthoringMode.AI_DUMP:
         raw_input = str(request.data.get("raw_input", "")).strip()
         if not raw_input:
@@ -998,6 +1085,7 @@ def project_changelogs_view(request, pk: int):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         structured = synthesize_project_changelog(request.user, project.name, raw_input, version_or_tag)
+        notice, source = structured["notice"], structured["source"]
         title = str(request.data.get("title", "")).strip() or structured["title"]
         summary = str(request.data.get("summary", "")).strip() or structured["summary"]
         sections = request.data.get("sections") if isinstance(request.data.get("sections"), list) and request.data.get("sections") else structured["sections"]
@@ -1016,41 +1104,31 @@ def project_changelogs_view(request, pk: int):
         if not title:
             title = f"Release {version_or_tag}"
         if not sections and content_markdown:
-            for line in content_markdown.splitlines():
-                cleaned = line.strip(" -•*\t")
-                if not cleaned or cleaned.startswith("#"):
-                    continue
-                tag = "ADDED"
-                for candidate in ("ADDED", "IMPROVED", "FIXED", "NOTES"):
-                    if cleaned.upper().startswith(candidate):
-                        tag = candidate
-                        cleaned = cleaned[len(candidate):].lstrip(" :—-")
-                        break
-                if cleaned:
-                    sections.append({"tag": tag, "text": cleaned})
+            sections = _markdown_to_sections(content_markdown)
 
     changelog = ProjectChangelog.objects.create(
         project=project,
-        version_or_tag=version_or_tag[:40],
+        version_or_tag=version_or_tag[:32],
         title=title[:200],
         summary=summary,
         raw_input=raw_input,
         content_markdown=content_markdown,
         sections=sections,
         authoring_mode=mode,
+        synthesis_source=source,
         is_draft=is_draft,
         published_at=published_at,
     )
 
     if not is_draft:
-        project.latest_version = changelog.version_or_tag
-        project.save(update_fields=["latest_version", "updated_at"])
+        _refresh_latest_version(project)
 
     project.refresh_from_db()
     return Response(
         {
             "changelog": ProjectChangelogSerializer(changelog).data,
             "project": ProjectSerializer(project).data,
+            "notice": notice,
         },
         status=status.HTTP_201_CREATED,
     )
@@ -1064,20 +1142,25 @@ def project_changelog_detail_view(request, pk: int, changelog_id: int):
 
     if request.method == "DELETE":
         changelog.delete()
+        _refresh_latest_version(project)
         return Response(ProjectSerializer(project).data)
 
+    limits = {"version_or_tag": 32, "title": 200}
     for field in ("version_or_tag", "title", "summary", "raw_input", "content_markdown"):
         if field in request.data:
-            setattr(changelog, field, str(request.data[field]).strip())
+            value = str(request.data[field]).strip()
+            if field in limits and not value:
+                raise ValidationError({"detail": "An update needs a version and a title."})
+            setattr(changelog, field, value[: limits.get(field)])
     if "sections" in request.data and isinstance(request.data["sections"], list):
-        changelog.sections = request.data["sections"]
+        changelog.sections = _clean_sections(request.data["sections"])
+        changelog.content_markdown = sections_to_markdown(changelog.sections)
+    elif "content_markdown" in request.data:
+        changelog.sections = _markdown_to_sections(changelog.content_markdown)
     if "is_draft" in request.data:
         changelog.is_draft = bool(request.data["is_draft"])
     changelog.save()
-
-    if not changelog.is_draft:
-        project.latest_version = changelog.version_or_tag
-        project.save(update_fields=["latest_version", "updated_at"])
+    _refresh_latest_version(project)
 
     return Response(
         {
@@ -1137,14 +1220,18 @@ def settings_view(request):
             "stats": {
                 "logs_count": logs_count,
                 "projects_count": projects_count,
+                "sample_logs_count": DailyLog.objects.filter(user=request.user, is_sample=True).count(),
+                "sample_projects_count": Project.objects.filter(user=request.user, is_sample=True).count(),
             },
         }
     )
 
 
-@api_view(["POST"])
+@api_view(["POST", "DELETE"])
 @permission_classes([IsAuthenticated])
 def load_demo_notebook_view(request):
+    if request.method == "DELETE":
+        return Response(remove_sample_notebook(request.user))
     counts = seed_sample_notebook(request.user)
     pillars = Pillar.objects.filter(user=request.user, is_active=True).order_by("sort_order", "id")
     return Response(

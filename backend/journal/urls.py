@@ -6,7 +6,6 @@ from .views import (
     complete_onboarding_view,
     extract_items_preview_view,
     google_disconnect_calendar_view,
-    google_init_calendar_view,
     load_demo_notebook_view,
     log_by_date_view,
     log_detail_view,
@@ -34,7 +33,6 @@ urlpatterns = [
     path("pillars/<int:pk>/", pillar_detail_view, name="pillar-detail"),
     path("onboarding/complete/", complete_onboarding_view, name="onboarding-complete"),
     # Google Calendar
-    path("google/init-calendar/", google_init_calendar_view, name="google-init-calendar"),
     path("google/disconnect/", google_disconnect_calendar_view, name="google-disconnect"),
     # Daily Logs & AI Synthesis
     path("logs/", logs_list_create_view, name="logs-list"),
