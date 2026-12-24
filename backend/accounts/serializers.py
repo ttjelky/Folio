@@ -53,7 +53,7 @@ class UserSerializer(serializers.ModelSerializer):
 
 
 class RegisterSerializer(serializers.Serializer):
-    first_name = serializers.CharField(max_length=150, trim_whitespace=True)
+    first_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
     email = serializers.EmailField(max_length=254)
     password = serializers.CharField(write_only=True, min_length=8, style={"input_type": "password"})
     timezone_name = serializers.CharField(max_length=64, required=False)
@@ -61,12 +61,6 @@ class RegisterSerializer(serializers.Serializer):
     def validate_timezone_name(self, value: str) -> str:
         # Detected by the browser, not typed by the user: an unknown name must not block sign-up.
         return value if is_valid_timezone(value) else User._meta.get_field("timezone_name").default
-
-    def validate_first_name(self, value: str) -> str:
-        cleaned = value.strip()
-        if not cleaned:
-            raise serializers.ValidationError("Please enter your first name.")
-        return cleaned
 
     def validate_email(self, value: str) -> str:
         normalized = value.strip().lower()
@@ -91,7 +85,7 @@ class RegisterSerializer(serializers.Serializer):
         return User.objects.create_user(
             username=build_unique_username(email),
             email=email,
-            first_name=validated_data["first_name"],
+            first_name=validated_data.get("first_name", ""),
             password=validated_data["password"],
             **({"timezone_name": validated_data["timezone_name"]} if "timezone_name" in validated_data else {}),
         )

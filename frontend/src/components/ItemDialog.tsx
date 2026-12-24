@@ -67,6 +67,8 @@ export function ItemDialog({ open, item, pillars, onClose, onSave }: ItemDialogP
       title={item ? 'Edit item' : 'Add accomplished item'}
       onClose={onClose}
       onSubmit={() => void handleSubmit()}
+      saving={saving}
+      doneLabel={item ? 'Updated' : 'Added'}
       actions={
         <>
           <span className="item-dialog__score">

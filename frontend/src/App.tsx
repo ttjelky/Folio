@@ -121,6 +121,11 @@ function Pages() {
 
   useEffect(reportGoogleResult, [])
 
+  // The setup runs once: running it again would replace the pillars of a filled notebook.
+  useEffect(() => {
+    if (user?.onboarding_completed && loc.pathname === '/onboarding') void navigate('/app')
+  }, [user, loc.pathname, navigate])
+
   useEffect(() => {
     const controller = new AbortController()
     fetchSession(controller.signal)

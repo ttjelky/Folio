@@ -149,12 +149,10 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
       }
       if (editedProject) {
         replaceProject(await updateProject(editedProject.id, input))
-        toast('Project saved.')
       } else {
         const created = await createProject({ ...input, status: 'active' })
         setProjects((prev) => [created, ...prev])
         handleSelectProject(created)
-        toast(`“${created.name}” is ready for its first update.`)
       }
       setProjectDialogOpen(false)
     } catch (err) {
@@ -223,7 +221,6 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
       replaceProject(res.project)
       setVersionInput(res.project.next_version_suggestion)
       setUpdateDialogOpen(false)
-      toast('Update saved.')
     } catch (err) {
       toastError(err, 'Unable to save this update.')
     } finally {
@@ -702,6 +699,8 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
         title={editedProject ? 'Edit project' : 'Create new project'}
         onClose={() => setProjectDialogOpen(false)}
         onSubmit={() => void handleSaveProject()}
+        saving={savingProject}
+        doneLabel={editedProject ? 'Saved' : 'Created'}
         actions={
           <>
             <button
@@ -795,6 +794,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
         title="Edit update"
         onClose={() => setUpdateDialogOpen(false)}
         onSubmit={() => void handleSaveUpdate()}
+        saving={savingUpdate}
         actions={
           <>
             <button

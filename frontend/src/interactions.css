@@ -35,8 +35,8 @@ button.parsed-action-pill:disabled {
 :where(button[class*='btn'], .solid-btn, .parsed-action-pill, .manual-photo-pill, .segmented__option,
   .action-menu__trigger, .auth-google-btn, .cal-cell, .proj-card, .cal-mobile-day, .effort-scale__step,
   .photo-picker button, .slash-prompt-bar) {
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease,
-    filter 0.14s ease, opacity 0.14s ease, scale 0.12s var(--ease-out);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease,
+    filter 0.15s ease, opacity 0.15s ease, scale 0.12s var(--ease-out);
 }
 
 :is(button[class*='btn'], .solid-btn, .parsed-action-pill, .manual-photo-pill, .action-menu__trigger,
@@ -49,7 +49,7 @@ button.parsed-action-pill:disabled {
 }
 
 .auth-input {
-  transition: border-color 0.14s ease, background-color 0.14s ease;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
 .auth-input:hover:not(:disabled, :focus) {
@@ -77,7 +77,7 @@ button.parsed-action-pill:disabled {
   text-decoration: underline;
   text-underline-offset: 3px;
   text-decoration-color: var(--border-strong);
-  transition: text-decoration-color 0.14s ease;
+  transition: text-decoration-color 0.15s ease;
 }
 
 .inline-link:hover {
@@ -86,9 +86,157 @@ button.parsed-action-pill:disabled {
 
 /* ---------- Dialog ---------- */
 
+/* It grows out of the button that opened it: lib/island.ts sets the place and moves the edges. */
+
 .folio-dialog {
+  position: fixed;
+  right: auto;
+  bottom: auto;
+  margin: 0;
+  max-width: calc(100vw - 32px);
   max-height: calc(100dvh - 32px);
   overflow: auto;
+  border: var(--card-border, 1px solid var(--border-subtle));
+  border-radius: 34px;
+  background: var(--card-bg, var(--bg-surface));
+  /* The page behind stays clear, so a light shadow and the border set the card apart. */
+  box-shadow: 0 1px 3px rgba(28, 25, 23, 0.04), 0 6px 20px rgba(28, 25, 23, 0.07);
+}
+
+/* The card has the colour of its button (lib/island.ts), and what is on it follows the tone.
+   White needs nothing. On a tint the fields are white instead of beige. */
+.folio-dialog[data-tone='tinted'] :is(.folio-dialog__body, .folio-dialog__status) {
+  --bg-canvas: #ffffff;
+  --bg-subtle: rgba(28, 25, 23, 0.07);
+  --border-subtle: rgba(28, 25, 23, 0.12);
+}
+
+.folio-dialog[data-tone='dark'] {
+  border: var(--card-border, 1px solid rgba(255, 255, 255, 0.14));
+  color-scheme: dark;
+}
+
+.folio-dialog[data-tone='dark'] :is(.folio-dialog__body, .folio-dialog__status) {
+  --ink-primary: #ffffff;
+  --ink-secondary: #cdc8c0;
+  --bg-canvas: rgba(255, 255, 255, 0.09);
+  --bg-subtle: rgba(255, 255, 255, 0.1);
+  --bg-surface: rgba(255, 255, 255, 0.17);
+  --border-subtle: rgba(255, 255, 255, 0.16);
+  --border-strong: rgba(255, 255, 255, 0.32);
+  --error-ink: #ffa79d;
+  --error-bg: rgba(240, 68, 56, 0.2);
+  color: var(--ink-primary);
+
+  & option {
+    background: #2a2623;
+    color: #ffffff;
+  }
+
+  & .btn-secondary-outline {
+    background: transparent;
+  }
+
+  & .onb-continue-btn {
+    background: #ffffff;
+    color: #1c1917;
+  }
+
+  & .onb-continue-btn.is-danger {
+    background: #d92d20;
+    color: #ffffff;
+  }
+
+  & .effort-scale__step.is-filled {
+    color: #1c1917;
+  }
+}
+
+.folio-dialog .theme-picker input:checked + .theme-dot {
+  box-shadow: 0 0 0 2px var(--card-bg, #ffffff), 0 0 0 4px var(--ink-primary);
+}
+
+/* Folding back: already closed, so the page behind takes clicks. See lib/island.ts. */
+.folio-dialog:popover-open {
+  display: block;
+  pointer-events: none;
+}
+
+.folio-dialog.is-morphing {
+  overflow: hidden;
+}
+
+.folio-dialog.is-morphing .folio-dialog__body {
+  position: absolute;
+}
+
+.folio-dialog__label.folio-dialog__label {
+  position: absolute;
+  margin: 0;
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  pointer-events: none;
+  transition: none;
+  opacity: 1;
+}
+
+/* Apple's softer corners, where the browser has them. */
+@supports (corner-shape: squircle) {
+  .folio-dialog {
+    corner-shape: squircle;
+    border-radius: 52px;
+  }
+}
+
+/* What the card says when it has shrunk to a pill: saving, then saved. */
+.folio-dialog__status {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 20px 0 16px;
+  color: var(--ink-primary);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+
+  & svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  & circle {
+    stroke-dasharray: 70 30;
+    transform-origin: center;
+    animation: island-spin 0.8s linear infinite;
+  }
+
+  & path {
+    stroke-dasharray: 100;
+    animation: island-check 0.28s 0.12s var(--ease-out) backwards;
+  }
+
+  &.is-still * {
+    animation: none;
+  }
+}
+
+@keyframes island-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@keyframes island-check {
+  from {
+    stroke-dashoffset: 100;
+  }
 }
 
 .folio-dialog--wide {
@@ -96,6 +244,7 @@ button.parsed-action-pill:disabled {
 }
 
 .folio-dialog__copy {
+  margin: 0;
   font-size: 15px;
   line-height: 1.55;
   color: var(--ink-secondary);
@@ -177,7 +326,7 @@ button.parsed-action-pill:disabled {
   border-radius: var(--radius-pill);
   background: transparent;
   color: inherit;
-  transition: background-color 0.14s ease;
+  transition: background-color 0.15s ease;
 }
 
 .toast__action {
@@ -258,7 +407,7 @@ button.parsed-action-pill:disabled {
   border: 0;
   border-radius: var(--radius-pill);
   background: #a39d94;
-  transition: background-color 0.18s ease;
+  transition: background-color 0.15s ease;
 }
 
 .folio-switch:hover:not(:disabled) {
@@ -477,7 +626,7 @@ button.parsed-action-pill:disabled {
   border-radius: 50%;
   background: transparent center / 18px no-repeat;
   cursor: pointer;
-  transition: border-color 0.14s ease, background-color 0.14s ease;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
 label:hover > .folio-check:not(:checked),
@@ -655,7 +804,7 @@ label.checklist-task-card__row .checklist-task-card__title {
   fill: #69635b;
   stroke: var(--bg-surface);
   stroke-width: 1.5;
-  transition: r 0.12s ease;
+  transition: r 0.15s ease;
 }
 
 .score-chart__dot.is-above {
@@ -727,23 +876,6 @@ label.checklist-task-card__row .checklist-task-card__title {
 .archive-entry-title .sample-tag {
   margin-left: 10px;
   vertical-align: 3px;
-}
-
-.unsaved-hint {
-  margin-right: auto;
-  font-size: 13px;
-  color: var(--ink-secondary);
-}
-
-.unsaved-hint::before {
-  content: '';
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 7px;
-  border-radius: 50%;
-  background: #d9a900;
-  vertical-align: 1px;
 }
 
 .editor-save-indicator.is-dirty img {
@@ -852,21 +984,152 @@ label.checklist-task-card__row .checklist-task-card__title {
 .archive-entry-title a {
   text-decoration: underline transparent;
   text-underline-offset: 4px;
-  transition: text-decoration-color 0.14s ease;
+  transition: text-decoration-color 0.15s ease;
 }
 
 .archive-entry-title a:hover {
   text-decoration-color: currentColor;
 }
 
-/* The two short steps of the setup sit in the middle, under their step marks. */
-.onb-step-card {
-  width: 100%;
-  margin-inline: auto;
+/* ---------- First setup: one question per screen ---------- */
+
+.onb-page {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
 }
 
-.onb-gcal-preview__status {
+.onb-topbar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 20px 32px;
+}
+
+.onb-topbar .text-btn {
+  justify-self: end;
+}
+
+.onb-progress {
+  display: flex;
+  gap: 6px;
+}
+
+.onb-progress span {
+  width: 32px;
+  height: 5px;
+  border-radius: 5px;
+  background: #e0dcd4;
+  transition: background-color 0.3s ease;
+}
+
+.onb-progress .is-reached {
+  background: var(--ink-primary);
+}
+
+.onb-step {
+  width: 100%;
+  max-width: 680px;
+  margin: auto;
+  padding: 24px 24px 14vh;
+  text-align: center;
+}
+
+.onb-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-weight: 500;
+  font-size: clamp(34px, 5vw, 50px);
+  line-height: 1.1;
+  text-wrap: balance;
+  outline: none;
+}
+
+.onb-subtitle {
+  margin: 14px 0 0;
+  font-size: 17px;
+  line-height: 1.5;
   color: var(--ink-secondary);
+}
+
+.onb-options {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 36px;
+}
+
+.onb-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 54px;
+  padding: 0 24px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  font-size: 17px;
+  font-weight: 500;
+  color: var(--ink-primary);
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease,
+    scale 0.12s var(--ease-out);
+}
+
+button.onb-option:active:not(:disabled) {
+  scale: 0.96;
+}
+
+.onb-option:disabled {
+  opacity: 0.45;
+}
+
+.onb-option--add,
+.onb-option--equal {
+  color: var(--ink-secondary);
+}
+
+.onb-option--add {
+  border-style: dashed;
+}
+
+.onb-option--input {
+  width: 230px;
+}
+
+.onb-option.is-picked {
+  border-color: transparent;
+  background: var(--nav-sun-bg);
+  color: var(--ink-primary);
+}
+
+.onb-option--study.is-picked {
+  background: var(--nav-rose-bg);
+}
+
+.onb-option--eng.is-picked {
+  background: var(--nav-sky-bg);
+}
+
+.onb-option--health.is-picked {
+  background: var(--nav-mint-bg);
+}
+
+.onb-option--lavender.is-picked {
+  background: var(--nav-lavender-bg);
+}
+
+.onb-option--equal.is-picked {
+  background: #e4e0d8;
+}
+
+.onb-actions {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 44px;
 }
 
 /* ---------- Manual editor ---------- */
@@ -896,7 +1159,7 @@ label.checklist-task-card__row .checklist-task-card__title {
   flex-shrink: 0;
   gap: 2px;
   opacity: 0;
-  transition: opacity 0.14s ease;
+  transition: opacity 0.15s ease;
 }
 
 :is(.manual-heading-row, .manual-para-row, .manual-quote-row, .manual-photo-block):is(:hover, :focus-within)
@@ -914,7 +1177,7 @@ label.checklist-task-card__row .checklist-task-card__title {
   font-size: 14px;
   line-height: 1;
   color: var(--ink-secondary);
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .block-tools button:hover:not(:disabled) {
@@ -1180,7 +1443,7 @@ label.checklist-task-card__row .checklist-task-card__title {
   }
 
   .toast.is-leaving {
-    animation: toast-out 0.18s ease forwards;
+    animation: toast-out 0.15s ease forwards;
   }
 
   .segmented__thumb.is-ready {
@@ -1220,40 +1483,234 @@ label.checklist-task-card__row .checklist-task-card__title {
     animation: skeleton-breathe 1.6s ease-in-out infinite;
   }
 
-  .folio-dialog,
-  .folio-dialog::backdrop {
-    opacity: 0;
-    transition: opacity 0.18s ease, translate 0.24s var(--ease-out), display 0.24s allow-discrete,
-      overlay 0.24s allow-discrete;
-  }
-
-  .folio-dialog {
-    translate: 0 10px;
-  }
-
-  .folio-dialog[open],
-  .folio-dialog[open]::backdrop {
-    opacity: 1;
-  }
-
-  .folio-dialog[open] {
-    translate: 0 0;
-  }
-
-  @starting-style {
-    .folio-dialog[open],
-    .folio-dialog[open]::backdrop {
-      opacity: 0;
-    }
-
-    .folio-dialog[open] {
-      translate: 0 10px;
-    }
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+}
+
+/* ---------- Hovered buttons ----------
+   Three kinds, only for a real pointer: on touch screens a hover would stay on after a tap.
+   1. Buttons that swap their two colours: coloured ones and the black ones.
+   2. White outlined buttons turn black.
+   3. Everything quieter (icons, menus, toolbars, grey fills, choices, text) only darkens:
+      those keep the `:hover` written next to the button itself. */
+
+@media (hover: hover) {
+  /* 1. Each button names its colours; hovering swaps them. */
+  .pill-sun-action,
+  .btn-sun-large {
+    --btn-bg: var(--accent-sun);
+    --btn-ink: #000000;
+  }
+
+  .proj-structure-cta,
+  .ws-pillar-chip--lavender {
+    --btn-bg: var(--nav-lavender-bg);
+    --btn-ink: var(--nav-lavender-ink);
+  }
+
+  .manual-extract-ai-btn,
+  .rich-toolbar__btn--ai,
+  .patch-tag--improved,
+  .ws-pillar-chip--eng {
+    --btn-bg: var(--pillar-eng-bg);
+    --btn-ink: var(--pillar-eng-ink);
+  }
+
+  .patch-tag--fixed,
+  .ws-pillar-chip--study {
+    --btn-bg: var(--pillar-study-bg);
+    --btn-ink: var(--pillar-study-ink);
+  }
+
+  .ws-pillar-chip--health {
+    --btn-bg: var(--pillar-health-bg);
+    --btn-ink: var(--pillar-health-ink);
+  }
+
+  .ws-pillar-chip--sun {
+    --btn-bg: #fef4c7;
+    --btn-ink: #6b4e00;
+  }
+
+  .patch-tag--added {
+    --btn-bg: var(--accent-growth-bg);
+    --btn-ink: var(--accent-growth-ink);
+  }
+
+  .patch-tag--notes {
+    --btn-bg: var(--bg-subtle);
+    --btn-ink: var(--ink-secondary);
+  }
+
+  .stamp-sync-btn.is-synced {
+    --btn-bg: var(--accent-growth-ink);
+    --btn-ink: var(--accent-growth-bg);
+  }
+
+  .onb-continue-btn.is-danger {
+    --btn-bg: var(--error-ink);
+    --btn-ink: #fde4e1;
+  }
+
+  .parsed-action-pill.is-danger {
+    --btn-bg: #ffffff;
+    --btn-ink: var(--error-ink);
+  }
+
+  .btn-primary-dark,
+  .auth-submit-btn,
+  .onb-continue-btn:not(.is-danger),
+  .editor-publish-btn,
+  .solid-btn,
+  .dump-parse-submit-btn,
+  .stamp-sync-btn:not(.is-synced) {
+    --btn-bg: #000000;
+    --btn-ink: #e4e0d8;
+  }
+
+  /* These turn light, so their icons turn dark. */
+  .btn-primary-dark,
+  .auth-submit-btn,
+  .onb-continue-btn,
+  .editor-publish-btn,
+  .solid-btn,
+  .dump-parse-submit-btn,
+  .stamp-sync-btn {
+    --btn-icon: brightness(0);
+  }
+
+  /* Google's own mark keeps its colours. */
+  .auth-google-btn {
+    --btn-icon: none;
+  }
+
+  :is(
+      .pill-sun-action,
+      .btn-sun-large,
+      .proj-structure-cta,
+      .manual-extract-ai-btn,
+      .rich-toolbar__btn--ai,
+      .patch-tag--btn,
+      .ws-pillar-chip--interactive,
+      .btn-primary-dark,
+      .auth-submit-btn,
+      .onb-continue-btn,
+      .editor-publish-btn,
+      .solid-btn,
+      .dump-parse-submit-btn,
+      .stamp-sync-btn,
+      .btn-secondary-outline,
+      .auth-google-btn,
+      .cal-arrow-btn,
+      .cal-mobile-arrow-btn,
+      .cal-today-pill,
+      .cal-open-article-btn,
+      .gcal-sync-pill--connect,
+      .editor-preview-btn,
+      .empty-archive-cta,
+      .proj-save-draft-btn,
+      .parsed-action-pill,
+      .reader-back-btn,
+      .reader-edit-btn
+    ) {
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease,
+      box-shadow 0.15s ease, opacity 0.15s ease, scale 0.12s var(--ease-out);
+
+    & img {
+      transition: filter 0.15s ease;
+    }
+  }
+
+  :is(
+      .pill-sun-action,
+      .btn-sun-large,
+      .proj-structure-cta,
+      .manual-extract-ai-btn,
+      .rich-toolbar__btn--ai,
+      .patch-tag--btn,
+      .ws-pillar-chip--interactive,
+      .parsed-action-pill.is-danger,
+      .btn-primary-dark,
+      .auth-submit-btn,
+      .onb-continue-btn,
+      .editor-publish-btn,
+      .solid-btn,
+      .dump-parse-submit-btn,
+      .stamp-sync-btn
+    ):hover:hover:hover:not(:disabled) {
+    background: var(--btn-ink);
+    border-color: transparent;
+    color: var(--btn-bg);
+    filter: none;
+
+    & img {
+      filter: var(--btn-icon, brightness(0) invert(1));
+    }
+  }
+
+  /* 2. */
+  :is(
+      .btn-secondary-outline,
+      .auth-google-btn,
+      .cal-arrow-btn,
+      .cal-mobile-arrow-btn,
+      .cal-today-pill,
+      .cal-open-article-btn,
+      .gcal-sync-pill--connect,
+      .editor-preview-btn:not(.is-on),
+      .empty-archive-cta,
+      .proj-save-draft-btn,
+      .parsed-action-pill:not(.is-danger),
+      .reader-back-btn,
+      .reader-edit-btn
+    ):hover:hover:hover:not(:disabled) {
+    background: #000000;
+    border-color: transparent;
+    box-shadow: none;
+    color: #ffffff;
+
+    & * {
+      color: inherit;
+    }
+
+    & img {
+      filter: var(--btn-icon, brightness(0) invert(1));
+    }
+  }
+
+  /* 3. Only the ones that have no hover of their own. */
+  .onb-option:not(.is-picked, .onb-option--input):hover:not(:disabled) {
+    background: var(--bg-subtle);
+  }
+
+  .editor-preview-btn.is-on:hover:not(:disabled) {
+    background: #f0d450;
+  }
+
+  :is(.action-menu__trigger.is-on-dark, .toast__action, .toast__close):hover:hover {
+    background: #ffffff;
+    color: #000000;
+  }
+
+  /* On a dark dialog black would disappear: the white button swaps into an outline, and the
+     outlined one turns white. */
+  .folio-dialog[data-tone='dark'] .onb-continue-btn:not(.is-danger):hover:hover:hover:hover:not(:disabled) {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px #ffffff;
+    color: #ffffff;
+  }
+
+  .folio-dialog[data-tone='dark'] .onb-continue-btn.is-danger:hover:hover:hover:hover:not(:disabled) {
+    background: #fde4e1;
+    color: #b42318;
+  }
+
+  .folio-dialog[data-tone='dark'] .btn-secondary-outline:hover:hover:hover:hover:not(:disabled) {
+    background: #ffffff;
+    color: #1c1917;
   }
 }

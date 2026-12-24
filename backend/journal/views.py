@@ -1188,6 +1188,7 @@ def settings_view(request):
         serializer.is_valid(raise_exception=True)
         v = serializer.validated_data
         user = request.user
+        previous_provider = user.llm_provider
 
         for field in (
             "first_name",
@@ -1207,6 +1208,9 @@ def settings_view(request):
             user.llm_api_key = ""
         elif "llm_api_key" in v and v["llm_api_key"].strip():
             user.llm_api_key = v["llm_api_key"].strip()
+        elif user.llm_provider != previous_provider:
+            # A key belongs to one provider and must never be sent to another.
+            user.llm_api_key = ""
 
         user.save()
 

@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, type FormEvent, type ReactNode } from 'react'
 
+import { Island } from '../lib/island'
+
 interface ModalProps {
   open: boolean
   title: string
@@ -10,9 +12,18 @@ interface ModalProps {
   actions: ReactNode
   role?: 'dialog' | 'alertdialog'
   wide?: boolean
+  /** While true the card waits as a pill. Closing right after it means it was saved. */
+  saving?: boolean
+  /** What the pill says then. */
+  doneLabel?: string
+  /** Changes when the same card starts to show something else, such as a question. */
+  view?: string
 }
 
-/** Folio's one dialog: native focus trap, Escape and a click on the backdrop close it. */
+/**
+ * Folio's one dialog. It grows out of the button that opened it and folds back into it.
+ * Native focus trap; Escape and a click on the backdrop close it.
+ */
 export function Modal({
   open,
   title,
@@ -22,23 +33,43 @@ export function Modal({
   actions,
   role = 'dialog',
   wide = false,
+  saving = false,
+  doneLabel = 'Saved',
+  view = '',
 }: ModalProps) {
   const ref = useRef<HTMLDialogElement | null>(null)
+  const bodyRef = useRef<HTMLFormElement | null>(null)
+  const island = useRef<Island | null>(null)
   const pressedBackdrop = useRef(false)
+  const shown = useRef({ open: false, saving: false, view })
   const titleId = useId()
 
   useEffect(() => {
     const dialog = ref.current
-    if (!dialog) return
-    if (open && !dialog.open) {
-      dialog.showModal()
-      const field = dialog.querySelector<HTMLElement>('[data-autofocus]')
-      field?.focus()
-      if (field instanceof HTMLInputElement) field.select()
-    } else if (!open && dialog.open) {
-      dialog.close()
+    const body = bodyRef.current
+    if (!dialog || !body) return
+    island.current ??= new Island(dialog, body)
+    const before = shown.current
+    shown.current = { open, saving, view }
+    if (open && !before.open) island.current.open()
+    else if (!open && before.open) {
+      if (before.saving && !saving) island.current.finish(doneLabel)
+      else island.current.close()
+    } else if (open) {
+      if (saving && !before.saving) island.current.wait()
+      if (!saving && before.saving) island.current.fail()
+      if (view !== before.view) island.current.swapContent()
     }
-  }, [open])
+  }, [open, saving, view, doneLabel])
+
+  useEffect(() => {
+    const dialog = ref.current
+    // Checked a moment later: in development React also runs this for a dialog that stays.
+    return () =>
+      queueMicrotask(() => {
+        if (!dialog?.isConnected) island.current?.dispose()
+      })
+  }, [])
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
@@ -51,16 +82,32 @@ export function Modal({
       role={role}
       className={`folio-dialog ${wide ? 'folio-dialog--wide' : ''}`}
       aria-labelledby={titleId}
-      onClose={onClose}
+      onKeyDown={(e) => {
+        // Browsers skip the cancel event for a quick second Escape and close without the animation.
+        if (e.key !== 'Escape' || e.defaultPrevented || e.nativeEvent.isComposing) return
+        e.preventDefault()
+        e.stopPropagation()
+        onClose()
+      }}
+      onCancel={(e) => {
+        // A file field inside sends the same event when its picker is dismissed.
+        if (e.target !== ref.current) return
+        e.preventDefault()
+        onClose()
+      }}
+      onClose={() => {
+        // Only when the browser closed it by itself; it may be open again by now.
+        if (open && !ref.current?.open) onClose()
+      }}
       onMouseDown={(e) => {
         pressedBackdrop.current = e.target === ref.current
       }}
       onClick={(e) => {
         // Only when the press began outside too: selecting text must not close the dialog.
-        if (pressedBackdrop.current && e.target === ref.current) ref.current?.close()
+        if (pressedBackdrop.current && e.target === ref.current) onClose()
       }}
     >
-      <form className="folio-dialog__body" onSubmit={handleSubmit}>
+      <form ref={bodyRef} className="folio-dialog__body" onSubmit={handleSubmit}>
         <h2 id={titleId} className="folio-dialog__title">
           {title}
         </h2>

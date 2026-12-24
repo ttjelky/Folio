@@ -30,6 +30,15 @@ class AuthApiTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"authenticated": False, "user": None})
 
+    def test_register_needs_only_email_and_password(self):
+        response = self.client.post(
+            "/api/auth/register/",
+            data={"email": "short@example.com", "password": "QuietNotebook!2026"},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["user"]["first_name"], "")
+
     def test_register_creates_user_and_starts_session(self):
         response = self.client.post(
             "/api/auth/register/",

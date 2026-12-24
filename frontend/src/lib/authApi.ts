@@ -111,7 +111,6 @@ export async function fetchSession(signal?: AbortSignal): Promise<AuthSessionRes
 }
 
 export async function registerAccount(input: {
-  first_name: string
   email: string
   password: string
   timezone_name: string

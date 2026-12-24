@@ -288,6 +288,12 @@ class FolioJournalApiTests(TestCase):
         self.assertTrue(user_payload["has_custom_api_key"])
         self.assertNotIn("llm_api_key", user_payload)
 
+        # The saved key must not be sent to a different provider.
+        same = self._patch("/api/settings/", {"llm_provider": "gemini", "article_tone": "concise"})
+        self.assertTrue(same.json()["user"]["has_custom_api_key"])
+        other = self._patch("/api/settings/", {"llm_provider": "openai"})
+        self.assertFalse(other.json()["user"]["has_custom_api_key"])
+
         demo_res = self.client.post("/api/settings/load-demo/")
         self.assertEqual(demo_res.status_code, 200)
         self.assertGreaterEqual(DailyLog.objects.filter(user=self.user).count(), 15)

@@ -89,7 +89,7 @@ def _match_pillar(clause: str, pillars: list[Pillar]) -> Pillar | None:
     lower = clause.lower()
     # Direct pillar name match first
     for p in pillars:
-        if p.name.lower() in lower:
+        if re.search(rf"\b{re.escape(p.name.lower())}\b", lower):
             return p
 
     best_pillar = pillars[0]
@@ -102,7 +102,7 @@ def _match_pillar(clause: str, pillars: list[Pillar]) -> Pillar | None:
             if re.search(rf"\b{re.escape(kw)}", lower):
                 score += 2
         for token in re.findall(r"\w{4,}", f"{p.name} {p.description}".lower()):
-            if token in lower:
+            if re.search(rf"\b{re.escape(token.removesuffix('s'))}", lower):
                 score += 3
         if score > best_score:
             best_score = score
