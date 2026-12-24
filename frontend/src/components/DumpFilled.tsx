@@ -1,10 +1,11 @@
-import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
+import { useState, type ReactNode, type RefObject } from 'react'
 
 import iconStampCheck from '../assets/figma/icon-stamp-check.svg'
 import type { ChecklistItem, DailyLog } from '../lib/folioApi'
 import { resolvePhotoSrc } from '../lib/photos'
 import { ActionMenu } from './ActionMenu'
 import { AnimatedNumber } from './AnimatedNumber'
+import { Modal } from './Modal'
 import { getPillarGlyphSrc } from './WorkspaceNav'
 
 interface DumpFilledProps {
@@ -23,7 +24,6 @@ interface DumpFilledProps {
   onRemoveItem: (item: ChecklistItem) => void
   onAddItem: () => void
   onSync: () => void
-  onDelete: () => void
   onNavigate: (path: string) => void
   /** The prompt bar. */
   children: ReactNode
@@ -32,6 +32,45 @@ interface DumpFilledProps {
 function getThumbSrc(log: DailyLog): string | null {
   const photo = log.blocks.find((block) => block.type === 'photo')
   return photo ? resolvePhotoSrc(photo.image_url) : null
+}
+
+/** With more items than this the last row becomes a button that shows all of them. */
+const ROWS_THAT_FIT = 3
+
+interface DoneRowProps {
+  item: ChecklistItem
+  onToggle: (item: ChecklistItem) => void
+  onEdit: (item: ChecklistItem) => void
+  onRemove: (item: ChecklistItem) => void
+}
+
+function DoneRow({ item, onToggle, onEdit, onRemove }: DoneRowProps) {
+  return (
+    <li className="today-list__row">
+      <label>
+        <input
+          type="checkbox"
+          className="folio-check"
+          checked={item.is_completed}
+          onChange={() => onToggle(item)}
+        />
+        <span className="done-task">
+          <span className="done-text">{item.title}</span>
+        </span>
+        <span className={`done-pillar done-pillar--${item.pillar_theme}`}>
+          <img src={getPillarGlyphSrc(item.pillar_theme)} alt="" />
+          {item.pillar_name} {item.pillar_weight.toFixed(1)}x
+        </span>
+      </label>
+      <ActionMenu
+        label={`Actions for ${item.title}`}
+        actions={[
+          { label: 'Edit item', onSelect: () => onEdit(item) },
+          { label: 'Remove', danger: true, onSelect: () => onRemove(item) },
+        ]}
+      />
+    </li>
+  )
 }
 
 /** 02 / Dump — the day already has an entry: add to it, or open what is there. */
@@ -50,21 +89,27 @@ export function DumpFilled({
   onRemoveItem,
   onAddItem,
   onSync,
-  onDelete,
   onNavigate,
   children,
 }: DumpFilledProps) {
-  const listRef = useRef<HTMLUListElement | null>(null)
-  const itemCountRef = useRef(log.items.length)
+  const [allOpen, setAllOpen] = useState(false)
+  const [itemCount, setItemCount] = useState(log.items.length)
+  const [showNewest, setShowNewest] = useState(false)
   const articlePath = `/app/articles/${log.id}`
   const thumbSrc = getThumbSrc(log)
 
-  // New items land at the end of the list, which may be scrolled out of view.
-  useLayoutEffect(() => {
-    const list = listRef.current
-    if (list && log.items.length > itemCountRef.current) list.scrollTop = list.scrollHeight
-    itemCountRef.current = log.items.length
-  }, [log.items.length])
+  // New items land at the end of the list, so after an addition the card shows its end.
+  if (log.items.length !== itemCount) {
+    setItemCount(log.items.length)
+    if (log.items.length > itemCount) setShowNewest(true)
+  }
+
+  const hasMore = log.items.length > ROWS_THAT_FIT
+  const shownItems = !hasMore
+    ? log.items
+    : showNewest
+      ? log.items.slice(1 - ROWS_THAT_FIT)
+      : log.items.slice(0, ROWS_THAT_FIT - 1)
 
   return (
     <main className="filled-center">
@@ -82,10 +127,6 @@ export function DumpFilled({
         <article className="today-card today-card--article">
           <div className="today-card__head">
             <p className="today-card__label">{articleLabel}</p>
-            <ActionMenu
-              label="More actions for this entry"
-              actions={[{ label: 'Delete entry', danger: true, onSelect: onDelete }]}
-            />
           </div>
           <div className={`today-article__main ${thumbSrc ? '' : 'has-no-photo'}`}>
             <div>
@@ -132,33 +173,28 @@ export function DumpFilled({
             </span>
           </div>
           {log.items.length > 0 ? (
-            <ul className="today-list" ref={listRef}>
-              {log.items.map((item) => (
-                <li key={item.id} className="today-list__row">
-                  <label>
-                    <input
-                      type="checkbox"
-                      className="folio-check"
-                      checked={item.is_completed}
-                      onChange={() => onToggleItem(item)}
-                    />
-                    <span className="done-task">
-                      <span className="done-text">{item.title}</span>
-                    </span>
-                    <span className={`done-pillar done-pillar--${item.pillar_theme}`}>
-                      <img src={getPillarGlyphSrc(item.pillar_theme)} alt="" />
-                      {item.pillar_name} {item.pillar_weight.toFixed(1)}x
-                    </span>
-                  </label>
-                  <ActionMenu
-                    label={`Actions for ${item.title}`}
-                    actions={[
-                      { label: 'Edit item', onSelect: () => onEditItem(item) },
-                      { label: 'Remove', danger: true, onSelect: () => onRemoveItem(item) },
-                    ]}
-                  />
-                </li>
+            <ul className="today-list">
+              {shownItems.map((item) => (
+                <DoneRow
+                  key={item.id}
+                  item={item}
+                  onToggle={onToggleItem}
+                  onEdit={onEditItem}
+                  onRemove={onRemoveItem}
+                />
               ))}
+              {hasMore && (
+                <li key="more">
+                  <button
+                    type="button"
+                    className="today-list__more"
+                    aria-haspopup="dialog"
+                    onClick={() => setAllOpen(true)}
+                  >
+                    Show all {log.items.length}
+                  </button>
+                </li>
+              )}
             </ul>
           ) : (
             <p className="today-list__empty">Nothing on the list yet.</p>
@@ -180,6 +216,32 @@ export function DumpFilled({
           </div>
         </section>
       </div>
+
+      <Modal
+        open={allOpen}
+        title="Accomplished"
+        onClose={() => setAllOpen(false)}
+        actions={
+          <button type="button" className="onb-continue-btn" onClick={() => setAllOpen(false)}>
+            Done
+          </button>
+        }
+      >
+        <ul className="today-list today-list--all">
+          {log.items.map((item) => (
+            <DoneRow
+              key={item.id}
+              item={item}
+              onToggle={onToggleItem}
+              onEdit={(edited) => {
+                setAllOpen(false)
+                onEditItem(edited)
+              }}
+              onRemove={onRemoveItem}
+            />
+          ))}
+        </ul>
+      </Modal>
     </main>
   )
 }

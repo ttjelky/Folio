@@ -7,6 +7,7 @@ import iconNext17 from '../assets/figma/icon-next-17.svg'
 import iconNextMonth from '../assets/figma/icon-next-month.svg'
 import iconPrev17 from '../assets/figma/icon-prev-17.svg'
 import iconPrevMonth from '../assets/figma/icon-prev-month.svg'
+import { Modal } from '../components/Modal'
 import { LoadError, PageSkeleton } from '../components/PageState'
 import { PillarChip, WorkspaceNav } from '../components/WorkspaceNav'
 import type { FolioUser } from '../lib/authApi'
@@ -17,6 +18,7 @@ import {
   type CalendarDayCell,
   type CalendarMonthResponse,
   type CalendarWeekRow,
+  type ChecklistItem,
 } from '../lib/folioApi'
 import { goToGoogle } from '../lib/google'
 
@@ -32,6 +34,51 @@ function formatInspectorDate(isoDate: string): string {
   return formatDate(isoDate, { weekday: 'short', month: 'short', day: 'numeric' }).toUpperCase()
 }
 
+/** With more items than this the last row becomes a button that shows all of them, as on Dump. */
+const ROWS_THAT_FIT = 3
+
+function ItemTile({ item }: { item: ChecklistItem }) {
+  return (
+    <div className={`cal-task-tile ${item.is_completed ? '' : 'is-unchecked'}`} data-node-id="21:447">
+      <div className="cal-task-tile__row">
+        <span className="asset-box asset-box--16" aria-hidden="true">
+          {item.is_completed && <img src={iconCheck16} alt="" />}
+        </span>
+        <span className="cal-task-tile__title">{item.title}</span>
+      </div>
+      <div className="cal-task-tile__meta">
+        <PillarChip
+          name={item.pillar_name}
+          weight={item.pillar_weight}
+          theme={item.pillar_theme}
+          size="xs"
+        />
+      </div>
+    </div>
+  )
+}
+
+function DayItems({ items, onShowAll }: { items: ChecklistItem[]; onShowAll: () => void }) {
+  const hasMore = items.length > ROWS_THAT_FIT
+  return (
+    <div className="cal-inspector-items__list">
+      {(hasMore ? items.slice(0, ROWS_THAT_FIT - 1) : items).map((item, idx) => (
+        <ItemTile key={item.id ?? idx} item={item} />
+      ))}
+      {hasMore && (
+        <button
+          type="button"
+          className="today-list__more"
+          aria-haspopup="dialog"
+          onClick={onShowAll}
+        >
+          Show all {items.length}
+        </button>
+      )}
+    </div>
+  )
+}
+
 export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
   const [year, setYear] = useState(() => Number(todayIso().slice(0, 4)))
   const [month, setMonth] = useState(() => Number(todayIso().slice(5, 7)))
@@ -39,6 +86,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
   const [data, setData] = useState<CalendarMonthResponse | null>(null)
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const [allOpen, setAllOpen] = useState(false)
   const [connectingCal, setConnectingCal] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadCount, setReloadCount] = useState(0)
@@ -460,29 +508,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                         </span>
                       </div>
 
-                      <div className="cal-inspector-items__list">
-                        {selectedLog.items.map((item, idx) => (
-                          <div
-                            key={item.id ?? idx}
-                            className={`cal-task-tile ${item.is_completed ? '' : 'is-unchecked'}`}
-                            data-node-id="21:447">
-                            <div className="cal-task-tile__row">
-                              <span className="asset-box asset-box--16" aria-hidden="true">
-                                {item.is_completed && <img src={iconCheck16} alt="" />}
-                              </span>
-                              <span className="cal-task-tile__title">{item.title}</span>
-                            </div>
-                            <div className="cal-task-tile__meta">
-                              <PillarChip
-                                name={item.pillar_name}
-                                weight={item.pillar_weight}
-                                theme={item.pillar_theme}
-                                size="xs"
-                              />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
+                      <DayItems items={selectedLog.items} onShowAll={() => setAllOpen(true)} />
                     </div>
 
                     {week && (
@@ -623,21 +649,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                           <img src={iconArrowUpRight} alt="" />
                         </span>
                       </button>
-                      <div className="cal-inspector-items__list">
-                        {selectedLog.items.slice(0, 3).map((item, idx) => (
-                          <div key={item.id ?? idx} className="cal-task-tile">
-                            <span className="cal-task-tile__title">{item.title}</span>
-                            <div className="cal-task-tile__meta cal-task-tile__meta--flush">
-                              <PillarChip
-                                name={item.pillar_name}
-                                weight={item.pillar_weight}
-                                theme={item.pillar_theme}
-                                size="xs"
-                              />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
+                      <DayItems items={selectedLog.items} onShowAll={() => setAllOpen(true)} />
                     </>
                   ) : (
                     <div className="cal-bottom-sheet__article">
@@ -659,6 +671,21 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
           </>
         )
       )}
+
+      <Modal
+        open={allOpen}
+        title="Accomplished"
+        onClose={() => setAllOpen(false)}
+        actions={
+          <button type="button" className="onb-continue-btn" onClick={() => setAllOpen(false)}>
+            Done
+          </button>
+        }
+      >
+        <div className="cal-inspector-items__list cal-inspector-items__list--all">
+          {selectedLog?.items.map((item, idx) => <ItemTile key={item.id ?? idx} item={item} />)}
+        </div>
+      </Modal>
     </div>
   )
 }

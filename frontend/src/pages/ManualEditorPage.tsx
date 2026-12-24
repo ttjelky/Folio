@@ -17,7 +17,7 @@ import { ItemDialog, type ItemDraft } from '../components/ItemDialog'
 import { Modal } from '../components/Modal'
 import { LoadError, PageSkeleton } from '../components/PageState'
 import { Switch } from '../components/Switch'
-import { PillarChip } from '../components/WorkspaceNav'
+import { PillarChip, WorkspaceNav } from '../components/WorkspaceNav'
 import type { FolioUser } from '../lib/authApi'
 import { formatDate, formatShortDate, todayIso } from '../lib/dates'
 import { askConfirm, setLeaveGuard, toast, toastError } from '../lib/feedback'
@@ -664,6 +664,8 @@ export default function ManualEditorPage({
 
   return (
     <div className="manual-editor-page" data-node-id="57:97" onKeyDown={handleShortcuts}>
+      <WorkspaceNav active="dump" onNavigate={onNavigate} />
+
       <header className="editor-topbar" data-node-id="57:98">
         <div className="editor-topbar__left" data-node-id="57:99">
           <button
@@ -698,7 +700,7 @@ export default function ManualEditorPage({
             onClick={() => setPreviewing((prev) => !prev)}
             data-node-id="57:113"
           >
-            {previewing ? 'Back to editing' : 'Preview'}
+            {previewing ? 'Edit' : 'Preview'}
           </button>
           <button
             type="button"

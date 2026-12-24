@@ -7,6 +7,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from 'react'
 
 import iconAdd from '../assets/figma/icon-add.svg'
@@ -33,6 +34,10 @@ interface DumpComposerProps {
   onVoice: () => void
   pillars: Pillar[]
   onNavigate: (path: string) => void
+  /** Long notes turn the bar into a big sheet, and the page makes room for it. */
+  onBigChange: (big: boolean) => void
+  /** The bar is small again as soon as the notes are sent. */
+  shrinksWhenSent?: boolean
   /** Extra actions on the left side of the toolbar. */
   children?: ReactNode
 }
@@ -55,8 +60,27 @@ export function DumpComposer({
   onVoice,
   pillars,
   onNavigate,
+  onBigChange,
+  shrinksWhenSent = false,
   children,
 }: DumpComposerProps) {
+  const cardRef = useRef<HTMLFormElement | null>(null)
+  const [long, setLong] = useState(false)
+  const big = long && !(busy && shrinksWhenSent)
+
+  const handleLines = useCallback((lines: number) => {
+    const most = window.innerHeight < 740 ? 4 : 7
+    // A line of slack, so that editing at the border does not make it jump back and forth.
+    setLong((now) => lines > (now ? most - 1 : most))
+  }, [])
+
+  useSmoothHeight(cardRef, value, big)
+
+  useLayoutEffect(() => {
+    onBigChange(big)
+  }, [big, onBigChange])
+  useEffect(() => () => onBigChange(false), [onBigChange])
+
   const [showPillars, setShowPillars] = useState(false)
   const pillarsRef = useRef<HTMLDivElement | null>(null)
 
@@ -90,7 +114,8 @@ export function DumpComposer({
 
   return (
     <form
-      className={`dump-composer-card ${busy ? 'is-busy' : ''}`}
+      ref={cardRef}
+      className={`dump-composer-card ${busy ? 'is-busy' : ''} ${big ? 'is-big' : ''}`}
       aria-busy={busy}
       data-node-id="4:28"
       onSubmit={handleSubmit}
@@ -104,6 +129,8 @@ export function DumpComposer({
         readOnly={busy}
         onChange={onChange}
         onKeyDown={handleKeyDown}
+        big={big}
+        onLines={handleLines}
       />
 
       <div className="dump-composer-toolbar" data-node-id="4:32">
@@ -134,7 +161,8 @@ export function DumpComposer({
                 <img src={iconPillars} alt="" />
               </span>
               <span>
-                {pillars.length} {pillars.length === 1 ? 'Pillar' : 'Pillars'} active
+                {pillars.length} {pillars.length === 1 ? 'Pillar' : 'Pillars'}
+                <span className="dump-pillars-selector__more"> active</span>
               </span>
             </button>
 
@@ -199,6 +227,51 @@ export function DumpComposer({
   )
 }
 
+/** The card glides to its new height when the text gets longer or the bar becomes the big sheet. */
+function useSmoothHeight(ref: RefObject<HTMLElement | null>, value: string, big: boolean) {
+  const last = useRef({ height: 0, top: 0, big })
+  const running = useRef<Animation[]>([])
+
+  useLayoutEffect(() => {
+    const card = ref.current
+    const column = card?.parentElement
+    if (!card || !column) return
+    const moving = running.current.some((animation) => animation.playState === 'running')
+    const from = moving
+      ? { height: card.getBoundingClientRect().height, top: column.getBoundingClientRect().top }
+      : last.current
+    for (const animation of running.current) animation.cancel()
+    running.current = []
+
+    const height = card.getBoundingClientRect().height
+    const { top } = column.getBoundingClientRect()
+    const turned = big !== last.current.big
+    const first = last.current.height === 0
+    last.current = { height, top, big }
+
+    // While notes are being sent, lib/dumpIsland.ts moves the card.
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (first || calm || card.dataset.island) return
+    const timing = {
+      duration: turned ? 460 : 180,
+      easing: turned ? 'cubic-bezier(0.3, 0.9, 0.3, 1)' : 'ease-out',
+    }
+    if (Math.abs(from.height - height) > 1) {
+      const size = (px: number) => ({ minHeight: `${px}px`, maxHeight: `${px}px` })
+      running.current.push(card.animate([size(from.height), size(height)], timing))
+    }
+    if (turned && Math.abs(from.top - top) > 1) {
+      running.current.push(
+        column.animate([{ translate: `0 ${from.top - top}px` }, { translate: '0 0' }], timing),
+      )
+    }
+    if (turned && !big) card.nextElementSibling?.animate([{ opacity: 0 }, { opacity: 1 }], timing)
+  }, [ref, value, big])
+}
+
+/** How deep the text melts at an edge it is scrolled under. */
+const FADE = 44
+
 interface PromptFieldProps {
   id: string
   label: string
@@ -208,6 +281,9 @@ interface PromptFieldProps {
   readOnly: boolean
   onChange: (value: string) => void
   onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => void
+  big: boolean
+  /** How many lines the text takes now. */
+  onLines: (lines: number) => void
 }
 
 /**
@@ -223,6 +299,8 @@ function PromptField({
   readOnly,
   onChange,
   onKeyDown,
+  big,
+  onLines,
 }: PromptFieldProps) {
   const fieldRef = useRef<HTMLTextAreaElement | null>(null)
   const caretRef = useRef<HTMLSpanElement | null>(null)
@@ -240,9 +318,11 @@ function PromptField({
     mirror.replaceChildren(
       field.value.slice(0, field.selectionEnd),
       mark,
-      field.value.slice(field.selectionEnd),
+      // The last character keeps an empty last line from being left out of the height.
+      `${field.value.slice(field.selectionEnd)}\u200b`,
     )
 
+    const line = parseFloat(getComputedStyle(field).lineHeight)
     const x = Math.min(mark.offsetLeft, field.clientWidth - 2)
     const y = mark.offsetTop - field.scrollTop
     const collapsed = field.selectionStart === field.selectionEnd
@@ -252,9 +332,18 @@ function PromptField({
     caret.classList.toggle('is-on', collapsed && active && inView)
     // Restart the blink so the cursor stays solid while it is moving.
     for (const animation of caret.getAnimations()) animation.currentTime = 0
-  }, [])
 
-  useLayoutEffect(placeCaret, [placeCaret, value])
+    onLines(field.value ? Math.round(mirror.offsetHeight / line) : 0)
+    if (!field.value) mirror.textContent = field.placeholder
+    field.style.setProperty('--text-height', `${Math.ceil(mirror.getBoundingClientRect().height)}px`)
+
+    const below = field.scrollHeight - field.clientHeight - field.scrollTop
+    field.style.setProperty('--fade-top', `${Math.min(FADE, field.scrollTop)}px`)
+    field.style.setProperty('--fade-bottom', `${below > 1 ? Math.min(FADE, below) : 0}px`)
+  }, [onLines])
+
+  // The big sheet may have a scrollbar, which changes how the text wraps.
+  useLayoutEffect(placeCaret, [placeCaret, value, big])
 
   useEffect(() => {
     const field = fieldRef.current

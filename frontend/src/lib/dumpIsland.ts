@@ -474,6 +474,12 @@ class Scene {
     tools.inert = true
     void this.#fade(tools, 1, 0, 100)
     this.#replaceText(this.#find('subtitle'), onWait)
+    // The big sheet of an existing entry is a small bar again by now, with the cards back under it.
+    const place = snug(bar)
+    if (Math.abs(place.h - box.h) > 1) {
+      this.#clips[0].own = place
+      pill.to(place, PACE.foldX, PACE.foldY)
+    }
     this.#changeLabel('wait', words, true)
     this.#draw()
     await this.clock.wait(FOLD_MS)
@@ -595,10 +601,10 @@ class Scene {
         onScore(null)
         await this.clock.wait(740)
       } else {
-        const list = rows[0].parentElement!.getBoundingClientRect()
-        // Several new rows may not fit into view; the drop needs one that does.
-        const target =
-          rows.find((row) => row.getBoundingClientRect().top >= list.top - 1) ?? rows[rows.length - 1]
+        // The card shows only the end of a long list: an older row may have come back into it, and
+        // the last one may be the "Show all" button. The drop is for the first row that is new.
+        const items = rows.filter((row) => row.querySelector('.folio-check'))
+        const target = items[Math.max(0, items.length - points.length)] ?? rows[0]
         const { y, h } = at(target)
         await this.#drip(y + h / 2)
         this.#unfold()
@@ -862,15 +868,17 @@ class Scene {
 
     const list = this.#find('done').querySelector<HTMLElement>('.today-list')
     if (list) {
-      // Rows come up from below, which would make a scrollbar flash.
-      if (list.scrollHeight <= list.clientHeight + 1) this.#take(list).style.overflow = 'hidden'
       const rows = [...list.children] as HTMLElement[]
       const gap = Math.min(95, 480 / rows.length)
       let sum = 0
       rows.forEach((row, i) => {
         const delay = 250 + i * gap
         jobs.push(this.#revealRow(row, delay))
-        this.#after(delay + 200, () => onScore((sum += points[i] ?? 0)))
+        this.#after(delay + 200, () => {
+          // The last row may stand for all the items that are not shown.
+          const counted = points.slice(i, i === rows.length - 1 ? undefined : i + 1)
+          onScore((sum += counted.reduce((all, value) => all + value, 0)))
+        })
       })
     }
     await Promise.all(jobs)

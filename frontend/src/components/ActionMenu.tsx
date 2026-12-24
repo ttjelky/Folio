@@ -54,6 +54,8 @@ export function ActionMenu({ label, actions, onDark = false }: ActionMenuProps) 
     if (e.key === 'Escape' || e.key === 'Tab') {
       setOpen(false)
       if (e.key === 'Escape') {
+        // Also keeps a dialog around the menu open.
+        e.preventDefault()
         e.stopPropagation()
         triggerRef.current?.focus()
       }

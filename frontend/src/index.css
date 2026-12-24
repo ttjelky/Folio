@@ -2190,6 +2190,10 @@ dialog::backdrop {
   align-items: flex-start;
   gap: 8px;
   width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  /* The card changes its height smoothly; the text is already at its new size by then. */
+  overflow: hidden;
 }
 
 /* The yellow bar is the text cursor: it follows the insertion point and blinks. */
@@ -2233,11 +2237,22 @@ dialog::backdrop {
 .dump-composer-textarea {
   flex: 1 1 0;
   min-width: 0;
+  /* PromptField measures the text; the field is exactly as high until it becomes the big sheet. */
+  height: var(--text-height, auto);
   min-height: 62px;
   border: 0;
   padding: 0;
   background: transparent;
   resize: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+  /* Text that is scrolled away melts at the edge; both depths follow the scroll position. */
+  mask-image: linear-gradient(
+    transparent,
+    #000 var(--fade-top, 0px),
+    #000 calc(100% - var(--fade-bottom, 0px)),
+    transparent
+  );
   font-family: 'IBM Plex Mono', var(--font-mono);
   font-size: 15.5px;
   line-height: 1.58;
@@ -2245,11 +2260,47 @@ dialog::backdrop {
   caret-color: transparent;
 }
 
-/* Grows with the text while there is room above the objects, then scrolls inside. */
 .hero-studio-center .dump-composer-textarea {
-  field-sizing: content;
   min-height: 74px;
-  max-height: max(74px, calc(100dvh - 700px));
+}
+
+.dump-composer-card:not(.is-big) .dump-composer-textarea {
+  overflow: hidden;
+}
+
+/* Long notes: the prompt bar becomes a sheet that takes the room of everything below it. */
+:is(.hero-studio-center, .filled-center):has(> .dump-composer-card.is-big) {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+  margin-top: 0;
+  padding-bottom: 28px;
+}
+
+.dump-composer-card.is-big {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.dump-composer-card.is-big .dump-composer-input-row {
+  flex: 1 1 0;
+}
+
+.dump-composer-card.is-big .dump-composer-textarea {
+  height: 100%;
+}
+
+.dump-composer-card.is-big ~ .today-cards {
+  display: none;
+}
+
+.desk-stage {
+  transition: opacity 0.3s ease, visibility 0.3s;
+}
+
+.ws-page--writing .desk-stage {
+  opacity: 0;
+  visibility: hidden;
 }
 
 /* Nothing to scroll in an empty field; without this it stays scrolled after long notes are sent. */
@@ -2383,6 +2434,12 @@ dialog::backdrop {
 .dump-manual-btn:hover {
   background: #eae7e0;
   border-color: var(--border-strong);
+}
+
+.dump-manual-btn.is-danger:hover {
+  background: #fde4e1;
+  border-color: #f3c4be;
+  color: var(--error-ink);
 }
 
 .dump-composer-right {
@@ -3491,8 +3548,17 @@ dialog::backdrop {
   gap: 8px;
 }
 
-.cal-task-tile__meta--flush {
-  padding-left: 0;
+/* Two lines at most in the card; the dialog has the whole text. */
+.cal-inspector-items__list:not(.cal-inspector-items__list--all) .cal-task-tile__title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+.cal-inspector-items__list--all .cal-task-tile {
+  background: var(--bg-surface);
 }
 
 .cal-week-box {
@@ -4729,6 +4795,148 @@ dialog::backdrop {
   color: var(--accent-growth-text);
 }
 
+/* The workspace nav stays where it is on every page; the controls of the article, or of its editor,
+   stand on both sides of it as two light capsules of the same height, so the three read as one bar. */
+.reader-page,
+.manual-editor-page {
+  --bar-top: 22px;
+  --bar-height: 53px;
+}
+
+:is(.reader-page, .manual-editor-page) > .ws-top-nav-wrap {
+  position: absolute;
+  height: 0;
+}
+
+.reader-topbar,
+.editor-topbar {
+  height: calc(var(--bar-top) + var(--bar-height) + 14px);
+  padding: var(--bar-top) clamp(20px, 3.4vw, 48px) 14px;
+  border-bottom: 0;
+  /* The text melts away under the bar. */
+  background: linear-gradient(var(--bg-canvas) 62%, transparent);
+  pointer-events: none;
+}
+
+.reader-topbar__left,
+.reader-topbar__right,
+.editor-topbar__left,
+.editor-topbar__actions {
+  height: var(--bar-height);
+  padding: 0 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-pill);
+  pointer-events: auto;
+}
+
+.editor-topbar__actions {
+  gap: 6px;
+}
+
+.reader-topbar__left:has(.reader-breadcrumb),
+.editor-topbar__left {
+  padding-right: 20px;
+}
+
+:is(.reader-topbar, .editor-topbar)
+  :is(.reader-back-btn, .reader-edit-btn, .reader-score-pill, .editor-preview-btn, .editor-publish-btn) {
+  height: 35px;
+  padding-block: 0;
+  border-color: transparent;
+  white-space: nowrap;
+}
+
+.reader-topbar .action-menu__trigger {
+  width: 35px;
+  height: 35px;
+}
+
+@media (max-height: 840px) {
+  .reader-page,
+  .manual-editor-page {
+    --bar-top: 16px;
+  }
+}
+
+/* The nav keeps its width, so its neighbours drop what the article itself also says. */
+@media (max-width: 1360px) {
+  .reader-topbar .reader-breadcrumb {
+    display: none;
+  }
+
+  .reader-score-pill__delta {
+    display: none;
+  }
+
+  .reader-topbar__left:has(.reader-breadcrumb) {
+    padding-right: 8px;
+  }
+}
+
+/* The editor has more buttons than fit beside the nav: they take a line of their own under it. */
+@media (min-width: 861px) and (max-width: 1320px) {
+  .editor-topbar {
+    height: calc(var(--bar-top) + var(--bar-height) * 2 + 24px);
+    padding-top: calc(var(--bar-top) + var(--bar-height) + 10px);
+    background: linear-gradient(var(--bg-canvas) 80%, transparent);
+  }
+}
+
+@media (min-width: 861px) and (max-width: 1180px) {
+  .reader-topbar .reader-score-pill {
+    display: none;
+  }
+}
+
+@media (min-width: 861px) and (max-width: 940px) {
+  .reader-topbar {
+    padding-inline: 12px;
+  }
+
+  .reader-edit-btn__label {
+    display: none;
+  }
+}
+
+/* The nav is at the bottom here. */
+@media (max-width: 860px) {
+  .reader-page,
+  .manual-editor-page {
+    --bar-top: 12px;
+    --bar-height: 47px;
+    gap: 20px;
+    padding-bottom: 104px;
+  }
+
+  .reader-topbar__left,
+  .reader-topbar__right,
+  .editor-topbar__left,
+  .editor-topbar__actions {
+    padding: 0 5px;
+  }
+
+  .editor-topbar__left {
+    padding-right: 14px;
+  }
+}
+
+@media (max-width: 480px) {
+  .editor-topbar .editor-topbar__left {
+    gap: 2px;
+    padding-right: 12px;
+  }
+
+  .editor-topbar .editor-topbar__actions {
+    gap: 2px;
+
+    & button {
+      padding-inline: 9px;
+    }
+  }
+}
+
 .reader-container {
   width: 100%;
   max-width: 1032px;
@@ -4741,7 +4949,7 @@ dialog::backdrop {
 
 .reader-toc {
   position: sticky;
-  top: 96px;
+  top: 104px;
   padding-top: 12px;
   display: flex;
   flex-direction: column;
@@ -5159,6 +5367,12 @@ dialog::backdrop {
   align-items: center;
   gap: 24px;
   padding-bottom: 64px;
+}
+
+@media (max-width: 860px) {
+  .manual-editor-page {
+    padding-bottom: 104px;
+  }
 }
 
 .editor-save-indicator {
@@ -6246,7 +6460,7 @@ button.settings-row:focus-visible {
 
   .reader-topbar,
   .editor-topbar {
-    padding: 0 16px;
+    padding-inline: 12px;
   }
 
   .editor-mode-switch {
@@ -6278,6 +6492,11 @@ button.settings-row:focus-visible {
 
 .filled-center .dump-composer-textarea {
   min-height: 50px;
+}
+
+/* Sent notes wait in the pill, so the bar is already small again. */
+.filled-center .dump-composer-card.is-busy .dump-composer-textarea {
+  height: 28px;
 }
 
 .today-cards {
@@ -6490,6 +6709,33 @@ button.settings-row:focus-visible {
   color: var(--ink-secondary);
 }
 
+.today-list__more {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--bg-subtle);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  transition: background-color 0.15s ease;
+}
+
+.today-list__more:hover {
+  background: #e6e3dc;
+}
+
+/* The whole list, in the dialog. */
+.today-list--all {
+  width: 100%;
+  margin-top: 0;
+}
+
+.today-list--all label {
+  background: var(--bg-surface);
+}
+
 .today-list__empty {
   margin: 14px 0 0;
   font-size: 14px;
@@ -6514,10 +6760,26 @@ button.settings-row:focus-visible {
   flex-shrink: 0;
 }
 
-.filled-center > .today-cards {
-  flex: 0 1 auto;
-  min-height: 0;
-  grid-template-rows: minmax(0, 1fr);
+/* Two lines at most in the card; the dialog has the whole text. */
+.today-card .done-task {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+/* The page only scrolls when the window is too short for three rows. */
+@media (max-height: 640px) {
+  .ws-page--filled {
+    overflow-y: auto;
+  }
+}
+
+@media (max-height: 640px) and (max-width: 860px) {
+  .ws-page--hero-studio.ws-page--filled {
+    padding-bottom: 84px;
+  }
 }
 
 .today-card,
@@ -6534,20 +6796,10 @@ button.settings-row:focus-visible {
   flex-shrink: 0;
 }
 
-.today-list {
-  min-height: 0;
-  max-height: 204px;
-  overflow-y: auto;
-}
-
-.today-list::-webkit-scrollbar,
-.cal-inspector-items__list::-webkit-scrollbar,
 .cal-bottom-sheet::-webkit-scrollbar {
   width: 6px;
 }
 
-.today-list::-webkit-scrollbar-thumb,
-.cal-inspector-items__list::-webkit-scrollbar-thumb,
 .cal-bottom-sheet::-webkit-scrollbar-thumb {
   border-radius: 3px;
   background: var(--border-strong);
@@ -6645,8 +6897,7 @@ button.settings-row:focus-visible {
   }
 
   .filled-center .dump-composer-textarea {
-    min-height: 0;
-    height: 28px;
+    min-height: 28px;
   }
 
   .today-card {
@@ -6709,8 +6960,7 @@ button.settings-row:focus-visible {
   }
 
   .filled-center .dump-composer-textarea {
-    min-height: 0;
-    height: 28px;
+    min-height: 28px;
   }
 
   .filled-center .dump-composer-toolbar,
@@ -6725,6 +6975,7 @@ button.settings-row:focus-visible {
 
   .filled-center .dump-toolbar-divider,
   .filled-center .dump-word-count,
+  .filled-center .dump-pillars-selector__more,
   .edit-label {
     display: none;
   }
@@ -6742,7 +6993,6 @@ button.settings-row:focus-visible {
 
   .filled-center > .today-cards {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
     gap: 10px;
   }
 
@@ -6856,11 +7106,6 @@ button.settings-row:focus-visible {
     min-height: 0;
   }
 
-  .cal-inspector-items__list {
-    min-height: 0;
-    overflow-y: auto;
-  }
-
   .cal-inspector-items__list > * {
     flex-shrink: 0;
   }
@@ -6945,6 +7190,36 @@ button.settings-row:focus-visible {
   }
 }
 
+/* Not enough height for three full rows: one line per item, as on a phone. */
+@media (min-width: 861px) and (max-height: 740px) {
+  .cal-inspector-day,
+  .cal-inspector-day .cal-inspector-items__list {
+    gap: 8px;
+  }
+
+  .cal-inspector-excerpt {
+    -webkit-line-clamp: 2;
+  }
+
+  .cal-inspector-day .cal-task-tile {
+    padding: 6px 12px;
+  }
+
+  .cal-inspector-day .cal-inspector-items__list .cal-task-tile .cal-task-tile__title {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+
+  .cal-inspector-day .cal-task-tile__meta {
+    display: none;
+  }
+
+  .cal-inspector-day .today-list__more {
+    min-height: 32px;
+    padding-block: 5px;
+  }
+}
+
 @media (max-width: 860px) {
   .ws-page--calendar {
     padding: 14px 16px 82px;
@@ -6988,8 +7263,8 @@ button.settings-row:focus-visible {
     flex: 1 1 0;
     min-height: 0;
     margin-top: 2px;
-    padding: 10px 18px 16px;
-    gap: 10px;
+    padding: 10px 18px 12px;
+    gap: 9px;
     overflow-y: auto;
   }
 
@@ -7011,9 +7286,36 @@ button.settings-row:focus-visible {
   .cal-bottom-sheet .cal-open-article-btn {
     height: 40px;
   }
+
+  /* Half a screen is left for the day: one line per item, and the dialog has the rest. */
+  .cal-bottom-sheet .cal-inspector-items__list {
+    gap: 5px;
+  }
+
+  .cal-bottom-sheet .cal-task-tile {
+    padding: 6px 12px;
+  }
+
+  .cal-bottom-sheet .cal-task-tile .cal-task-tile__title {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+
+  .cal-bottom-sheet .cal-task-tile__meta {
+    display: none;
+  }
+
+  .cal-bottom-sheet .today-list__more {
+    min-height: 32px;
+    padding-block: 5px;
+  }
 }
 
 @media (max-width: 860px) {
+  :is(.hero-studio-center, .filled-center):has(> .dump-composer-card.is-big) {
+    padding-bottom: 84px;
+  }
+
   .hero-studio-center .dump-toolbar-divider,
   .hero-studio-center .dump-word-count {
     display: none;

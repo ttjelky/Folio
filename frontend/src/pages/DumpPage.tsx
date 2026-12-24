@@ -106,6 +106,7 @@ export default function DumpPage({
   const [loadingInitial, setLoadingInitial] = useState(true)
   const [parsing, setParsing] = useState(false)
   const [playing, setPlaying] = useState(false)
+  const [writingBig, setWritingBig] = useState(false)
   const [countedScore, setCountedScore] = useState<number | null>(null)
   const [regenerating, setRegenerating] = useState(false)
   const [syncing, setSyncing] = useState(false)
@@ -381,7 +382,7 @@ export default function DumpPage({
   }
 
   const handleDeleteEntry = async () => {
-    if (!log || !(await confirmDeleteEntry(log))) return
+    if (!log || !(await confirmDeleteEntry(log, isToday ? 'today’s dump' : 'this dump'))) return
     setLog(null)
     setDraftText('')
     setAdditionText('')
@@ -482,7 +483,7 @@ export default function DumpPage({
   }
 
   return (
-    <div ref={pageRef} className={`ws-page ${pageClass}`} data-node-id={mode === 'parsed' ? '28:90' : '4:2'}>
+    <div ref={pageRef} className={`ws-page ${pageClass} ${writingBig ? 'ws-page--writing' : ''}`} data-node-id={mode === 'parsed' ? '28:90' : '4:2'}>
       <WorkspaceNav active="dump" onNavigate={handleNavigate} />
 
       {loadingInitial ? (
@@ -524,6 +525,7 @@ export default function DumpPage({
               onVoice={toggleDictation}
               pillars={pillars}
               onNavigate={onNavigate}
+              onBigChange={setWritingBig}
             >
               <button
                 type="button"
@@ -564,11 +566,11 @@ export default function DumpPage({
             onRemoveItem={(item) => void handleDeleteItem(item)}
             onAddItem={() => openItemDialog(null)}
             onSync={() => void handleCalendar()}
-            onDelete={() => void handleDeleteEntry()}
             onNavigate={onNavigate}
           >
             <DumpComposer
               id="add-to-entry"
+              shrinksWhenSent
               label="Add to this entry"
               placeholder={isToday ? 'Add anything you missed today...' : 'Add anything you missed...'}
               rows={2}
@@ -583,6 +585,7 @@ export default function DumpPage({
               onVoice={toggleDictation}
               pillars={pillars}
               onNavigate={onNavigate}
+              onBigChange={setWritingBig}
             >
               <button
                 type="button"
@@ -597,6 +600,29 @@ export default function DumpPage({
                   <img src={iconPen} alt="" />
                 </span>
                 <span className="edit-label">{isToday ? 'Edit today’s dump' : 'Edit this dump'}</span>
+              </button>
+              <button
+                type="button"
+                className="dump-manual-btn is-danger"
+                aria-label={isToday ? 'Delete today’s dump' : 'Delete this dump'}
+                title="Delete it and write the day again"
+                disabled={parsing}
+                onClick={() => void handleDeleteEntry()}
+              >
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.6 9h6.8l.6-9M6.8 7.2v3.6M9.2 7.2v3.6" />
+                </svg>
+                <span className="edit-label">Delete</span>
               </button>
             </DumpComposer>
           </DumpFilled>
@@ -882,7 +908,7 @@ export default function DumpPage({
       {/* One desk for both screens, so that the objects stay when an entry appears. */}
       {!loadingInitial && !loadError && mode !== 'parsed' && (
         <Suspense fallback={null}>
-          <DeskObjects aboveRef={contentRef} contentKey={mode} held={playing} />
+          <DeskObjects aboveRef={contentRef} contentKey={mode} held={playing || writingBig} />
         </Suspense>
       )}
 

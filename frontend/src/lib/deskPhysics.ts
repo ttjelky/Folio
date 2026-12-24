@@ -299,6 +299,8 @@ export function createDesk(
   let pending = 0
   let quiet = 0
   let limit = 0
+  /** There was no room for a pile; it is tried again when the content changes. */
+  let blocked = false
   let timer = 0
 
   const draw = (current: World, frame?: Frame) => {
@@ -387,6 +389,7 @@ export function createDesk(
       ceiling,
       gutter: room.left,
     })
+    blocked = !next
     if (!next) return
     world = next
     const pile = next.things.filter((thing) => !thing.anchor)
@@ -470,7 +473,7 @@ export function createDesk(
 
   // When the content above grows into the pile, drop everything again at a size that fits.
   const observer = new ResizeObserver(() => {
-    if (world && above.getBoundingClientRect().bottom > limit) restartSoon(true)
+    if (blocked || (world && above.getBoundingClientRect().bottom > limit)) restartSoon(true)
   })
   observer.observe(above)
 

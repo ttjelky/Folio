@@ -407,6 +407,25 @@ class FolioJournalApiTests(TestCase):
         self.user.google_calendar_id = "cal@group.calendar.google.com"
         self.user.save()
 
+    def test_a_deleted_dump_can_be_written_again(self):
+        def parse(text):
+            res = self.client.post(
+                "/api/logs/parse/",
+                data={"raw_brain_dump": text, "date": "2026-07-01"},
+                content_type="application/json",
+            )
+            self.assertEqual(res.status_code, 200)
+            return res.json()["log"]
+
+        first = parse("Fixed the login bug in 40m.")
+        self.assertEqual(self.client.delete(f"/api/logs/{first['id']}/").status_code, 200)
+        self.assertFalse(self.client.get("/api/logs/by-date/2026-07-01/").json()["exists"])
+
+        second = parse("Ran 5km before the rain.")
+        self.assertNotEqual(second["id"], first["id"])
+        self.assertEqual(second["raw_brain_dump"], "Ran 5km before the rain.")
+        self.assertEqual(ChecklistItem.objects.count(), len(second["items"]))
+
     def test_sync_creates_updates_and_deletes_the_event(self):
         self._connect_google()
         log = self._parse("Shipped the DRF serializer tests.")

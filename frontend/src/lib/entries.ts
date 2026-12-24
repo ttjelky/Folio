@@ -13,18 +13,20 @@ export function describeSource(log: DailyLog): string {
   return SOURCE_LABELS[log.synthesis_source] ?? 'Structured from your notes'
 }
 
-/** Asks first, then deletes. Resolves to true when the entry is gone. */
-export async function confirmDeleteEntry(entry: {
-  id: number
-  day_title: string
-  google_event_id: string
-}): Promise<boolean> {
+/**
+ * Asks first, then deletes. Resolves to true when the entry is gone.
+ * `startOver` words the question for the Dump page, where the day can be written again right away.
+ */
+export async function confirmDeleteEntry(
+  entry: { id: number; day_title: string; google_event_id: string },
+  startOver?: string,
+): Promise<boolean> {
   const confirmed = await askConfirm({
-    title: 'Delete this entry?',
+    title: startOver ? `Delete ${startOver}?` : 'Delete this entry?',
     body: `“${entry.day_title || 'Evening Entry'}”, its raw notes and checklist will be deleted${
       entry.google_event_id ? ', together with its event in Google Calendar' : ''
-    }. This cannot be undone.`,
-    confirmLabel: 'Delete entry',
+    }. This cannot be undone.${startOver ? ' Then you can write it again from scratch.' : ''}`,
+    confirmLabel: startOver ? 'Delete dump' : 'Delete entry',
     danger: true,
   })
   if (!confirmed) return false

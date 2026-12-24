@@ -7,7 +7,8 @@ import iconPen from '../assets/figma/icon-pen.svg'
 import { ActionMenu } from '../components/ActionMenu'
 import { ArticleBlocks } from '../components/ArticleBlocks'
 import { LoadError, PageSkeleton } from '../components/PageState'
-import { PillarChip } from '../components/WorkspaceNav'
+import type { WorkspaceTab } from '../components/NavLinks'
+import { PillarChip, WorkspaceNav } from '../components/WorkspaceNav'
 import { formatDate, formatShortDate } from '../lib/dates'
 import { confirmDeleteEntry, describeSource } from '../lib/entries'
 import { fetchLogDetail, type DailyLog } from '../lib/folioApi'
@@ -133,6 +134,8 @@ export default function ArticleReadPage({
 
   return (
     <div className="reader-page" data-node-id="55:92">
+      <WorkspaceNav active={backLabel.toLowerCase() as WorkspaceTab} onNavigate={onNavigate} />
+
       <header className="reader-topbar" data-node-id="55:93">
         <div className="reader-topbar__left" data-node-id="55:94">
           <button
@@ -162,7 +165,11 @@ export default function ArticleReadPage({
                   <img src={dotSync6} alt="" />
                 </span>
                 <span>
-                  {log.total_score.toFixed(1)} pts · {formatDelta(log.delta_percent)}
+                  {log.total_score.toFixed(1)} pts
+                  <span className="reader-score-pill__delta">
+                    {' '}
+                    · {formatDelta(log.delta_percent)}
+                  </span>
                 </span>
               </span>
             ) : (
@@ -177,13 +184,14 @@ export default function ArticleReadPage({
             <button
               type="button"
               className="reader-edit-btn"
+              aria-label="Edit"
               onClick={() => onNavigate(`/app/editor/${log.id}`)}
               data-node-id="55:109"
             >
               <span className="asset-box asset-box--13" aria-hidden="true">
                 <img src={iconPen} alt="" />
               </span>
-              <span>Edit</span>
+              <span className="reader-edit-btn__label">Edit</span>
             </button>
             <ActionMenu
               label="More actions for this entry"
