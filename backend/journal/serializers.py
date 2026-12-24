@@ -176,7 +176,8 @@ class DailyLogSerializer(serializers.ModelSerializer):
             return obj.lead_subtitle.strip()
         for b in self.get_blocks(obj):
             if b.get("type") == "paragraph" and b.get("text"):
-                text = str(b["text"]).strip()
+                # Bold, italic and code marks belong to the article, not to a plain preview.
+                text = re.sub(r"(\*\*|\*|`)(\S|\S.*?\S)\1", r"\2", str(b["text"])).strip()
                 return text[:220] + ("…" if len(text) > 220 else "")
         plain = re.sub(r"[#>*`!\[\]\(\)]", "", obj.article_markdown or obj.raw_brain_dump).strip()
         return plain[:220] + ("…" if len(plain) > 220 else "")

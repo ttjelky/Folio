@@ -33,7 +33,7 @@ class User(AbstractUser):
     )
     llm_model = models.CharField(
         max_length=80,
-        default="gemini-2.5-flash",
+        default="gemini-3.5-flash-lite",
     )
     llm_api_key = EncryptedTextField(
         blank=True,

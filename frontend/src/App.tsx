@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 
+import { FeedbackHost } from './components/FeedbackHost'
+import { PageSkeleton } from './components/PageState'
 import { fetchSession, logoutAccount, type FolioUser } from './lib/authApi'
+import { setUserTimezone } from './lib/dates'
+import { getLeaveGuard, toastError } from './lib/feedback'
+import { reportGoogleResult } from './lib/google'
 import ArticleReadPage from './pages/ArticleReadPage'
 import AuthPage from './pages/AuthPage'
 import CalendarPage from './pages/CalendarPage'
@@ -32,17 +37,49 @@ function parseTargetUrl(rawTarget: string): ParsedLocation {
   return { pathname, search }
 }
 
+function titleFor(pathname: string): string {
+  if (pathname.startsWith('/app/articles/')) return 'Article · Folio'
+  if (pathname.startsWith('/app/editor')) return 'Editor · Folio'
+  const titles: Record<string, string> = {
+    '/app': 'Dump · Folio',
+    '/app/calendar': 'Calendar · Folio',
+    '/app/log': 'Log · Folio',
+    '/app/projects': 'Projects · Folio',
+    '/app/settings': 'Settings · Folio',
+    '/onboarding': 'Set up · Folio',
+    '/login': 'Sign in · Folio',
+    '/register': 'Create account · Folio',
+  }
+  return titles[pathname] ?? 'Folio — A quiet notebook for what you actually did'
+}
+
+/** The page plus the parts that outlive it: toasts and the confirmation dialog. */
 export default function App() {
+  return (
+    <>
+      <Pages />
+      <FeedbackHost />
+    </>
+  )
+}
+
+function Pages() {
   const [loc, setLoc] = useState<ParsedLocation>(() => readLocation())
   const [prevWorkspace, setPrevWorkspace] = useState<{ label: string; path: string }>({
     label: 'Calendar',
     path: '/app/calendar',
   })
-  const [user, setUser] = useState<FolioUser | null>(null)
+  const [user, setUserState] = useState<FolioUser | null>(null)
+  const setUser = useCallback((next: FolioUser | null) => {
+    setUserTimezone(next?.timezone_name)
+    setUserState(next)
+  }, [])
   const [sessionLoaded, setSessionLoaded] = useState(false)
 
   const navigate = useCallback(
-    (nextUrl: string) => {
+    async (nextUrl: string) => {
+      const guard = getLeaveGuard()
+      if (guard && !(await guard())) return
       const next = parseTargetUrl(nextUrl)
       if (loc.pathname === '/app/calendar') {
         setPrevWorkspace({ label: 'Calendar', path: '/app/calendar' })
@@ -63,12 +100,26 @@ export default function App() {
   )
 
   useEffect(() => {
-    const onPopState = () => {
+    const onPopState = async () => {
+      const guard = getLeaveGuard()
+      if (guard) {
+        // The address has already changed: put it back until the user decides.
+        const target = `${window.location.pathname}${window.location.search}`
+        window.history.pushState({}, '', `${loc.pathname}${loc.search}`)
+        if (!(await guard())) return
+        window.history.replaceState({}, '', target)
+      }
       setLoc(readLocation())
     }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
-  }, [])
+  }, [loc])
+
+  useEffect(() => {
+    document.title = titleFor(loc.pathname)
+  }, [loc.pathname])
+
+  useEffect(reportGoogleResult, [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -87,29 +138,30 @@ export default function App() {
         }
       })
     return () => controller.abort()
-  }, [])
+  }, [setUser])
 
   const handleAuthenticated = useCallback(
     (authenticatedUser: FolioUser) => {
       setUser(authenticatedUser)
-      if (authenticatedUser.onboarding_completed === false) {
-        navigate('/onboarding')
-      } else {
-        navigate('/app')
-      }
+      void navigate(authenticatedUser.onboarding_completed === false ? '/onboarding' : '/app')
     },
-    [navigate],
+    [navigate, setUser],
   )
 
   const handleUserUpdated = useCallback((updatedUser: FolioUser) => {
     setUser(updatedUser)
-  }, [])
+  }, [setUser])
 
   const handleLogout = useCallback(async () => {
-    await logoutAccount()
+    try {
+      await logoutAccount()
+    } catch (err) {
+      toastError(err, 'Unable to sign out.')
+      return
+    }
     setUser(null)
-    navigate('/')
-  }, [navigate])
+    void navigate('/')
+  }, [navigate, setUser])
 
   const { pathname, search } = loc
   const queryParams = new URLSearchParams(search)
@@ -141,8 +193,8 @@ export default function App() {
   if (isProtectedRoute) {
     if (!sessionLoaded) {
       return (
-        <div className="workspace-welcome-page">
-          <p className="eyebrow-mono">LOADING YOUR FOLIO…</p>
+        <div className="ws-page">
+          <PageSkeleton shape="hero" />
         </div>
       )
     }
@@ -180,6 +232,7 @@ export default function App() {
     if (articleMatch) {
       return (
         <ArticleReadPage
+          key={articleMatch[1]}
           logId={Number(articleMatch[1])}
           backLabel={prevWorkspace.label}
           backPath={prevWorkspace.path}
@@ -213,11 +266,7 @@ export default function App() {
 
     if (pathname === '/app/calendar') {
       return (
-        <CalendarPage
-          user={user}
-          onUserUpdated={handleUserUpdated}
-          onNavigate={navigate}
-        />
+        <CalendarPage user={user} onNavigate={navigate} />
       )
     }
 
@@ -242,6 +291,7 @@ export default function App() {
 
     return (
       <DumpPage
+        key={dateParam ?? 'today'}
         user={user}
         targetDate={dateParam}
         onUserUpdated={handleUserUpdated}

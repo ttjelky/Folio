@@ -256,7 +256,7 @@ export default function LandingPage({ user, onNavigate }: LandingPageProps) {
         <section className="landing-hero" data-node-id="62:109">
           <div className="hero-meta-bar animate-hero-1">
             <span className="eyebrow-mono">FOLIO · RETROSPECTIVE EXECUTION LOG</span>
-            <span className="eyebrow-mono">CALM 28-DAY PACE · GOOGLE CALENDAR SYNC</span>
+            <span className="eyebrow-mono">CALM 7-DAY PACE · GOOGLE CALENDAR SYNC</span>
           </div>
 
           <div className="hero-editorial-head animate-hero-1">
@@ -272,8 +272,8 @@ export default function LandingPage({ user, onNavigate }: LandingPageProps) {
               article and a structured accomplishment checklist.
             </p>
             <p className="hero-lead-col">
-              Weighted Focus Pillars compare today against a calm 28-day rolling baseline — no
-              streak guilt, and every day stamps cleanly to Google Calendar.
+              Weighted Focus Pillars compare today against your own last 7 normal days — no streak
+              guilt, and every day can go to Google Calendar.
             </p>
             <div className="hero-cta-col" data-node-id="62:115">
               <a
@@ -517,9 +517,9 @@ export default function LandingPage({ user, onNavigate }: LandingPageProps) {
                   </p>
                   <h3 className="stage-card-title">Calm states instead of loud percentages.</h3>
                   <p className="stage-card-copy">
-                    Your first 14 days show only weighted points while Folio learns your rhythm.
-                    After that, your 28-day rolling baseline excludes rest and sick days so recovery
-                    never wrecks your trajectory.
+                    Your first 7 days show only weighted points while Folio learns your rhythm. After
+                    that your baseline skips rest and sick days, so recovery never wrecks your
+                    trajectory.
                   </p>
                 </div>
 
@@ -541,7 +541,7 @@ export default function LandingPage({ user, onNavigate }: LandingPageProps) {
                 <div className="pace-spec-strip">
                   <div className="spec-item">
                     <span className="spec-label">WARM-UP</span>
-                    <span className="spec-value">14 days pts-only</span>
+                    <span className="spec-value">7 days of points only</span>
                   </div>
                   <div className="spec-item">
                     <span className="spec-label">BASELINE</span>
@@ -601,7 +601,7 @@ export default function LandingPage({ user, onNavigate }: LandingPageProps) {
                 </div>
 
                 <div className="pace-formula-bar">
-                  <span className="meta-mono">7-day / 28-day rolling baseline</span>
+                  <span className="meta-mono">Baseline: your last 7 normal days</span>
                   <span className="pace-formula-value">13.8 pts avg → Above usual</span>
                 </div>
               </aside>
@@ -717,8 +717,8 @@ export default function LandingPage({ user, onNavigate }: LandingPageProps) {
               <h2 className="chapter-display-title">Calendar</h2>
             </div>
             <p className="chapter-summary">
-              Read your entire month in one glance. Every entry syncs to an isolated Google Calendar
-              and deep-links straight back to its full journal article.
+              Read your entire month in one glance. Connect Google Calendar to keep every entry
+              in a separate calendar of its own, and open any day as a full article.
             </p>
           </div>
 
@@ -795,11 +795,11 @@ export default function LandingPage({ user, onNavigate }: LandingPageProps) {
                 </div>
                 <div className="spec-item">
                   <span className="spec-label">EACH DAY CELL</span>
-                  <span className="spec-value">AI Day Title, checklist &amp; daily pts</span>
+                  <span className="spec-value">Day title &amp; daily points</span>
                 </div>
                 <div className="spec-item">
                   <span className="spec-label">NAVIGATION</span>
-                  <span className="spec-value">One-click deep link to full Dump article</span>
+                  <span className="spec-value">Any day opens its full article</span>
                 </div>
               </div>
             </div>

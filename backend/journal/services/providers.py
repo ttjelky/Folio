@@ -9,7 +9,7 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
-TIMEOUT_SECONDS = 45
+TIMEOUT_SECONDS = 90
 ENV_KEYS = {"gemini": "GEMINI_API_KEY", "openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
 LABELS = {"gemini": "Gemini", "openai": "OpenAI", "anthropic": "Claude"}
 

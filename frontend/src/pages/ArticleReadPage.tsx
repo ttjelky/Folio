@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 
-import imgCardMoodyTulips from '../assets/figma/card-moody-tulips.png'
-import imgCardSunburstRisograph from '../assets/figma/card-sunburst-risograph.png'
-import imgCardTerrierInClouds from '../assets/figma/card-terrier-in-clouds.png'
 import dotSync6 from '../assets/figma/dot-sync-6.svg'
 import iconBackArrow from '../assets/figma/icon-back-arrow.svg'
 import iconCheck16 from '../assets/figma/icon-check-16.svg'
 import iconPen from '../assets/figma/icon-pen.svg'
+import { ActionMenu } from '../components/ActionMenu'
+import { ArticleBlocks } from '../components/ArticleBlocks'
+import { LoadError, PageSkeleton } from '../components/PageState'
 import { PillarChip } from '../components/WorkspaceNav'
-import { fetchLogDetail, type ArticleBlock, type DailyLog } from '../lib/folioApi'
+import { formatDate, formatShortDate } from '../lib/dates'
+import { confirmDeleteEntry, describeSource } from '../lib/entries'
+import { fetchLogDetail, type DailyLog } from '../lib/folioApi'
 
 interface ArticleReadPageProps {
   logId: number
@@ -18,37 +20,22 @@ interface ArticleReadPageProps {
 }
 
 function formatMonthBreadcrumb(isoDate: string, entryNumber: number): string {
-  const d = new Date(`${isoDate}T12:00:00`)
-  const monthYear = d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+  const monthYear = formatDate(isoDate, { month: 'long', year: 'numeric' })
   return `${monthYear}  /  Entry #${String(entryNumber).padStart(3, '0')}`
 }
 
 function formatHeroEyebrow(isoDate: string, entryNumber: number, readMins: number): string {
-  const d = new Date(`${isoDate}T12:00:00`)
-  const full = d
-    .toLocaleDateString('en-US', {
-      weekday: 'long',
-      month: 'long',
-      day: 'numeric',
-      year: 'numeric',
-    })
-    .toUpperCase()
+  const full = formatDate(isoDate, {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  }).toUpperCase()
   return `${full} · ENTRY #${String(entryNumber).padStart(3, '0')} · ${readMins} MIN READ`
 }
 
-function formatShortMonDay(isoDate: string): string {
-  const d = new Date(`${isoDate}T12:00:00`)
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-}
-
-function resolvePhotoSrc(imageKey?: string): string {
-  if (!imageKey || imageKey === 'tulips') return imgCardMoodyTulips
-  if (imageKey === 'sunburst') return imgCardSunburstRisograph
-  if (imageKey === 'terrier') return imgCardTerrierInClouds
-  if (imageKey.startsWith('http') || imageKey.startsWith('data:') || imageKey.startsWith('/')) {
-    return imageKey
-  }
-  return imgCardMoodyTulips
+function formatDelta(percent: number): string {
+  return `${percent >= 0 ? '+' : ''}${percent.toFixed(1)}%`
 }
 
 export default function ArticleReadPage({
@@ -60,7 +47,8 @@ export default function ArticleReadPage({
   const [log, setLog] = useState<DailyLog | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [activeTocId, setActiveTocId] = useState<string>('sec-01')
+  const [activeTocId, setActiveTocId] = useState<string>('')
+  const [reloadCount, setReloadCount] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -81,7 +69,7 @@ export default function ArticleReadPage({
         }
       })
     return () => controller.abort()
-  }, [logId])
+  }, [logId, reloadCount])
 
   const tocSections = useMemo(() => {
     if (!log) return []
@@ -106,118 +94,41 @@ export default function ArticleReadPage({
     return items
   }, [log])
 
+  // The outline follows the section that is being read.
   useEffect(() => {
-    if (tocSections[0]) {
-      setActiveTocId(tocSections[0].id)
+    if (tocSections.length === 0) return
+    let frame = 0
+    const update = () => {
+      frame = 0
+      const atEnd =
+        window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4
+      const passed = tocSections.filter((section) => {
+        const top = document.getElementById(section.id)?.getBoundingClientRect().top
+        return top !== undefined && top < 180
+      })
+      const current = atEnd && window.scrollY > 0 ? tocSections.at(-1) : passed.at(-1)
+      setActiveTocId((current ?? tocSections[0]).id)
+    }
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(update)
+    }
+    update()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      cancelAnimationFrame(frame)
     }
   }, [tocSections])
 
   const scrollToAnchor = (anchorId: string) => {
-    setActiveTocId(anchorId)
-    const el = document.getElementById(anchorId)
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    document
+      .getElementById(anchorId)
+      ?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' })
   }
 
-  let headingCounter = 0
-
-  const renderEditorialBlock = (block: ArticleBlock, idx: number) => {
-    if (block.type === 'h2' || block.type === 'h3') {
-      headingCounter += 1
-      const num = String(headingCounter).padStart(2, '0')
-      const secId = `sec-block-${idx}`
-      return (
-        <div key={block.id || idx} id={secId} className="reader-subtopic-head">
-          <span className="reader-subtopic-num">{num}</span>
-          <h2 className="reader-subtopic-title">{block.text}</h2>
-        </div>
-      )
-    }
-
-    if (block.type === 'quote') {
-      return (
-        <aside key={block.id || idx} className="reader-callout" data-node-id="55:155">
-          <span className="reader-callout__bar" aria-hidden="true" />
-          <p className="reader-callout__text">“{block.text}”</p>
-        </aside>
-      )
-    }
-
-    if (block.type === 'code') {
-      return (
-        <pre key={block.id || idx} className="reader-code-block">
-          <code>{block.text}</code>
-        </pre>
-      )
-    }
-
-    if (block.type === 'list' || block.type === 'tasks') {
-      const listItems = block.items ?? (block.text ? block.text.split('\n') : [])
-      return (
-        <ul key={block.id || idx} className="reader-bullet-list">
-          {listItems.map((item, i) => (
-            <li key={i}>
-              <span className="reader-bullet-dot" aria-hidden="true">
-                •
-              </span>
-              <span>{item}</span>
-            </li>
-          ))}
-        </ul>
-      )
-    }
-
-    if (block.type === 'photo') {
-      const photoSrc = resolvePhotoSrc(block.image_url)
-      if (block.layout === 'split') {
-        const notes = block.notes ?? []
-        return (
-          <div key={block.id || idx} className="reader-photo-split" data-node-id="55:166">
-            <figure className="reader-photo-split__fig">
-              <div className="reader-photo-split__img-wrap">
-                <img src={photoSrc} alt={block.caption || ''} />
-              </div>
-              {block.caption && (
-                <figcaption className="reader-figcaption">{block.caption}</figcaption>
-              )}
-            </figure>
-            <div className="reader-photo-split__notes">
-              {block.note_intro && (
-                <p className="reader-photo-split__intro">{block.note_intro}</p>
-              )}
-              {notes.length > 0 && (
-                <ul className="reader-bullet-list">
-                  {notes.map((n, i) => (
-                    <li key={i}>
-                      <span className="reader-bullet-dot" aria-hidden="true">
-                        •
-                      </span>
-                      <span>{n}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
-        )
-      }
-
-      return (
-        <figure key={block.id || idx} className="reader-photo-full" data-node-id="55:158">
-          <div className="reader-photo-full__img-wrap">
-            <img src={photoSrc} alt={block.caption || ''} />
-          </div>
-          {block.caption && <figcaption className="reader-figcaption">{block.caption}</figcaption>}
-        </figure>
-      )
-    }
-
-    return (
-      <p key={block.id || idx} className="reader-paragraph">
-        {block.text}
-      </p>
-    )
+  const handleDelete = async () => {
+    if (log && (await confirmDeleteEntry(log))) onNavigate(backPath)
   }
 
   return (
@@ -245,16 +156,13 @@ export default function ArticleReadPage({
 
         {log && (
           <div className="reader-topbar__right" data-node-id="55:105">
-            {log.day_type === 'normal' && log.baseline_7d_score > 0 ? (
+            {log.day_type === 'normal' && log.baseline_score > 0 ? (
               <span className="reader-score-pill" data-node-id="55:106">
                 <span className="asset-box asset-box--6" aria-hidden="true">
                   <img src={dotSync6} alt="" />
                 </span>
                 <span>
-                  {log.delta_7d_percent >= 0
-                    ? `+${log.delta_7d_percent.toFixed(1)}%`
-                    : `${log.delta_7d_percent.toFixed(1)}%`}{' '}
-                  vs 7d avg
+                  {log.total_score.toFixed(1)} pts · {formatDelta(log.delta_percent)}
                 </span>
               </span>
             ) : (
@@ -277,27 +185,27 @@ export default function ArticleReadPage({
               </span>
               <span>Edit</span>
             </button>
+            <ActionMenu
+              label="More actions for this entry"
+              actions={[
+                {
+                  label: 'Open in Dump',
+                  onSelect: () => onNavigate(`/app?date=${log.date}`),
+                },
+                { label: 'Delete entry', danger: true, onSelect: () => void handleDelete() },
+              ]}
+            />
           </div>
         )}
       </header>
 
       {loading ? (
-        <main className="studio-loading">
-          <p className="eyebrow-mono">LOADING ARTICLE…</p>
-        </main>
+        <PageSkeleton shape="article" />
       ) : error || !log ? (
-        <main className="studio-loading">
-          <p className="auth-form-error" role="alert">
-            {error ?? 'Article not found.'}
-          </p>
-          <button
-            type="button"
-            className="btn-secondary-outline"
-            onClick={() => onNavigate('/app/log')}
-          >
-            Back to Log Archive
-          </button>
-        </main>
+        <LoadError
+          message={error ?? 'This entry does not exist.'}
+          onRetry={() => setReloadCount((n) => n + 1)}
+        />
       ) : (
         <main className="reader-container" data-node-id="55:113">
           {/* Left sticky Table of Contents */}
@@ -310,6 +218,7 @@ export default function ArticleReadPage({
                 <button
                   key={sec.id}
                   type="button"
+                  aria-current={activeTocId === sec.id ? 'true' : undefined}
                   className={`reader-toc__item ${activeTocId === sec.id ? 'is-active' : ''}`}
                   onClick={() => scrollToAnchor(sec.id)}
                 >
@@ -322,10 +231,11 @@ export default function ArticleReadPage({
             <div className="reader-toc__stats" data-node-id="55:129">
               <p>{log.total_score.toFixed(1)} pts earned</p>
               <p>
-                {log.baseline_7d_score > 0
-                  ? `${log.baseline_7d_score.toFixed(1)} pts 7d baseline`
-                  : 'Baseline calibrating'}
+                {log.baseline_score > 0
+                  ? `${log.baseline_score.toFixed(1)} pts 7-day baseline`
+                  : 'Still learning your pace'}
               </p>
+              <p>{describeSource(log)}</p>
               <p>{log.google_event_id ? 'Synced to Google Calendar' : 'Saved in Folio'}</p>
             </div>
           </aside>
@@ -362,7 +272,7 @@ export default function ArticleReadPage({
             <div className="parsed-divider" data-node-id="55:148" />
 
             <div className="reader-blocks-flow">
-              {log.blocks.map((b, idx) => renderEditorialBlock(b, idx))}
+              <ArticleBlocks blocks={log.blocks} />
             </div>
 
             {/* Accomplished Summary Card */}
@@ -373,7 +283,7 @@ export default function ArticleReadPage({
             >
               <div className="reader-accomplished-card__head" data-node-id="55:188">
                 <h2 className="reader-accomplished-card__title">
-                  Accomplished on {formatShortMonDay(log.date)} · {log.items.length}{' '}
+                  Accomplished on {formatShortDate(log.date)} · {log.items.length}{' '}
                   {log.items.length === 1 ? 'item' : 'items'}
                 </h2>
                 <span className="reader-accomplished-card__score">
@@ -390,10 +300,10 @@ export default function ArticleReadPage({
 
               <div className="reader-accomplished-card__list">
                 {log.items.map((item, idx) => (
-                  <div key={item.id ?? idx} className="reader-accomplished-row">
+                  <div key={item.id ?? idx} className={`reader-accomplished-row ${item.is_completed ? '' : 'is-unchecked'}`}>
                     <div className="reader-accomplished-row__left">
                       <span className="asset-box asset-box--16" aria-hidden="true">
-                        <img src={iconCheck16} alt="" />
+                        {item.is_completed && <img src={iconCheck16} alt="" />}
                       </span>
                       <span className="reader-accomplished-row__title">{item.title}</span>
                     </div>
@@ -424,7 +334,7 @@ export default function ArticleReadPage({
                   data-node-id="55:228"
                 >
                   <span className="reader-neighbor-card__eyebrow">
-                    ← PREVIOUS · {formatShortMonDay(log.prev_entry.date).toUpperCase()}
+                    ← PREVIOUS · {formatShortDate(log.prev_entry.date).toUpperCase()}
                   </span>
                   <span className="reader-neighbor-card__title">{log.prev_entry.day_title}</span>
                 </button>
@@ -440,7 +350,7 @@ export default function ArticleReadPage({
                   data-node-id="55:231"
                 >
                   <span className="reader-neighbor-card__eyebrow">
-                    NEXT · {formatShortMonDay(log.next_entry.date).toUpperCase()} →
+                    NEXT · {formatShortDate(log.next_entry.date).toUpperCase()} →
                   </span>
                   <span className="reader-neighbor-card__title">{log.next_entry.day_title}</span>
                 </button>
@@ -450,7 +360,7 @@ export default function ArticleReadPage({
                   className="reader-neighbor-card reader-neighbor-card--right"
                   onClick={() => onNavigate('/app')}
                 >
-                  <span className="reader-neighbor-card__eyebrow">NEXT · TODAYSTUDIO →</span>
+                  <span className="reader-neighbor-card__eyebrow">NEXT · TODAY →</span>
                   <span className="reader-neighbor-card__title">Log evening dump</span>
                 </button>
               )}

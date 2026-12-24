@@ -1,0 +1,101 @@
+import { useEffect, useState, useSyncExternalStore } from 'react'
+
+import { dismissToast, feedbackStore, type PendingConfirm, type ToastMessage } from '../lib/feedback'
+import { Modal } from './Modal'
+
+/** Toasts and the confirmation dialog. Mounted once, next to the page. */
+export function FeedbackHost() {
+  const { toasts, confirm } = useSyncExternalStore(feedbackStore.subscribe, feedbackStore.get)
+  // Keeps the text on screen while the dialog fades out.
+  const [shown, setShown] = useState<PendingConfirm | null>(null)
+  if (confirm && confirm !== shown) setShown(confirm)
+
+  return (
+    <>
+      <Modal
+        open={confirm !== null}
+        role="alertdialog"
+        title={shown?.title ?? ''}
+        onClose={() => confirm?.resolve(false)}
+        onSubmit={() => confirm?.resolve(true)}
+        actions={
+          <>
+            <button
+              type="button"
+              className="btn-secondary-outline"
+              data-autofocus
+              onClick={() => confirm?.resolve(false)}
+            >
+              {shown?.cancelLabel ?? 'Cancel'}
+            </button>
+            <button
+              type="submit"
+              className={`onb-continue-btn ${shown?.danger ? 'is-danger' : ''}`}
+            >
+              {shown?.confirmLabel}
+            </button>
+          </>
+        }
+      >
+        <div className="folio-dialog__copy">{shown?.body}</div>
+      </Modal>
+
+      <div className="toast-stack" aria-live="polite">
+        {toasts.map((item) => (
+          <Toast key={item.id} item={item} />
+        ))}
+      </div>
+    </>
+  )
+}
+
+function Toast({ item }: { item: ToastMessage }) {
+  const [paused, setPaused] = useState(false)
+  const [leaving, setLeaving] = useState(false)
+
+  useEffect(() => {
+    if (paused || leaving) return
+    const timer = window.setTimeout(() => setLeaving(true), item.tone === 'error' ? 9000 : 5000)
+    return () => window.clearTimeout(timer)
+  }, [paused, leaving, item.tone])
+
+  useEffect(() => {
+    if (!leaving) return
+    const timer = window.setTimeout(() => dismissToast(item.id), 180)
+    return () => window.clearTimeout(timer)
+  }, [leaving, item.id])
+
+  return (
+    <div
+      className={`toast toast--${item.tone} ${leaving ? 'is-leaving' : ''}`}
+      role={item.tone === 'error' ? 'alert' : undefined}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
+    >
+      <span className="toast__dot" aria-hidden="true" />
+      <p className="toast__text">{item.text}</p>
+      {item.action && (
+        <button
+          type="button"
+          className="toast__action"
+          onClick={() => {
+            item.action?.onClick()
+            setLeaving(true)
+          }}
+        >
+          {item.action.label}
+        </button>
+      )}
+      <button
+        type="button"
+        className="toast__close"
+        aria-label="Dismiss"
+        onClick={() => setLeaving(true)}
+      >
+        ×
+      </button>
+    </div>
+  )
+}

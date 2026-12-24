@@ -1,18 +1,19 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
 
-import dotSync6 from '../assets/figma/dot-sync-6.svg'
 import folioIcon from '../assets/brand/folio-mark.svg'
 import iconCalendarSync from '../assets/figma/icon-calendar-sync.svg'
 import { getPillarGlyphSrc } from '../components/WorkspaceNav'
+import { Modal } from '../components/Modal'
 import type { FolioUser } from '../lib/authApi'
+import { toastError } from '../lib/feedback'
 import {
   completeOnboarding,
   fetchPillars,
-  initGoogleCalendar,
   loadDemoNotebook,
   savePillarsBulk,
   type PillarTheme,
 } from '../lib/folioApi'
+import { goToGoogle } from '../lib/google'
 
 interface OnboardingPageProps {
   user: FolioUser
@@ -73,7 +74,8 @@ export default function OnboardingPage({
   onUserUpdated,
   onNavigate,
 }: OnboardingPageProps) {
-  const [step, setStep] = useState<1 | 2 | 3>(1)
+  // Back from Google the pillars are already saved, so the setup goes on from the last step.
+  const [step, setStep] = useState<1 | 2 | 3>(user.google_calendar_connected ? 3 : 1)
   const [pillars, setPillars] = useState<DraftPillar[]>([
     {
       key: 'eng',
@@ -101,12 +103,7 @@ export default function OnboardingPage({
     },
   ])
   const [saving, setSaving] = useState(false)
-  const [calendarConnected, setCalendarConnected] = useState(Boolean(user.google_calendar_id))
-  const [calendarEmail, setCalendarEmail] = useState(user.google_connected_email || user.email)
-  const [error, setError] = useState<string | null>(null)
-
-  const customDialogRef = useRef<HTMLDialogElement | null>(null)
-  const dialogTitleId = useId()
+  const [customOpen, setCustomOpen] = useState(false)
   const [customName, setCustomName] = useState('')
   const [customDesc, setCustomDesc] = useState('')
   const [customTheme, setCustomTheme] = useState<PillarTheme>('lavender')
@@ -130,7 +127,9 @@ export default function OnboardingPage({
           )
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        // The default pillars above stay; saving them reports a real outage.
+      })
     return () => controller.abort()
   }, [])
 
@@ -162,8 +161,7 @@ export default function OnboardingPage({
     ])
   }
 
-  const handleAddCustomPillar = (e: FormEvent) => {
-    e.preventDefault()
+  const handleAddCustomPillar = () => {
     if (!customName.trim()) return
     setPillars((prev) => [
       ...prev,
@@ -178,12 +176,11 @@ export default function OnboardingPage({
     ])
     setCustomName('')
     setCustomDesc('')
-    customDialogRef.current?.close()
+    setCustomOpen(false)
   }
 
   const handleSaveStep1 = async () => {
     setSaving(true)
-    setError(null)
     try {
       const saved = await savePillarsBulk(
         pillars.map((p) => ({
@@ -208,7 +205,7 @@ export default function OnboardingPage({
       )
       setStep(2)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save pillars.')
+      toastError(err, 'Unable to save pillars.')
     } finally {
       setSaving(false)
     }
@@ -216,22 +213,16 @@ export default function OnboardingPage({
 
   const handleConnectCalendar = async () => {
     setSaving(true)
-    setError(null)
     try {
-      const res = await initGoogleCalendar(calendarEmail.trim())
-      setCalendarConnected(true)
-      onUserUpdated(res.user)
-      setStep(3)
+      await goToGoogle('/onboarding')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to initialize calendar.')
-    } finally {
+      toastError(err, 'Unable to open Google sign-in.')
       setSaving(false)
     }
   }
 
   const handleFinish = async (loadSample = false) => {
     setSaving(true)
-    setError(null)
     try {
       if (loadSample) {
         const res = await loadDemoNotebook()
@@ -252,7 +243,7 @@ export default function OnboardingPage({
       }
       onNavigate('/app')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to finish setup.')
+      toastError(err, 'Unable to finish setup.')
     } finally {
       setSaving(false)
     }
@@ -324,11 +315,6 @@ export default function OnboardingPage({
       </header>
 
       <main className="onb-shell" data-node-id="61:180">
-        {error && (
-          <p className="auth-form-error" role="alert">
-            {error}
-          </p>
-        )}
 
         {step === 1 && (
           <>
@@ -431,7 +417,7 @@ export default function OnboardingPage({
                   <button
                     type="button"
                     className="onb-quick-pill onb-quick-pill--dashed"
-                    onClick={() => customDialogRef.current?.showModal()}
+                    onClick={() => setCustomOpen(true)}
                   >
                     + Custom pillar
                   </button>
@@ -466,13 +452,13 @@ export default function OnboardingPage({
                 <div className="onb-how-box" data-node-id="61:288">
                   <h3 className="onb-how-box__title">How Folio tracks your pace</h3>
                   <ul className="onb-how-box__list">
-                    <li>AI groups similar actions into up to 12 clean items per day.</li>
+                    <li>Your notes become up to 12 items a day.</li>
                     <li>
-                      First 14 days show only pts — no percentages while learning your rhythm.
+                      The first 7 days show only points while Folio learns your rhythm.
                     </li>
                     <li>
-                      Your 28-day baseline uses normal days only — rest &amp; sick days never
-                      penalize you.
+                      Your baseline is the average of your last 7 normal days. Rest &amp; sick days
+                      never count against you.
                     </li>
                   </ul>
                 </div>
@@ -501,9 +487,8 @@ export default function OnboardingPage({
             <p className="onb-eyebrow">STEP 2 OF 3 · ISOLATED SECONDARY CALENDAR</p>
             <h1 className="onb-title">Connect Google Calendar</h1>
             <p className="onb-subtitle">
-              Folio creates a dedicated secondary calendar named{' '}
-              <strong>“Folio — Daily Log”</strong> so your retrospective accomplishments never
-              clutter your work meetings, and mirror natively to Apple Calendar.
+              Folio adds each day to its own <strong>“Folio — Daily Log”</strong> calendar. It cannot
+              see or change your other calendars.
             </p>
 
             <div className="onb-gcal-preview">
@@ -512,28 +497,20 @@ export default function OnboardingPage({
                   <img src={iconCalendarSync} alt="" />
                 </span>
                 <span>Folio — Daily Log</span>
-                <span className="asset-box asset-box--6" aria-hidden="true">
-                  <img src={dotSync6} alt="" />
-                </span>
                 <span className="onb-gcal-preview__status">
-                  {calendarConnected ? 'Connected' : 'Isolated secondary calendar'}
+                  {user.google_calendar_connected
+                    ? `Connected${user.google_connected_email ? ` · ${user.google_connected_email}` : ''}`
+                    : user.google_available
+                      ? 'Not connected yet'
+                      : 'Not set up on this server'}
                 </span>
               </div>
-
-              <div className="auth-field">
-                <label className="auth-label" htmlFor="onb-gcal-email">
-                  Google Calendar account email
-                </label>
-                <input
-                  id="onb-gcal-email"
-                  name="google_email"
-                  type="email"
-                  className="auth-input"
-                  value={calendarEmail}
-                  onChange={(e) => setCalendarEmail(e.target.value)}
-                  placeholder="oleksii@gmail.com"
-                />
-              </div>
+              {!user.google_available && (
+                <p className="settings-card__copy">
+                  This Folio server has no Google credentials yet, so this step can wait. You can
+                  connect a calendar later in Settings.
+                </p>
+              )}
             </div>
 
             <div className="onb-step-actions">
@@ -545,21 +522,29 @@ export default function OnboardingPage({
                 ← Back to Pillars
               </button>
               <div className="onb-step-actions__right">
-                <button
-                  type="button"
-                  className="btn-secondary-outline"
-                  onClick={() => setStep(3)}
-                >
-                  Skip calendar for now
-                </button>
-                <button
-                  type="button"
-                  className="onb-continue-btn"
-                  disabled={saving}
-                  onClick={() => void handleConnectCalendar()}
-                >
-                  {saving ? ' Provisioning calendar…' : 'Create “Folio — Daily Log” Calendar →'}
-                </button>
+                {user.google_available && !user.google_calendar_connected ? (
+                  <>
+                    <button
+                      type="button"
+                      className="btn-secondary-outline"
+                      onClick={() => setStep(3)}
+                    >
+                      Skip for now
+                    </button>
+                    <button
+                      type="button"
+                      className="onb-continue-btn"
+                      disabled={saving}
+                      onClick={() => void handleConnectCalendar()}
+                    >
+                      {saving ? 'Opening Google…' : 'Connect Google Calendar →'}
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" className="onb-continue-btn" onClick={() => setStep(3)}>
+                    Continue →
+                  </button>
+                )}
               </div>
             </div>
           </section>
@@ -568,11 +553,10 @@ export default function OnboardingPage({
         {step === 3 && (
           <section className="onb-step-card">
             <p className="onb-eyebrow">STEP 3 OF 3 · READY FOR TONIGHT</p>
-            <h1 className="onb-title">Your notebook is ready, {user.first_name || 'friend'}</h1>
+            <h1 className="onb-title">Your notebook is ready{user.first_name && `, ${user.first_name}`}</h1>
             <p className="onb-subtitle">
-              Start with a fresh blank page for tonight&apos;s evening brain-dump, or load the
-              showcase notebook (20 logged days, calibrated 28-day baseline chart, and 3 project
-              devlogs) to explore every view right away.
+              Start with a blank page, or look around a filled notebook first. Sample days can be
+              removed in Settings.
             </p>
 
             <div className="onb-finish-choices">
@@ -580,8 +564,7 @@ export default function OnboardingPage({
                 <span className="eyebrow-mono">FRESH NOTEBOOK</span>
                 <h2 className="onb-choice-card__title">Start writing tonight&apos;s dump</h2>
                 <p className="onb-choice-card__copy">
-                  Begin at Day 1 of 14 baseline calibration with your {pillars.length} configured
-                  Focus Pillars.
+                  Folio shows points from day one and your pace after 7 normal days.
                 </p>
                 <button
                   type="button"
@@ -589,7 +572,7 @@ export default function OnboardingPage({
                   disabled={saving}
                   onClick={() => void handleFinish(false)}
                 >
-                  Open TodayStudio →
+                  Open Folio →
                 </button>
               </div>
 
@@ -597,8 +580,7 @@ export default function OnboardingPage({
                 <span className="eyebrow-mono">EXPLORE POPULATED DATA</span>
                 <h2 className="onb-choice-card__title">Load sample notebook &amp; devlogs</h2>
                 <p className="onb-choice-card__copy">
-                  Pre-populates historical dumps, December heatmap cells, rich inline photo articles,
-                  and 3 Projects.
+                  20 example days, articles with photos and 3 projects.
                 </p>
                 <button
                   type="button"
@@ -614,98 +596,95 @@ export default function OnboardingPage({
         )}
       </main>
 
-      <dialog
-        ref={customDialogRef}
-        className="folio-dialog"
-        aria-labelledby={dialogTitleId}
-        {...({ closedby: 'any' } as Record<string, string>)}
-      >
-        <form className="folio-dialog__body" onSubmit={handleAddCustomPillar}>
-          <h1 id={dialogTitleId} className="folio-dialog__title">
-            Add custom Focus Pillar
-          </h1>
-          <div className="auth-field">
-            <label className="auth-label" htmlFor="custom-pillar-name">
-              Pillar name
-            </label>
-            <input
-              id="custom-pillar-name"
-              name="name"
-              type="text"
-              className="auth-input"
-              placeholder="e.g. Research, Languages, Music"
-              required
-              autoFocus
-              value={customName}
-              onChange={(e) => setCustomName(e.target.value)}
-            />
-          </div>
-          <div className="auth-field">
-            <label className="auth-label" htmlFor="custom-pillar-desc">
-              Short description
-            </label>
-            <input
-              id="custom-pillar-desc"
-              name="description"
-              type="text"
-              className="auth-input"
-              placeholder="What counts toward this pillar?"
-              value={customDesc}
-              onChange={(e) => setCustomDesc(e.target.value)}
-            />
-          </div>
-          <div className="folio-dialog__row">
-            <div className="auth-field">
-              <label className="auth-label" htmlFor="custom-pillar-theme">
-                Color &amp; glyph
-              </label>
-              <select
-                id="custom-pillar-theme"
-                name="theme"
-                className="auth-input"
-                value={customTheme}
-                onChange={(e) => setCustomTheme(e.target.value as PillarTheme)}
-              >
-                <option value="eng">Engineering Blue (●)</option>
-                <option value="study">Study Rose (◆)</option>
-                <option value="health">Health Mint (■)</option>
-                <option value="lavender">Creative Lavender</option>
-                <option value="sun">Warm Sun</option>
-              </select>
-            </div>
-            <div className="auth-field">
-              <label className="auth-label" htmlFor="custom-pillar-weight">
-                Weight multiplier
-              </label>
-              <select
-                id="custom-pillar-weight"
-                name="weight"
-                className="auth-input"
-                value={customWeight}
-                onChange={(e) => setCustomWeight(Number(e.target.value))}
-              >
-                {WEIGHT_OPTIONS.map((w) => (
-                  <option key={w} value={w}>
-                    {w.toFixed(1)}x
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <div className="folio-dialog__actions">
+      <Modal
+        open={customOpen}
+        title="Add a Focus Pillar"
+        onClose={() => setCustomOpen(false)}
+        onSubmit={handleAddCustomPillar}
+        actions={
+          <>
             <button
               type="button"
               className="btn-secondary-outline"
-              onClick={() => customDialogRef.current?.close()}
+              onClick={() => setCustomOpen(false)}
             >
               Cancel
             </button>
-            <button type="submit" className="onb-continue-btn">
+            <button type="submit" className="onb-continue-btn" disabled={!customName.trim()}>
               Add pillar
             </button>
+          </>
+        }
+      >
+        <div className="auth-field">
+          <label className="auth-label" htmlFor="custom-pillar-name">
+            Pillar name
+          </label>
+          <input
+            id="custom-pillar-name"
+            name="name"
+            type="text"
+            className="auth-input"
+            placeholder="e.g. Research, Languages, Music"
+            required
+            data-autofocus
+            value={customName}
+            onChange={(e) => setCustomName(e.target.value)}
+          />
+        </div>
+        <div className="auth-field">
+          <label className="auth-label" htmlFor="custom-pillar-desc">
+            Short description
+          </label>
+          <input
+            id="custom-pillar-desc"
+            name="description"
+            type="text"
+            className="auth-input"
+            placeholder="What counts toward this pillar?"
+            value={customDesc}
+            onChange={(e) => setCustomDesc(e.target.value)}
+          />
+        </div>
+        <div className="folio-dialog__row">
+          <div className="auth-field">
+            <label className="auth-label" htmlFor="custom-pillar-theme">
+              Color &amp; glyph
+            </label>
+            <select
+              id="custom-pillar-theme"
+              name="theme"
+              className="auth-input"
+              value={customTheme}
+              onChange={(e) => setCustomTheme(e.target.value as PillarTheme)}
+            >
+              <option value="eng">Engineering Blue (●)</option>
+              <option value="study">Study Rose (◆)</option>
+              <option value="health">Health Mint (■)</option>
+              <option value="lavender">Creative Lavender</option>
+              <option value="sun">Warm Sun</option>
+            </select>
           </div>
-        </form>
-      </dialog>
+          <div className="auth-field">
+            <label className="auth-label" htmlFor="custom-pillar-weight">
+              Weight multiplier
+            </label>
+            <select
+              id="custom-pillar-weight"
+              name="weight"
+              className="auth-input"
+              value={customWeight}
+              onChange={(e) => setCustomWeight(Number(e.target.value))}
+            >
+              {WEIGHT_OPTIONS.map((w) => (
+                <option key={w} value={w}>
+                  {w.toFixed(1)}x
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </Modal>
     </div>
   )
 }

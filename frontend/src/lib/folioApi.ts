@@ -1,4 +1,5 @@
 import type { FolioUser } from './authApi'
+import { browserTimezone } from './dates'
 
 export type PillarTheme = 'eng' | 'study' | 'health' | 'lavender' | 'sun'
 export type DayType = 'normal' | 'rest' | 'sick'
@@ -76,10 +77,10 @@ export interface DailyLog {
   total_score: number
   baseline_score: number
   delta_percent: number
-  baseline_7d_score: number
-  delta_7d_percent: number
   pace: PaceInfo
   is_published: boolean
+  is_sample: boolean
+  synthesis_source: string
   google_event_id: string
   synced_at: string | null
   calendar_event_preview: string
@@ -121,7 +122,7 @@ export interface CalendarWeekRow {
   logged_days: number
   total_pts: number
   avg_pts_per_day: number
-  baseline_28d: number
+  baseline_7d: number
   sparkline: Array<{
     date: string
     has_log: boolean
@@ -136,9 +137,7 @@ export interface CalendarMonthResponse {
   month: number
   month_name: string
   today: string
-  google_calendar_synced: boolean
-  google_calendar_id: string
-  baseline_28d: number
+  baseline_7d: number
   normal_days_count: number
   weeks: CalendarWeekRow[]
 }
@@ -149,7 +148,7 @@ export interface LogsArchiveResponse {
     normal_days_count: number
     is_calibrating: boolean
     calibration_days: number
-    baseline_28d: number
+    baseline_7d: number
     first_log_date: string | null
     last_log_date: string | null
   }
@@ -162,6 +161,7 @@ export interface LogsArchiveResponse {
     total_score: number
     baseline_score: number
     delta_percent: number
+    compound_target: number | null
   }>
   logs: DailyLog[]
 }
@@ -199,6 +199,7 @@ export interface Project {
   latest_version: string
   next_version_suggestion: string
   started_on: string
+  is_sample: boolean
   days_active: number
   updates_count: number
   last_updated_label: string
@@ -217,7 +218,32 @@ export interface SettingsResponse {
   stats: {
     logs_count: number
     projects_count: number
+    sample_logs_count: number
+    sample_projects_count: number
   }
+}
+
+export class ApiError extends Error {
+  readonly status: number
+  readonly code: string
+
+  constructor(message: string, status: number, code = '') {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = code
+  }
+}
+
+/** Finds the first readable message in a REST framework error body. */
+function firstMessage(data: unknown): string | null {
+  if (typeof data === 'string') return data
+  if (Array.isArray(data)) return data.map(firstMessage).find(Boolean) ?? null
+  if (data && typeof data === 'object') {
+    const record = data as Record<string, unknown>
+    return firstMessage(record.detail) ?? firstMessage(Object.values(record))
+  }
+  return null
 }
 
 function getCookie(name: string): string | null {
@@ -254,23 +280,28 @@ async function apiRequest<T>(
   if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json'
   }
-  const res = await fetch(url, {
-    method,
-    credentials: 'same-origin',
-    headers,
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-    signal: options.signal,
-  })
+  let res: Response
+  try {
+    res = await fetch(url, {
+      method,
+      credentials: 'same-origin',
+      headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      signal: options.signal,
+    })
+  } catch (err) {
+    if (options.signal?.aborted) throw err
+    throw new ApiError('Folio could not reach the server. Check your connection.', 0)
+  }
   if (res.status === 204) {
     return undefined as T
   }
   const data = await res.json().catch(() => null)
   if (!res.ok) {
-    const detail =
-      (data && typeof data === 'object' && 'detail' in data && typeof data.detail === 'string'
-        ? data.detail
-        : null) ?? 'Request failed. Please try again.'
-    throw new Error(detail)
+    const code = data && typeof data === 'object' && 'code' in data ? String(data.code) : ''
+    const fallback =
+      res.status >= 500 ? 'The Folio server is not responding. Try again in a moment.' : 'That did not work. Please try again.'
+    throw new ApiError(res.status >= 500 && !data ? fallback : (firstMessage(data) ?? fallback), res.status, code)
   }
   return data as T
 }
@@ -324,20 +355,19 @@ export async function completeOnboarding(): Promise<{ user: FolioUser; pillars: 
   })
 }
 
-export async function initGoogleCalendar(email?: string): Promise<{
-  google_calendar_id: string
-  calendar_name: string
-  synced: boolean
-  mode: string
-  user: FolioUser
-}> {
-  return apiRequest('/api/google/init-calendar/', {
+export async function fetchGoogleAvailable(signal?: AbortSignal): Promise<boolean> {
+  const data = await apiRequest<{ available: boolean }>('/api/auth/google/start/', { signal })
+  return data.available
+}
+
+export async function startGoogleConnect(next: string): Promise<{ auth_url: string }> {
+  return apiRequest('/api/auth/google/start/', {
     method: 'POST',
-    body: email ? { email } : {},
+    body: { next, timezone_name: browserTimezone() },
   })
 }
 
-export async function disconnectGoogleCalendar(): Promise<{ synced: boolean; user: FolioUser }> {
+export async function disconnectGoogleCalendar(): Promise<{ user: FolioUser }> {
   return apiRequest('/api/google/disconnect/', { method: 'POST' })
 }
 
@@ -345,7 +375,9 @@ export async function parseBrainDump(input: {
   raw_brain_dump: string
   date?: string
   day_type?: DayType
-}): Promise<{ log: DailyLog; provider_used: string }> {
+  /** Replaces an article the user wrote by hand; without it the server answers 409. */
+  overwrite?: boolean
+}): Promise<{ log: DailyLog; notice: string }> {
   return apiRequest('/api/logs/parse/', { method: 'POST', body: input })
 }
 
@@ -378,7 +410,7 @@ export async function saveManualLog(input: {
   }>
   is_published?: boolean
   sync_to_calendar?: boolean
-}): Promise<DailyLog> {
+}): Promise<DailyLog & { sync_error?: string }> {
   return apiRequest('/api/logs/', { method: 'POST', body: input })
 }
 
@@ -405,7 +437,15 @@ export async function updateDailyLog(
   return apiRequest(`/api/logs/${id}/`, { method: 'PATCH', body: input })
 }
 
-export async function regenerateDailyLog(id: number, rawBrainDump?: string): Promise<DailyLog> {
+/** The text of `sync_error` is empty when the event is gone from Google Calendar too. */
+export async function deleteDailyLog(id: number): Promise<{ sync_error: string }> {
+  return apiRequest(`/api/logs/${id}/`, { method: 'DELETE' })
+}
+
+export async function regenerateDailyLog(
+  id: number,
+  rawBrainDump?: string,
+): Promise<DailyLog & { notice: string }> {
   return apiRequest(`/api/logs/${id}/regenerate/`, {
     method: 'POST',
     body: rawBrainDump ? { raw_brain_dump: rawBrainDump } : {},
@@ -413,17 +453,14 @@ export async function regenerateDailyLog(id: number, rawBrainDump?: string): Pro
 }
 
 /** Adds a late note to a logged day; existing checklist items keep their edits. */
-export async function appendToDailyLog(id: number, text: string): Promise<DailyLog> {
+export async function appendToDailyLog(
+  id: number,
+  text: string,
+): Promise<DailyLog & { notice: string }> {
   return apiRequest(`/api/logs/${id}/append/`, { method: 'POST', body: { text } })
 }
 
-export async function syncLogToCalendar(
-  id: number,
-): Promise<{
-  sync: { google_event_id: string; event_summary: string; synced_at: string; mode: string }
-  log: DailyLog
-  user: FolioUser
-}> {
+export async function syncLogToCalendar(id: number): Promise<{ log: DailyLog; user: FolioUser }> {
   return apiRequest(`/api/logs/${id}/sync/`, { method: 'POST' })
 }
 
@@ -460,6 +497,7 @@ export async function deleteChecklistItem(logId: number, itemId: number): Promis
 export async function extractItemsPreview(text: string): Promise<{
   suggested_title: string
   items: ChecklistItem[]
+  notice: string
 }> {
   return apiRequest('/api/logs/extract-items/', { method: 'POST', body: { text } })
 }
@@ -519,6 +557,33 @@ export async function updateProject(
   return apiRequest(`/api/projects/${id}/`, { method: 'PATCH', body: input })
 }
 
+export async function deleteProject(id: number): Promise<void> {
+  return apiRequest(`/api/projects/${id}/`, { method: 'DELETE' })
+}
+
+export async function updateProjectChangelog(
+  projectId: number,
+  changelogId: number,
+  input: Partial<
+    Pick<
+      ProjectChangelog,
+      'version_or_tag' | 'title' | 'summary' | 'sections' | 'content_markdown' | 'is_draft'
+    >
+  >,
+): Promise<{ changelog: ProjectChangelog; project: Project }> {
+  return apiRequest(`/api/projects/${projectId}/changelogs/${changelogId}/`, {
+    method: 'PATCH',
+    body: input,
+  })
+}
+
+export async function deleteProjectChangelog(
+  projectId: number,
+  changelogId: number,
+): Promise<Project> {
+  return apiRequest(`/api/projects/${projectId}/changelogs/${changelogId}/`, { method: 'DELETE' })
+}
+
 export async function createProjectChangelog(
   projectId: number,
   input: {
@@ -531,7 +596,7 @@ export async function createProjectChangelog(
     sections?: PatchNoteSection[]
     is_draft?: boolean
   },
-): Promise<{ changelog: ProjectChangelog; project: Project }> {
+): Promise<{ changelog: ProjectChangelog; project: Project; notice: string }> {
   return apiRequest(`/api/projects/${projectId}/changelogs/`, {
     method: 'POST',
     body: input,
@@ -564,4 +629,11 @@ export async function loadDemoNotebook(): Promise<{
   pillars: Pillar[]
 }> {
   return apiRequest('/api/settings/load-demo/', { method: 'POST' })
+}
+
+export async function removeSampleNotebook(): Promise<{
+  logs_removed: number
+  projects_removed: number
+}> {
+  return apiRequest('/api/settings/load-demo/', { method: 'DELETE' })
 }

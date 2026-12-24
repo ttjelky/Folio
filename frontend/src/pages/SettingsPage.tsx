@@ -1,25 +1,31 @@
 import { useEffect, useState, type FormEvent } from 'react'
 
-import img3DBananaBunch from '../assets/figma/3d-banana-bunch.png'
-import img3DCeramicMatchaMug from '../assets/figma/3d-ceramic-matcha-mug.png'
-import img3DClayPinkEraser from '../assets/figma/3d-clay-pink-eraser.png'
-import img3DMiniDeskSynth from '../assets/figma/3d-mini-desk-synth.png'
-import img3DRetro35MmCamera from '../assets/figma/3d-retro-35mm-camera.png'
+import img3DBananaBunch from '../assets/desk/bananas.webp'
+import img3DCeramicMatchaMug from '../assets/desk/mug.webp'
+import img3DClayPinkEraser from '../assets/desk/eraser.webp'
+import img3DMiniDeskSynth from '../assets/desk/synth.webp'
+import img3DRetro35MmCamera from '../assets/desk/camera.webp'
 import dotSync6 from '../assets/figma/dot-sync-6.svg'
 import iconCalendarSync from '../assets/figma/icon-calendar-sync.svg'
 import stickerPixelCursor from '../assets/figma/sticker-pixel-cursor.svg'
-import toggleSwitchOn from '../assets/figma/toggle-switch-on.svg'
+import { LoadError, PageSkeleton } from '../components/PageState'
+import { Switch } from '../components/Switch'
 import { getPillarGlyphSrc, WorkspaceNav } from '../components/WorkspaceNav'
 import type { FolioUser } from '../lib/authApi'
+import { browserTimezone, currentZoneName } from '../lib/dates'
+import { askConfirm, setLeaveGuard, toast, toastError } from '../lib/feedback'
 import {
   disconnectGoogleCalendar,
   fetchSettings,
-  initGoogleCalendar,
   loadDemoNotebook,
+  removeSampleNotebook,
   savePillarsBulk,
   updateSettings,
+  type Pillar,
   type PillarTheme,
+  type SettingsResponse,
 } from '../lib/folioApi'
+import { goToGoogle } from '../lib/google'
 
 interface SettingsPageProps {
   user: FolioUser
@@ -50,10 +56,31 @@ const STICKER_OPTIONS: Array<{ slug: string; label: string; src: string }> = [
 const WEIGHT_OPTIONS = [1.0, 1.5, 2.0, 2.5]
 
 const MODEL_PRESETS: Record<string, string[]> = {
-  gemini: ['gemini-2.5-flash', 'gemini-2.5-pro'],
-  openai: ['gpt-4o-mini', 'gpt-4.1'],
-  anthropic: ['claude-sonnet-4-5', 'claude-haiku-4-5'],
-  local: ['builtin-structured-v1'],
+  gemini: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-carbon'],
+  openai: ['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.3-astra'],
+  anthropic: ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6'],
+  local: [],
+}
+
+function timezoneOptions(current: string): string[] {
+  const known = Intl.supportedValuesOf('timeZone').map(currentZoneName)
+  return [...new Set([current, browserTimezone(), 'UTC', ...known])].sort()
+}
+
+function toRow(pillar: Pillar): EditablePillarRow {
+  return {
+    key: `p-${pillar.id}`,
+    id: pillar.id,
+    name: pillar.name,
+    description: pillar.description,
+    weight: pillar.weight,
+    theme: pillar.theme,
+    sticker_slug: pillar.sticker_slug || 'pixel-cursor',
+  }
+}
+
+function serializePillars(rows: EditablePillarRow[]): string {
+  return JSON.stringify(rows.map(({ key: _key, ...row }) => row))
 }
 
 export default function SettingsPage({
@@ -70,7 +97,7 @@ export default function SettingsPage({
   const [llmProvider, setLlmProvider] = useState<'gemini' | 'openai' | 'anthropic' | 'local'>(
     user.llm_provider || 'gemini',
   )
-  const [llmModel, setLlmModel] = useState(user.llm_model || 'gemini-2.5-flash')
+  const [llmModel, setLlmModel] = useState(user.llm_model || '')
   const [llmApiKey, setLlmApiKey] = useState('')
   const [hasCustomKey, setHasCustomKey] = useState(Boolean(user.has_custom_api_key))
   const [articleTone, setArticleTone] = useState<'editorial' | 'concise' | 'reflective'>(
@@ -81,21 +108,20 @@ export default function SettingsPage({
   )
 
   const [pillars, setPillars] = useState<EditablePillarRow[]>([])
-  const [stats, setStats] = useState<{ logs_count: number; projects_count: number }>({
-    logs_count: 0,
-    projects_count: 0,
-  })
+  const [savedPillars, setSavedPillars] = useState('')
+  const [stats, setStats] = useState<SettingsResponse['stats'] | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [reloadCount, setReloadCount] = useState(0)
 
   const [savingProfile, setSavingProfile] = useState(false)
   const [savingPillars, setSavingPillars] = useState(false)
   const [savingAi, setSavingAi] = useState(false)
   const [togglingCal, setTogglingCal] = useState(false)
   const [seedingDemo, setSeedingDemo] = useState(false)
-  const [notice, setNotice] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     const controller = new AbortController()
+    setLoadError(null)
     fetchSettings(controller.signal)
       .then((res) => {
         onUserUpdated(res.user)
@@ -104,58 +130,84 @@ export default function SettingsPage({
         setEmail(res.user.email || '')
         setTimezoneName(res.user.timezone_name || 'Europe/Kyiv')
         setLlmProvider(res.user.llm_provider || 'gemini')
-        setLlmModel(res.user.llm_model || 'gemini-2.5-flash')
+        setLlmModel(res.user.llm_model || '')
         setHasCustomKey(Boolean(res.user.has_custom_api_key))
         setArticleTone(res.user.article_tone || 'editorial')
         setAutoSyncCalendar(res.user.auto_sync_calendar ?? true)
         setStats(res.stats)
-        setPillars(
-          res.pillars.map((p) => ({
-            key: `p-${p.id}`,
-            id: p.id,
-            name: p.name,
-            description: p.description,
-            weight: p.weight,
-            theme: p.theme,
-            sticker_slug: p.sticker_slug || 'pixel-cursor',
-          })),
-        )
+        const rows = res.pillars.map(toRow)
+        setPillars(rows)
+        setSavedPillars(serializePillars(rows))
       })
-      .catch(() => {})
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          setLoadError(err instanceof Error ? err.message : 'Please try again.')
+        }
+      })
     return () => controller.abort()
-  }, [onUserUpdated])
+  }, [onUserUpdated, reloadCount])
+
+  const pillarsChanged = stats !== null && serializePillars(pillars) !== savedPillars
+  const profileChanged =
+    firstName.trim() !== (user.first_name || '') ||
+    lastName.trim() !== (user.last_name || '') ||
+    email.trim() !== (user.email || '') ||
+    timezoneName !== user.timezone_name
+  const aiChanged =
+    llmProvider !== user.llm_provider ||
+    (llmProvider !== 'local' && llmModel.trim() !== user.llm_model) ||
+    articleTone !== user.article_tone ||
+    Boolean(llmApiKey.trim())
+  const hasUnsaved = stats !== null && (pillarsChanged || profileChanged || aiChanged)
+
+  useEffect(() => {
+    if (!hasUnsaved) return
+    setLeaveGuard(() =>
+      askConfirm({
+        title: 'Leave without saving?',
+        body: 'Some settings on this page are changed but not saved.',
+        confirmLabel: 'Leave',
+        cancelLabel: 'Stay',
+        danger: true,
+      }),
+    )
+    return () => setLeaveGuard(null)
+  }, [hasUnsaved])
 
   const handleSaveProfile = async (e: FormEvent) => {
     e.preventDefault()
     setSavingProfile(true)
-    setError(null)
-    setNotice(null)
     try {
       const res = await updateSettings({
         first_name: firstName.trim(),
         last_name: lastName.trim(),
         email: email.trim(),
-        timezone_name: timezoneName.trim(),
-        auto_sync_calendar: autoSyncCalendar,
+        timezone_name: timezoneName,
       })
       onUserUpdated(res.user)
-      setNotice('Profile & workspace preferences saved.')
+      toast('Profile saved.')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save profile.')
+      toastError(err, 'Unable to save profile.')
     } finally {
       setSavingProfile(false)
     }
   }
 
-  const handleSaveAiConfig = async (e: FormEvent, clearKey = false) => {
-    e.preventDefault()
+  const handleSaveAiConfig = async (clearKey = false) => {
+    if (clearKey) {
+      const confirmed = await askConfirm({
+        title: 'Remove your API key?',
+        body: 'Folio will structure your notes with its built-in rules until you add a key again.',
+        confirmLabel: 'Remove key',
+        danger: true,
+      })
+      if (!confirmed) return
+    }
     setSavingAi(true)
-    setError(null)
-    setNotice(null)
     try {
       const res = await updateSettings({
         llm_provider: llmProvider,
-        llm_model: llmModel.trim(),
+        llm_model: llmModel.trim() || undefined,
         llm_api_key: clearKey ? '' : llmApiKey.trim() || undefined,
         clear_api_key: clearKey,
         article_tone: articleTone,
@@ -163,13 +215,9 @@ export default function SettingsPage({
       onUserUpdated(res.user)
       setHasCustomKey(Boolean(res.user.has_custom_api_key))
       setLlmApiKey('')
-      setNotice(
-        clearKey
-          ? 'Removed custom API key; falling back to default parser.'
-          : 'AI synthesis model configuration updated.',
-      )
+      toast(clearKey ? 'API key removed.' : 'AI settings saved.')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save AI settings.')
+      toastError(err, 'Unable to save AI settings.')
     } finally {
       setSavingAi(false)
     }
@@ -177,8 +225,6 @@ export default function SettingsPage({
 
   const handleSavePillars = async () => {
     setSavingPillars(true)
-    setError(null)
-    setNotice(null)
     try {
       const updated = await savePillarsBulk(
         pillars.map((p) => ({
@@ -190,20 +236,12 @@ export default function SettingsPage({
           sticker_slug: p.sticker_slug,
         })),
       )
-      setPillars(
-        updated.map((p) => ({
-          key: `p-${p.id}`,
-          id: p.id,
-          name: p.name,
-          description: p.description,
-          weight: p.weight,
-          theme: p.theme,
-          sticker_slug: p.sticker_slug,
-        })),
-      )
-      setNotice('Focus Pillars & historical weighted scores recalculated.')
+      const rows = updated.map(toRow)
+      setPillars(rows)
+      setSavedPillars(serializePillars(rows))
+      toast('Pillars saved. Past scores are recalculated.')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to update Focus Pillars.')
+      toastError(err, 'Unable to update Focus Pillars.')
     } finally {
       setSavingPillars(false)
     }
@@ -214,8 +252,8 @@ export default function SettingsPage({
       ...prev,
       {
         key: `new-${Date.now()}`,
-        name: 'New Pillar',
-        description: 'Focused work & daily momentum',
+        name: 'New pillar',
+        description: '',
         weight: 1.5,
         theme: 'lavender',
         sticker_slug: 'mini-desk-synth',
@@ -225,49 +263,84 @@ export default function SettingsPage({
 
   const handleConnectCalendar = async () => {
     setTogglingCal(true)
-    setError(null)
     try {
-      const res = await initGoogleCalendar(user.email)
-      onUserUpdated(res.user)
-      setNotice(`Connected isolated secondary calendar "${res.calendar_name}".`)
+      await goToGoogle('/app/settings')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to connect Google Calendar.')
-    } finally {
+      toastError(err, 'Unable to open Google sign-in.')
       setTogglingCal(false)
     }
   }
 
   const handleDisconnectCalendar = async () => {
+    const confirmed = await askConfirm({
+      title: 'Disconnect Google Calendar?',
+      body: 'Events that are already in your calendar stay there. New entries will no longer be added.',
+      confirmLabel: 'Disconnect',
+      danger: true,
+    })
+    if (!confirmed) return
     setTogglingCal(true)
-    setError(null)
     try {
       const res = await disconnectGoogleCalendar()
       onUserUpdated(res.user)
-      setNotice('Google Calendar disconnected.')
+      toast('Google Calendar disconnected.')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to disconnect calendar.')
+      toastError(err, 'Unable to disconnect Google Calendar.')
     } finally {
       setTogglingCal(false)
     }
   }
 
-  const handleLoadShowcase = async () => {
+  const handleAutoSync = async (enabled: boolean) => {
+    setAutoSyncCalendar(enabled)
+    try {
+      const res = await updateSettings({ auto_sync_calendar: enabled })
+      onUserUpdated(res.user)
+    } catch (err) {
+      setAutoSyncCalendar(!enabled)
+      toastError(err, 'Unable to save this setting.')
+    }
+  }
+
+  const refreshStats = async () => setStats((await fetchSettings()).stats)
+
+  const handleLoadSample = async () => {
     setSeedingDemo(true)
-    setError(null)
     try {
       const res = await loadDemoNotebook()
       onUserUpdated(res.user)
-      const refreshed = await fetchSettings()
-      setStats(refreshed.stats)
-      setNotice(
-        `Loaded showcase notebook (${refreshed.stats.logs_count} entries & ${refreshed.stats.projects_count} projects).`,
-      )
+      await refreshStats()
+      toast(`Added ${res.logs_created} sample days and ${res.projects_created} projects.`)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load sample data.')
+      toastError(err, 'Unable to load the sample data.')
     } finally {
       setSeedingDemo(false)
     }
   }
+
+  const handleRemoveSample = async () => {
+    const confirmed = await askConfirm({
+      title: 'Remove the sample data?',
+      body: `${stats?.sample_logs_count ?? 0} sample days and ${
+        stats?.sample_projects_count ?? 0
+      } sample projects will be deleted. Everything you wrote yourself stays.`,
+      confirmLabel: 'Remove samples',
+      danger: true,
+    })
+    if (!confirmed) return
+    setSeedingDemo(true)
+    try {
+      const res = await removeSampleNotebook()
+      await refreshStats()
+      toast(`Removed ${res.logs_removed} sample days and ${res.projects_removed} projects.`)
+    } catch (err) {
+      toastError(err, 'Unable to remove the sample data.')
+    } finally {
+      setSeedingDemo(false)
+    }
+  }
+
+  const sampleCount = stats ? stats.sample_logs_count + stats.sample_projects_count : 0
 
   return (
     <div className="ws-page ws-page--settings">
@@ -276,9 +349,12 @@ export default function SettingsPage({
       <div className="proj-header-bar">
         <div className="proj-title-group">
           <h1 className="log-page-title">Settings</h1>
-          <span className="log-meta-pill">
-            {stats.logs_count} dumps · {stats.projects_count} projects · {pillars.length} pillars
-          </span>
+          {stats && (
+            <span className="log-meta-pill">
+              {stats.logs_count} {stats.logs_count === 1 ? 'dump' : 'dumps'} · {stats.projects_count}{' '}
+              {stats.projects_count === 1 ? 'project' : 'projects'}
+            </span>
+          )}
         </div>
 
         <button
@@ -290,17 +366,11 @@ export default function SettingsPage({
         </button>
       </div>
 
-      {error && (
-        <p className="studio-alert studio-alert--full" role="alert">
-          {error}
-        </p>
-      )}
-      {notice && (
-        <p className="studio-toast studio-toast--full" role="status">
-          {notice}
-        </p>
-      )}
-
+      {loadError ? (
+        <LoadError message={loadError} onRetry={() => setReloadCount((n) => n + 1)} />
+      ) : !stats ? (
+        <PageSkeleton shape="split" />
+      ) : (
       <main className="settings-grid">
         {/* Left Column: Focus Pillars + Google Calendar Integration */}
         <div className="settings-col">
@@ -308,7 +378,7 @@ export default function SettingsPage({
             <div className="settings-card__head">
               <div>
                 <p className="eyebrow-mono">FOCUS PILLARS · WEIGHTS &amp; STICKERS</p>
-                <h2 className="settings-card__title">Personalize your scoring multipliers</h2>
+                <h2 className="settings-card__title">What counts, and how much</h2>
               </div>
               <button
                 type="button"
@@ -465,10 +535,11 @@ export default function SettingsPage({
             </div>
 
             <div className="settings-card__footer">
+              {pillarsChanged && <span className="unsaved-hint">Unsaved changes</span>}
               <button
                 type="button"
                 className="onb-continue-btn"
-                disabled={savingPillars}
+                disabled={savingPillars || !pillarsChanged || pillars.some((p) => !p.name.trim())}
                 onClick={() => void handleSavePillars()}
               >
                 {savingPillars ? 'Saving pillars…' : 'Save Focus Pillars'}
@@ -479,10 +550,13 @@ export default function SettingsPage({
           {/* Google Calendar & Demo Notebook */}
           <section className="settings-card">
             <p className="eyebrow-mono">INTEGRATIONS · GOOGLE CALENDAR</p>
-            <h2 className="settings-card__title">Isolated “Folio — Daily Log” calendar</h2>
+            <h2 className="settings-card__title">Your days in Google Calendar</h2>
             <p className="settings-card__copy">
-              Completed daily checklists stamp into a dedicated secondary Google Calendar so your
-              retrospective progress mirrors cleanly to iOS, macOS, and web calendars.
+              {user.google_calendar_connected
+                ? 'Entries go to a separate “Folio — Daily Log” calendar. Folio cannot see or change your other calendars.'
+                : user.google_available
+                  ? 'Folio creates its own “Folio — Daily Log” calendar and cannot see or change your other ones.'
+                  : 'This Folio server has no Google credentials yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to backend/.env; the README explains where to get them.'}
             </p>
 
             <div className="settings-gcal-row">
@@ -491,19 +565,21 @@ export default function SettingsPage({
                   <img src={iconCalendarSync} alt="" />
                 </span>
                 <span className="gcal-sync-pill__name">
-                  {user.google_calendar_id ? 'Folio — Daily Log' : 'Not connected'}
+                  {user.google_calendar_connected
+                    ? user.google_connected_email || 'Folio — Daily Log'
+                    : 'Not connected'}
                 </span>
-                {user.google_calendar_id && (
+                {user.google_calendar_connected && (
                   <>
                     <span className="asset-box asset-box--6" aria-hidden="true">
                       <img src={dotSync6} alt="" />
                     </span>
-                    <span className="gcal-sync-pill__state">Synced</span>
+                    <span className="gcal-sync-pill__state">Connected</span>
                   </>
                 )}
               </div>
 
-              {user.google_calendar_id ? (
+              {user.google_calendar_connected ? (
                 <button
                   type="button"
                   className="parsed-action-pill"
@@ -516,54 +592,44 @@ export default function SettingsPage({
                 <button
                   type="button"
                   className="onb-continue-btn"
-                  disabled={togglingCal}
+                  disabled={togglingCal || !user.google_available}
                   onClick={() => void handleConnectCalendar()}
                 >
-                  {togglingCal ? 'Connecting…' : 'Connect Google Calendar'}
+                  {togglingCal ? 'Opening Google…' : 'Connect Google Calendar'}
                 </button>
               )}
             </div>
 
             <div className="publish-options-card__row">
               <span className="publish-options-card__label">
-                Auto-enable calendar sync on manual articles
+                Sync new entries automatically
               </span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={autoSyncCalendar}
-                aria-label="Auto-enable calendar sync"
-                className="folio-switch-btn"
-                onClick={() => setAutoSyncCalendar((prev) => !prev)}
-              >
-                {autoSyncCalendar ? (
-                  <span className="asset-box asset-box--switch" aria-hidden="true">
-                    <img src={toggleSwitchOn} alt="" />
-                  </span>
-                ) : (
-                  <span className="folio-switch-off-track" aria-hidden="true">
-                    <span className="folio-switch-off-thumb" />
-                  </span>
-                )}
-              </button>
+              <Switch
+                label="Sync new entries automatically"
+                checked={user.google_calendar_connected && autoSyncCalendar}
+                disabled={!user.google_calendar_connected}
+                onChange={(enabled) => void handleAutoSync(enabled)}
+              />
             </div>
 
             <div className="parsed-divider" />
 
             <div className="settings-demo-row">
               <div>
-                <h3 className="settings-demo-title">Showcase sample notebook</h3>
+                <h3 className="settings-demo-title">Sample notebook</h3>
                 <p className="settings-demo-sub">
-                  Populate 20 historical logs, inline photo essays, and 3 devlog projects.
+                  {sampleCount > 0
+                    ? `${stats.sample_logs_count} sample days and ${stats.sample_projects_count} sample projects are mixed into your history and scores.`
+                    : 'Adds 20 example days and 3 projects. You can remove them later.'}
                 </p>
               </div>
               <button
                 type="button"
-                className="parsed-action-pill"
+                className={`parsed-action-pill ${sampleCount > 0 ? 'is-danger' : ''}`}
                 disabled={seedingDemo}
-                onClick={() => void handleLoadShowcase()}
+                onClick={() => void (sampleCount > 0 ? handleRemoveSample() : handleLoadSample())}
               >
-                {seedingDemo ? 'Loading…' : 'Load sample data'}
+                {seedingDemo ? 'Working…' : sampleCount > 0 ? 'Remove samples' : 'Add samples'}
               </button>
             </div>
           </section>
@@ -632,29 +698,39 @@ export default function SettingsPage({
                 value={timezoneName}
                 onChange={(e) => setTimezoneName(e.target.value)}
               >
-                <option value="Europe/Kyiv">Europe/Kyiv (EET/EEST)</option>
-                <option value="UTC">UTC</option>
-                <option value="Europe/London">Europe/London</option>
-                <option value="Europe/Berlin">Europe/Berlin</option>
-                <option value="America/New_York">America/New_York</option>
-                <option value="America/Los_Angeles">America/Los_Angeles</option>
+                {timezoneOptions(timezoneName).map((zone) => (
+                  <option key={zone} value={zone}>
+                    {zone.replaceAll('_', ' ')}
+                  </option>
+                ))}
               </select>
+              <p className="auth-footer-note">Decides when your day ends and what “today” means.</p>
             </div>
 
             <div className="settings-card__footer">
-              <button type="submit" className="onb-continue-btn" disabled={savingProfile}>
+              {profileChanged && <span className="unsaved-hint">Unsaved changes</span>}
+              <button
+                type="submit"
+                className="onb-continue-btn"
+                disabled={savingProfile || !profileChanged}
+              >
                 {savingProfile ? 'Saving…' : 'Save profile'}
               </button>
             </div>
           </form>
 
-          <form className="settings-card" onSubmit={(e) => void handleSaveAiConfig(e, false)}>
-            <p className="eyebrow-mono">AI SYNTHESIS · STRUCTURED OUTPUTS</p>
-            <h2 className="settings-card__title">LLM model &amp; editorial tone</h2>
+          <form className="settings-card" onSubmit={(e) => {
+              e.preventDefault()
+              void handleSaveAiConfig()
+            }}>
+            <p className="eyebrow-mono">AI · WHO WRITES THE ARTICLE</p>
+            <h2 className="settings-card__title">Model &amp; tone</h2>
             <p className="settings-card__copy">
-              Configure which model transforms your evening brain-dumps and project patch notes into
-              strict JSON outputs. When no external API key is set, Folio uses its built-in
-              bilingual structured parser offline.
+              {llmProvider === 'local'
+                ? 'Folio splits your notes into items with fixed rules and keeps your wording. Nothing leaves this server.'
+                : hasCustomKey
+                  ? 'Your notes are sent to this provider to write the article and the checklist.'
+                  : 'Add an API key to have a model write your articles. Without a key Folio uses its built-in rules.'}
             </p>
 
             <div className="folio-dialog__row">
@@ -671,19 +747,20 @@ export default function SettingsPage({
                     const next = e.target.value as typeof llmProvider
                     setLlmProvider(next)
                     const suggested = MODEL_PRESETS[next]?.[0]
-                    if (suggested) setLlmModel(suggested)
+                    if (suggested) setLlmModel(next === user.llm_provider ? user.llm_model || suggested : suggested)
                   }}
                 >
                   <option value="gemini">Google Gemini</option>
                   <option value="openai">OpenAI</option>
                   <option value="anthropic">Anthropic Claude</option>
-                  <option value="local">Built-in Structured Parser (Offline)</option>
+                  <option value="local">Built-in rules, no AI</option>
                 </select>
               </div>
 
+              {llmProvider !== 'local' && (
               <div className="auth-field">
                 <label className="auth-label" htmlFor="set-llm-model">
-                  Model identifier
+                  Model
                 </label>
                 <input
                   id="set-llm-model"
@@ -700,11 +777,13 @@ export default function SettingsPage({
                   ))}
                 </datalist>
               </div>
+              )}
             </div>
 
+            {llmProvider !== 'local' && (
             <div className="auth-field">
               <label className="auth-label" htmlFor="set-api-key">
-                Provider API key {hasCustomKey ? '(Custom key active)' : '(Optional)'}
+                API key {hasCustomKey ? '· saved' : ''}
               </label>
               <input
                 id="set-api-key"
@@ -713,16 +792,20 @@ export default function SettingsPage({
                 className="auth-input"
                 autoComplete="off"
                 placeholder={
-                  hasCustomKey ? '•••••••••••••••••••• (stored securely)' : 'Paste API key…'
+                  hasCustomKey ? 'Paste a new key to replace it' : 'Paste your key…'
                 }
                 value={llmApiKey}
                 onChange={(e) => setLlmApiKey(e.target.value)}
               />
+              <p className="auth-footer-note">
+                Encrypted in the database and never shown again, not even to you.
+              </p>
             </div>
+            )}
 
             <div className="auth-field">
               <label className="auth-label" htmlFor="set-article-tone">
-                Journal synthesis style
+                Article style
               </label>
               <select
                 id="set-article-tone"
@@ -731,9 +814,9 @@ export default function SettingsPage({
                 value={articleTone}
                 onChange={(e) => setArticleTone(e.target.value as typeof articleTone)}
               >
-                <option value="editorial">Editorial Notebook (Subtopics &amp; Takeaway)</option>
-                <option value="concise">Concise Field Notes (Tight summary)</option>
-                <option value="reflective">Calm &amp; Reflective (Evening narrative)</option>
+                <option value="editorial">Editorial: headings and a takeaway</option>
+                <option value="concise">Concise: short and to the point</option>
+                <option value="reflective">Reflective: a calm evening story</option>
               </select>
             </div>
 
@@ -743,18 +826,20 @@ export default function SettingsPage({
                   type="button"
                   className="parsed-action-pill"
                   disabled={savingAi}
-                  onClick={(e) => void handleSaveAiConfig(e, true)}
+                  onClick={() => void handleSaveAiConfig(true)}
                 >
-                  Clear API key
+                  Remove key
                 </button>
               )}
-              <button type="submit" className="onb-continue-btn" disabled={savingAi}>
-                {savingAi ? 'Saving…' : 'Save AI configuration'}
+              {aiChanged && <span className="unsaved-hint">Unsaved changes</span>}
+              <button type="submit" className="onb-continue-btn" disabled={savingAi || !aiChanged}>
+                {savingAi ? 'Saving…' : 'Save AI settings'}
               </button>
             </div>
           </form>
         </div>
       </main>
+      )}
     </div>
   )
 }

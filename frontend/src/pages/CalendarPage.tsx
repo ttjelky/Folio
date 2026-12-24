@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 
 import iconArrowUpRight from '../assets/figma/icon-arrow-up-right.svg'
 import iconCalendarSync from '../assets/figma/icon-calendar-sync.svg'
@@ -7,19 +7,21 @@ import iconNext17 from '../assets/figma/icon-next-17.svg'
 import iconNextMonth from '../assets/figma/icon-next-month.svg'
 import iconPrev17 from '../assets/figma/icon-prev-17.svg'
 import iconPrevMonth from '../assets/figma/icon-prev-month.svg'
+import { LoadError, PageSkeleton } from '../components/PageState'
 import { PillarChip, WorkspaceNav } from '../components/WorkspaceNav'
 import type { FolioUser } from '../lib/authApi'
+import { formatDate, shiftIso, todayIso } from '../lib/dates'
+import { toastError } from '../lib/feedback'
 import {
   fetchCalendarMonth,
-  initGoogleCalendar,
   type CalendarDayCell,
   type CalendarMonthResponse,
   type CalendarWeekRow,
 } from '../lib/folioApi'
+import { goToGoogle } from '../lib/google'
 
 interface CalendarPageProps {
   user: FolioUser
-  onUserUpdated: (user: FolioUser) => void
   onNavigate: (path: string) => void
 }
 
@@ -27,28 +29,21 @@ const DESKTOP_DOW = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']
 const MOBILE_DOW = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
 
 function formatInspectorDate(isoDate: string): string {
-  const d = new Date(`${isoDate}T12:00:00`)
-  return d
-    .toLocaleDateString('en-US', {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-    })
-    .toUpperCase()
+  return formatDate(isoDate, { weekday: 'short', month: 'short', day: 'numeric' }).toUpperCase()
 }
 
-export default function CalendarPage({
-  user,
-  onUserUpdated,
-  onNavigate,
-}: CalendarPageProps) {
-  const now = new Date()
-  const [year, setYear] = useState(now.getFullYear())
-  const [month, setMonth] = useState(now.getMonth() + 1)
+export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
+  const [year, setYear] = useState(() => Number(todayIso().slice(0, 4)))
+  const [month, setMonth] = useState(() => Number(todayIso().slice(5, 7)))
+  const [direction, setDirection] = useState<'next' | 'prev'>('next')
   const [data, setData] = useState<CalendarMonthResponse | null>(null)
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [connectingCal, setConnectingCal] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [reloadCount, setReloadCount] = useState(0)
+  const weeksRef = useRef<HTMLDivElement | null>(null)
+  const focusSelectedRef = useRef(false)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -56,6 +51,7 @@ export default function CalendarPage({
     fetchCalendarMonth(year, month, controller.signal)
       .then((res) => {
         setData(res)
+        setLoadError(null)
         const allCells = res.weeks.flatMap((w) => w.days)
         const todayCell = allCells.find((c) => c.date === res.today && c.in_month)
         const latestLogged = [...allCells]
@@ -73,14 +69,28 @@ export default function CalendarPage({
           )
         })
       })
-      .catch(() => {})
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          setLoadError(err instanceof Error ? err.message : 'Please try again.')
+        }
+      })
       .finally(() => {
         if (!controller.signal.aborted) {
           setLoading(false)
         }
       })
     return () => controller.abort()
-  }, [year, month])
+  }, [year, month, reloadCount])
+
+  // Arrow keys move the selection; the focus has to follow it, also into another month.
+  useEffect(() => {
+    if (!focusSelectedRef.current || !selectedDate) return
+    const target = weeksRef.current?.querySelector<HTMLElement>(`[data-date="${selectedDate}"]`)
+    if (target) {
+      focusSelectedRef.current = false
+      target.focus()
+    }
+  }, [selectedDate, data])
 
   const selectedContext = useMemo((): {
     cell: CalendarDayCell | null
@@ -94,53 +104,49 @@ export default function CalendarPage({
     return { cell: null, week: null }
   }, [data, selectedDate])
 
-  const goPrevMonth = () => {
-    setSelectedDate(null)
-    if (month === 1) {
-      setYear((y) => y - 1)
-      setMonth(12)
-    } else {
-      setMonth((m) => m - 1)
+  const showMonth = (iso: string, select: string | null) => {
+    const nextYear = Number(iso.slice(0, 4))
+    const nextMonth = Number(iso.slice(5, 7))
+    if (nextYear !== year || nextMonth !== month) {
+      setDirection(nextYear * 12 + nextMonth > year * 12 + month ? 'next' : 'prev')
+      setYear(nextYear)
+      setMonth(nextMonth)
     }
+    setSelectedDate(select)
   }
 
-  const goNextMonth = () => {
-    setSelectedDate(null)
-    if (month === 12) {
-      setYear((y) => y + 1)
-      setMonth(1)
-    } else {
-      setMonth((m) => m + 1)
-    }
+  const monthStart = `${year}-${String(month).padStart(2, '0')}-01`
+  const goPrevMonth = () => showMonth(shiftIso(monthStart, -1), null)
+  const goNextMonth = () => showMonth(shiftIso(monthStart, 31), null)
+  const goToday = () => showMonth(todayIso(), todayIso())
+
+  const openDay = (day: CalendarDayCell) => {
+    if (day.log) onNavigate(`/app/articles/${day.log.id}`)
+    else if (!day.is_future) onNavigate(`/app?date=${day.date}`)
   }
 
-  const goToday = () => {
-    const t = new Date()
-    setYear(t.getFullYear())
-    setMonth(t.getMonth() + 1)
-    if (data?.today) {
-      setSelectedDate(data.today)
-    }
+  /** The first click shows the day in the panel, a click on the selected day opens it. */
+  const handleDayClick = (day: CalendarDayCell) => {
+    if (day.date === selectedDate) openDay(day)
+    else setSelectedDate(day.date)
+  }
+
+  const handleGridKeyDown = (e: KeyboardEvent) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key]
+    if (!step || !selectedDate) return
+    e.preventDefault()
+    const next = shiftIso(selectedDate, step)
+    focusSelectedRef.current = true
+    showMonth(next, next)
   }
 
   const handleConnectGoogleCalendar = async () => {
-    if (connectingCal) return
+    if (!user.google_available) return onNavigate('/app/settings')
     setConnectingCal(true)
     try {
-      const res = await initGoogleCalendar(user.email)
-      onUserUpdated(res.user)
-      setData((prev) =>
-        prev
-          ? {
-              ...prev,
-              google_calendar_synced: true,
-              google_calendar_id: res.google_calendar_id,
-            }
-          : prev,
-      )
-    } catch {
-      // handled silently
-    } finally {
+      await goToGoogle('/app/calendar')
+    } catch (err) {
+      toastError(err, 'Unable to open Google sign-in.')
       setConnectingCal(false)
     }
   }
@@ -222,13 +228,13 @@ export default function CalendarPage({
         </div>
 
         <div className="cal-status-wrap" data-node-id="21:120">
-          {data?.google_calendar_synced || user.google_calendar_id ? (
+          {user.google_calendar_connected ? (
             <div className="gcal-sync-pill" data-node-id="21:126">
               <span className="asset-box asset-box--15" aria-hidden="true">
                 <img src={iconCalendarSync} alt="" />
               </span>
               <span className="gcal-sync-pill__name">Google Calendar</span>
-              <span className="gcal-sync-pill__state">Synced</span>
+              <span className="gcal-sync-pill__state">Connected</span>
             </div>
           ) : (
             <button
@@ -241,7 +247,11 @@ export default function CalendarPage({
                 <img src={iconCalendarSync} alt="" />
               </span>
               <span className="gcal-sync-pill__name">
-                {connectingCal ? 'Connecting…' : 'Connect Google Calendar'}
+                {connectingCal
+                  ? 'Opening Google…'
+                  : user.google_available
+                    ? 'Connect Google Calendar'
+                    : 'Google Calendar is not set up'}
               </span>
             </button>
           )}
@@ -254,8 +264,8 @@ export default function CalendarPage({
           <h1 className="cal-mobile-title">{data?.month_name ?? 'Calendar'}</h1>
           <div className="cal-mobile-sync">
             <span>
-              {data?.google_calendar_synced || user.google_calendar_id
-                ? 'Google Calendar synced'
+              {user.google_calendar_connected
+                ? 'Google Calendar connected'
                 : 'Google Calendar not connected'}
             </span>
           </div>
@@ -284,10 +294,10 @@ export default function CalendarPage({
         </div>
       </div>
 
-      {loading && !data ? (
-        <main className="studio-loading">
-          <p className="eyebrow-mono">LOADING CALENDAR…</p>
-        </main>
+      {loadError ? (
+        <LoadError message={loadError} onRetry={() => setReloadCount((n) => n + 1)} />
+      ) : loading && !data ? (
+        <PageSkeleton shape="split" />
       ) : (
         data && (
           <>
@@ -303,7 +313,14 @@ export default function CalendarPage({
                   <div className="cal-weekday-cell cal-weekday-cell--avg">WEEK AVG</div>
                 </div>
 
-                <div className="cal-weeks-stack">
+                <div
+                  key={`${data.year}-${data.month}`}
+                  ref={weeksRef}
+                  className={`cal-weeks-stack month-turn month-turn--${direction} ${
+                    loading ? 'is-refreshing' : ''
+                  }`}
+                  onKeyDown={handleGridKeyDown}
+                >
                   {data.weeks.map((wk) => (
                     <div key={wk.week_label} className="cal-week-row" data-node-id="21:181">
                       {wk.days.map((d) => {
@@ -315,15 +332,26 @@ export default function CalendarPage({
                             className={`cal-cell cal-cell--${d.heatmap} ${
                               !d.in_month ? 'is-outside' : ''
                             } ${isSelected ? 'is-selected' : ''} ${d.is_today ? 'is-today' : ''}`}
+                            data-date={d.date}
+                            tabIndex={isSelected ? 0 : -1}
                             aria-pressed={isSelected}
-                            onClick={() => setSelectedDate(d.date)}
-                            onDoubleClick={() => {
-                              if (d.log) {
-                                onNavigate(`/app/articles/${d.log.id}`)
-                              } else {
-                                onNavigate(`/app?date=${d.date}`)
-                              }
-                            }}
+                            aria-label={`${formatDate(d.date, {
+                              weekday: 'long',
+                              month: 'long',
+                              day: 'numeric',
+                            })}${
+                              d.log
+                                ? `: ${d.log.day_title}, ${d.log.total_score.toFixed(1)} points`
+                                : ''
+                            }`}
+                            title={
+                              isSelected && !d.is_future
+                                ? d.log
+                                  ? 'Open article'
+                                  : 'Write this day'
+                                : undefined
+                            }
+                            onClick={() => handleDayClick(d)}
                           >
                             <div className="cal-cell__top">
                               <span
@@ -333,8 +361,13 @@ export default function CalendarPage({
                               >
                                 {d.day}
                               </span>
-                              {d.is_today && isSelected && (
-                                <span className="cal-cell__today-tag">TODAY</span>
+                              {d.log ? (
+                                <span className="cal-cell__pts">
+                                  {d.log.total_score.toFixed(1)}
+                                </span>
+                              ) : (
+                                d.is_today &&
+                                isSelected && <span className="cal-cell__today-tag">TODAY</span>
                               )}
                             </div>
 
@@ -360,7 +393,7 @@ export default function CalendarPage({
                             </span>
                             <div
                               className="cal-sparkline"
-                              aria-label={`${wk.week_label} daily scores sparkline`}
+                              aria-hidden="true"
                               data-node-id="21:265"
                             >
                               {wk.sparkline.map((bar) => (
@@ -386,7 +419,7 @@ export default function CalendarPage({
               {/* Selected Day Inspector Card (Figma node 21:429) */}
               <aside className="cal-inspector-card" data-node-id="21:429">
                 {cell && selectedLog ? (
-                  <>
+                  <div key={cell.date} className="cal-inspector-day panel-swap">
                     <div className="cal-inspector-top" data-node-id="21:430">
                       <span className="cal-inspector-date">{formatInspectorDate(cell.date)}</span>
                       <span
@@ -428,11 +461,14 @@ export default function CalendarPage({
                       </div>
 
                       <div className="cal-inspector-items__list">
-                        {selectedLog.items.slice(0, 4).map((item, idx) => (
-                          <div key={item.id ?? idx} className="cal-task-tile" data-node-id="21:447">
+                        {selectedLog.items.map((item, idx) => (
+                          <div
+                            key={item.id ?? idx}
+                            className={`cal-task-tile ${item.is_completed ? '' : 'is-unchecked'}`}
+                            data-node-id="21:447">
                             <div className="cal-task-tile__row">
                               <span className="asset-box asset-box--16" aria-hidden="true">
-                                <img src={iconCheck16} alt="" />
+                                {item.is_completed && <img src={iconCheck16} alt="" />}
                               </span>
                               <span className="cal-task-tile__title">{item.title}</span>
                             </div>
@@ -461,15 +497,15 @@ export default function CalendarPage({
                         </div>
                         <p className="cal-week-box__sub">
                           {week.logged_days} logged {week.logged_days === 1 ? 'day' : 'days'} ·{' '}
-                          {week.total_pts.toFixed(1)} total pts · 28-day baseline{' '}
-                          {data.baseline_28d.toFixed(1)} pts
+                          {week.total_pts.toFixed(1)} total pts · 7-day baseline{' '}
+                          {data.baseline_7d.toFixed(1)} pts
                         </p>
                       </div>
                     )}
-                  </>
+                  </div>
                 ) : (
                   cell && (
-                    <div className="cal-inspector-empty">
+                    <div key={cell.date} className="cal-inspector-empty panel-swap">
                       <div className="cal-inspector-top">
                         <span className="cal-inspector-date">{formatInspectorDate(cell.date)}</span>
                         <span className="meta-mono">
@@ -480,7 +516,7 @@ export default function CalendarPage({
                       <p className="cal-inspector-excerpt">
                         {cell.is_future
                           ? 'Folio never asks you to plan future tasks — come back in the evening to log what you actually did.'
-                          : 'Missed days never break your archive or penalize your 28-day rolling baseline. You can still backfill an evening entry anytime.'}
+                          : 'Missed days never break your archive or penalize your 7-day baseline. You can still backfill an evening entry anytime.'}
                       </p>
                       {!cell.is_future && (
                         <button
@@ -525,7 +561,7 @@ export default function CalendarPage({
                 ))}
               </div>
 
-              <div className="cal-mobile-weeks">
+              <div key={`m-${data.year}-${data.month}`} className={`cal-mobile-weeks month-turn month-turn--${direction}`}>
                 {data.weeks.map((wk) => (
                   <div key={wk.week_label} className="cal-mobile-week">
                     <div className="cal-mobile-ribbon">
@@ -548,7 +584,9 @@ export default function CalendarPage({
                             className={`cal-mobile-day cal-cell--${d.heatmap} ${
                               isSelected ? 'is-selected' : ''
                             } ${!d.in_month ? 'is-outside' : ''}`}
-                            onClick={() => setSelectedDate(d.date)}
+                            aria-pressed={isSelected}
+                            aria-label={formatDate(d.date, { month: 'long', day: 'numeric' })}
+                            onClick={() => handleDayClick(d)}
                           >
                             {d.day}
                           </button>
@@ -560,7 +598,7 @@ export default function CalendarPage({
               </div>
 
               {cell && (
-                <section className="cal-bottom-sheet" data-node-id="23:186">
+                <section key={cell.date} className="cal-bottom-sheet panel-swap" data-node-id="23:186">
                   <span className="cal-bottom-sheet__handle" aria-hidden="true" />
                   <div className="cal-inspector-top">
                     <span className="cal-inspector-date">{formatInspectorDate(cell.date)}</span>

@@ -287,13 +287,6 @@ button {
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.btn-primary-dark:hover .cta-arrow,
-.btn-sun-large:hover .cta-arrow,
-.landing-nav-cta:hover .cta-arrow,
-.pill-sun-action:hover .cta-arrow {
-  transform: translateX(3px);
-}
-
 /* ==========================================================================
    LANDING PAGE (11 / Landing — Folio Product Page)
    ========================================================================== */
@@ -1661,55 +1654,6 @@ button {
 }
 
 /* ==========================================================================
-   AUTHENTICATED WORKSPACE WELCOME SHELL
-   ========================================================================== */
-
-.workspace-welcome-page {
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 32px 24px;
-  background: var(--bg-canvas);
-}
-
-.workspace-welcome-card {
-  width: 100%;
-  max-width: 560px;
-  padding: 36px;
-  border-radius: var(--radius-card);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-card);
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.workspace-welcome-title {
-  margin: 0;
-  font-family: var(--font-serif);
-  font-weight: 500;
-  font-size: 36px;
-  line-height: 1.15;
-  color: var(--ink-primary);
-}
-
-.workspace-welcome-copy {
-  margin: 0;
-  font-size: 15px;
-  line-height: 1.6;
-  color: var(--ink-secondary);
-}
-
-.workspace-welcome-actions {
-  display: flex;
-  gap: 12px;
-  margin-top: 8px;
-  flex-wrap: wrap;
-}
-
-/* ==========================================================================
    RESPONSIVE BREAKPOINTS
    ========================================================================== */
 
@@ -1996,10 +1940,6 @@ button {
 
   .animate-mode-swap {
     animation: folioModeSwap 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
-  }
-
-  .workspace-welcome-card {
-    animation: folioFadeRise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 }
 
@@ -3102,10 +3042,6 @@ dialog::backdrop {
   opacity: 0.6;
 }
 
-.checklist-task-card.is-unchecked .checklist-task-card__title {
-  text-decoration: line-through;
-}
-
 .checklist-task-card__row {
   display: flex;
   align-items: center;
@@ -3958,11 +3894,7 @@ dialog::backdrop {
   color: #faf9f6;
 }
 
-/* Sits over the card: a button cannot be nested inside the card's own button. */
 .proj-status-pill {
-  position: absolute;
-  top: 21px;
-  right: 18px;
   padding: 3px 8px;
   border: 0;
   border-radius: var(--radius-pill);
@@ -3971,10 +3903,6 @@ dialog::backdrop {
   font-size: 12px;
   background: var(--bg-subtle);
   color: var(--ink-secondary);
-}
-
-.proj-status-pill:hover {
-  filter: brightness(0.94);
 }
 
 .proj-status-pill--active {
@@ -7298,21 +7226,6 @@ dialog::backdrop {
   margin: 14px 0 0;
   font-size: 14px;
   color: var(--ink-secondary);
-}
-
-.today-list input {
-  appearance: none;
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  border: 1.5px solid var(--border-strong);
-  border-radius: 50%;
-  cursor: pointer;
-}
-
-.today-list input:checked {
-  border: 0;
-  background: url("./assets/figma/icon-check-18.svg") center / 18px no-repeat;
 }
 
 .today-list label:has(input:not(:checked)) {

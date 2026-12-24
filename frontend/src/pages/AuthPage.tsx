@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 
 import dotGrowth from '../assets/figma/dot-growth.svg'
 import folioIcon from '../assets/brand/folio-mark.svg'
@@ -13,6 +13,10 @@ import {
   type AuthFieldErrors,
   type FolioUser,
 } from '../lib/authApi'
+import { browserTimezone } from '../lib/dates'
+import { toastError } from '../lib/feedback'
+import { fetchGoogleAvailable } from '../lib/folioApi'
+import { goToGoogle } from '../lib/google'
 
 export type AuthMode = 'login' | 'register'
 
@@ -30,7 +34,28 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
   const [submitting, setSubmitting] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<AuthFieldErrors>({})
-  const [googleNotice, setGoogleNotice] = useState(false)
+  const [googleAvailable, setGoogleAvailable] = useState(false)
+  const [openingGoogle, setOpeningGoogle] = useState(false)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchGoogleAvailable(controller.signal)
+      .then(setGoogleAvailable)
+      .catch(() => {
+        // Without an answer only the email form is offered; submitting it reports the outage.
+      })
+    return () => controller.abort()
+  }, [])
+
+  const handleGoogle = async () => {
+    setOpeningGoogle(true)
+    try {
+      await goToGoogle('/app')
+    } catch (err) {
+      toastError(err, 'Unable to open Google sign-in.')
+      setOpeningGoogle(false)
+    }
+  }
 
   const isRegister = mode === 'register'
 
@@ -38,7 +63,6 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
     if (nextMode === mode) return
     setFormError(null)
     setFieldErrors({})
-    setGoogleNotice(false)
     onNavigate(nextMode === 'login' ? '/login' : '/register')
   }
 
@@ -46,7 +70,6 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
     event.preventDefault()
     setFormError(null)
     setFieldErrors({})
-    setGoogleNotice(false)
 
     const form = event.currentTarget
     if (!form.checkValidity()) {
@@ -61,6 +84,7 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
             first_name: firstName.trim(),
             email: email.trim(),
             password,
+            timezone_name: browserTimezone(),
           })
         : await loginAccount({
             email: email.trim(),
@@ -75,7 +99,7 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
         setFieldErrors(err.fieldErrors)
         setFormError(err.fieldErrors.detail ?? err.message)
       } else {
-        setFormError('Unable to reach the Folio server. Please make sure the backend is running.')
+        setFormError('Unable to reach the Folio server. Please try again in a moment.')
       }
     } finally {
       setSubmitting(false)
@@ -107,7 +131,7 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
             </h1>
             <p className="auth-story-subtitle" data-node-id="61:102">
               Write an unstructured evening brain-dump. Folio organizes it into a readable journal
-              entry, tracks your 28-day pace without guilt, and syncs to your Google Calendar.
+              entry, compares it with your own 7-day pace, and can add it to your Google Calendar.
             </p>
           </div>
 
@@ -192,30 +216,28 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
             </p>
           </div>
 
-          <button
-            type="button"
-            className="auth-google-btn"
-            data-node-id="61:133"
-            onClick={() => setGoogleNotice(true)}
-          >
-            <span className="asset-box asset-box--18" aria-hidden="true">
-              <img src={googleG} alt="" />
-            </span>
-            <span>Continue with Google</span>
-          </button>
+          {googleAvailable && (
+            <>
+              <button
+                type="button"
+                className="auth-google-btn"
+                data-node-id="61:133"
+                disabled={openingGoogle}
+                onClick={() => void handleGoogle()}
+              >
+                <span className="asset-box asset-box--18" aria-hidden="true">
+                  <img src={googleG} alt="" />
+                </span>
+                <span>{openingGoogle ? 'Opening Google…' : 'Continue with Google'}</span>
+              </button>
 
-          {googleNotice && (
-            <p className="auth-inline-notice" role="status">
-              Google OAuth is not configured in this local environment yet — use email &amp;
-              password below to continue.
-            </p>
+              <div className="auth-divider" aria-hidden="true" data-node-id="61:140">
+                <span className="auth-divider-line" />
+                <span className="auth-divider-label">or with email</span>
+                <span className="auth-divider-line" />
+              </div>
+            </>
           )}
-
-          <div className="auth-divider" aria-hidden="true" data-node-id="61:140">
-            <span className="auth-divider-line" />
-            <span className="auth-divider-label">or with email</span>
-            <span className="auth-divider-line" />
-          </div>
 
           <form className="auth-form" onSubmit={handleSubmit} noValidate>
             {isRegister && (
@@ -228,7 +250,7 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
                   name="first_name"
                   type="text"
                   className="auth-input"
-                  placeholder="Oleksii"
+                  placeholder="Your name"
                   autoComplete="given-name"
                   enterKeyHint="next"
                   required
@@ -259,7 +281,7 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
                 name="email"
                 type="email"
                 className="auth-input"
-                placeholder="oleksii@example.com"
+                placeholder="you@example.com"
                 autoComplete="username"
                 spellCheck={false}
                 enterKeyHint="next"
@@ -300,7 +322,7 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
                 name="password"
                 type={showPassword ? 'text' : 'password'}
                 className="auth-input"
-                placeholder="••••••••••••"
+                placeholder={isRegister ? 'At least 8 characters' : ''}
                 autoComplete={isRegister ? 'new-password' : 'current-password'}
                 minLength={isRegister ? 8 : undefined}
                 enterKeyHint="done"
@@ -345,7 +367,11 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
           </form>
 
           <p className="auth-footer-note" data-node-id="61:158">
-            Google sign-in lets you sync your daily log to an isolated Folio calendar in one click.
+            {googleAvailable
+              ? 'Signing in with Google also connects a separate Folio calendar.'
+              : isRegister
+                ? 'Your notes stay in this Folio. You can connect Google Calendar later in Settings.'
+                : 'New here? Create an account above, it takes half a minute.'}
           </p>
         </section>
       </div>

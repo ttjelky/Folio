@@ -169,6 +169,20 @@ class FolioJournalApiTests(TestCase):
             [b["text"] for b in after["article_blocks"]], ["My own words.", "Ran 5km before the rain."]
         )
 
+    def test_excerpt_has_no_markdown_marks(self):
+        log = self._parse("Shipped the DRF serializer tests in 90m.")
+        after = self.client.patch(
+            f"/api/logs/{log['id']}/",
+            data={
+                "lead_subtitle": "",
+                "article_blocks": [
+                    {"id": "b-1", "type": "paragraph", "text": "**Shipped** `v2` and *slept*, 2 * 3 * 4."}
+                ],
+            },
+            content_type="application/json",
+        ).json()
+        self.assertEqual(after["excerpt"], "Shipped v2 and slept, 2 * 3 * 4.")
+
     def test_append_rejects_empty_text_and_other_users_logs(self):
         log = self._parse("Shipped the DRF serializer tests in 90m.")
         self.assertEqual(self._append(log["id"], "   ").status_code, 400)

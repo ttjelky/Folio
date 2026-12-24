@@ -1,10 +1,10 @@
 import { lazy, Suspense, useEffect, useRef, type ReactNode } from 'react'
 
 import iconStampCheck from '../assets/figma/icon-stamp-check.svg'
-import thumbSunburst from '../assets/desk/sunburst.webp'
-import thumbTerrier from '../assets/desk/terrier.webp'
-import thumbTulips from '../assets/desk/tulips.webp'
 import type { ChecklistItem, DailyLog } from '../lib/folioApi'
+import { resolvePhotoSrc } from '../lib/photos'
+import { ActionMenu } from './ActionMenu'
+import { AnimatedNumber } from './AnimatedNumber'
 import { getPillarGlyphSrc } from './WorkspaceNav'
 
 // The physics engine is only needed here, so it stays out of the main bundle.
@@ -16,27 +16,22 @@ interface DumpFilledProps {
   dateLabel: string
   subtitle: string
   articleLabel: string
-  error: string | null
-  status: string | null
   syncing: boolean
+  calendarLabel: string
   onToggleItem: (item: ChecklistItem) => void
+  onEditItem: (item: ChecklistItem) => void
+  onRemoveItem: (item: ChecklistItem) => void
   onAddItem: () => void
   onSync: () => void
+  onDelete: () => void
   onNavigate: (path: string) => void
   /** The prompt bar. */
   children: ReactNode
 }
 
-function getThumbSrc(log: DailyLog): string {
-  const url = log.blocks.find((block) => block.type === 'photo')?.image_url
-  if (!url || url === 'sunburst') return thumbSunburst
-  if (/^(data:|https?:|\/)/.test(url)) return url
-  return url === 'terrier' ? thumbTerrier : thumbTulips
-}
-
-function formatScore(log: DailyLog): string {
-  const total = log.total_score.toFixed(1)
-  return log.baseline_score > 0 ? `${total} / ${log.baseline_score.toFixed(1)} pts` : `${total} pts`
+function getThumbSrc(log: DailyLog): string | null {
+  const photo = log.blocks.find((block) => block.type === 'photo')
+  return photo ? resolvePhotoSrc(photo.image_url) : null
 }
 
 /** 02 / Dump — the day already has an entry: add to it, or open what is there. */
@@ -46,12 +41,14 @@ export function DumpFilled({
   dateLabel,
   subtitle,
   articleLabel,
-  error,
-  status,
   syncing,
+  calendarLabel,
   onToggleItem,
+  onEditItem,
+  onRemoveItem,
   onAddItem,
   onSync,
+  onDelete,
   onNavigate,
   children,
 }: DumpFilledProps) {
@@ -59,6 +56,7 @@ export function DumpFilled({
   const listRef = useRef<HTMLUListElement | null>(null)
   const itemCountRef = useRef(log.items.length)
   const articlePath = `/app/articles/${log.id}`
+  const thumbSrc = getThumbSrc(log)
 
   // New items land at the end of the list, which may be scrolled out of view.
   useEffect(() => {
@@ -78,23 +76,18 @@ export function DumpFilled({
           </p>
         </div>
 
-        {error && (
-          <p className="studio-alert" role="alert">
-            {error}
-          </p>
-        )}
-        <p className="visually-hidden" role="status">
-          {status}
-        </p>
-
         {children}
 
         <div className="today-cards" ref={cardsRef}>
           <article className="today-card today-card--article">
             <div className="today-card__head">
               <p className="today-card__label">{articleLabel}</p>
+              <ActionMenu
+                label="More actions for this entry"
+                actions={[{ label: 'Delete entry', danger: true, onSelect: onDelete }]}
+              />
             </div>
-            <div className="today-article__main">
+            <div className={`today-article__main ${thumbSrc ? '' : 'has-no-photo'}`}>
               <div>
                 <h2 className="today-article__title">
                   <a
@@ -109,7 +102,7 @@ export function DumpFilled({
                 </h2>
                 <p className="today-article__excerpt">{log.excerpt}</p>
               </div>
-              <img className="today-article__thumb" src={getThumbSrc(log)} alt="" />
+              {thumbSrc && <img className="today-article__thumb" src={thumbSrc} alt="" />}
             </div>
             <div className="today-card__foot">
               <button type="button" className="soft-btn" onClick={() => onNavigate(articlePath)}>
@@ -132,27 +125,38 @@ export function DumpFilled({
               </h2>
               <span
                 className="done-score"
-                title={log.baseline_score > 0 ? 'Score / your baseline' : 'Score'}
+                title={log.baseline_score > 0 ? 'Score / your 7-day baseline' : 'Score'}
               >
-                {formatScore(log)}
+                <AnimatedNumber value={log.total_score} />
+                {log.baseline_score > 0 && ` / ${log.baseline_score.toFixed(1)}`} pts
               </span>
             </div>
             {log.items.length > 0 ? (
               <ul className="today-list" ref={listRef}>
                 {log.items.map((item) => (
-                  <li key={item.id}>
+                  <li key={item.id} className="today-list__row">
                     <label>
                       <input
                         type="checkbox"
+                        className="folio-check"
                         checked={item.is_completed}
                         onChange={() => onToggleItem(item)}
                       />
-                      <span className="done-task">{item.title}</span>
+                      <span className="done-task">
+                        <span className="done-text">{item.title}</span>
+                      </span>
                       <span className={`done-pillar done-pillar--${item.pillar_theme}`}>
                         <img src={getPillarGlyphSrc(item.pillar_theme)} alt="" />
                         {item.pillar_name} {item.pillar_weight.toFixed(1)}x
                       </span>
                     </label>
+                    <ActionMenu
+                      label={`Actions for ${item.title}`}
+                      actions={[
+                        { label: 'Edit item', onSelect: () => onEditItem(item) },
+                        { label: 'Remove', danger: true, onSelect: () => onRemoveItem(item) },
+                      ]}
+                    />
                   </li>
                 ))}
               </ul>
@@ -161,10 +165,14 @@ export function DumpFilled({
             )}
             <div className="today-card__foot">
               <button type="button" className="solid-btn" disabled={syncing} onClick={onSync}>
-                <span className="asset-box" aria-hidden="true">
+                <span
+                  key={log.synced_at ?? 'never'}
+                  className={`asset-box ${log.google_event_id ? 'stamp-icon' : ''}`}
+                  aria-hidden="true"
+                >
                   <img src={iconStampCheck} alt="" />
                 </span>
-                {syncing ? 'Syncing…' : log.google_event_id ? 'Update Calendar' : 'Sync to Calendar'}
+                {calendarLabel}
               </button>
               <button type="button" className="text-btn" onClick={onAddItem}>
                 Add item

@@ -27,6 +27,7 @@ interface DumpComposerProps {
   submitLabel: string
   busy: boolean
   addLabel: string
+  addDisabled?: boolean
   onAdd: () => void
   listening: boolean
   onVoice: () => void
@@ -48,6 +49,7 @@ export function DumpComposer({
   submitLabel,
   busy,
   addLabel,
+  addDisabled = false,
   onAdd,
   listening,
   onVoice,
@@ -56,6 +58,21 @@ export function DumpComposer({
   children,
 }: DumpComposerProps) {
   const [showPillars, setShowPillars] = useState(false)
+  const pillarsRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!showPillars) return
+    const close = (e: Event) => {
+      const outside = e instanceof MouseEvent && !pillarsRef.current?.contains(e.target as Node)
+      if (outside || (e instanceof window.KeyboardEvent && e.key === 'Escape')) setShowPillars(false)
+    }
+    document.addEventListener('pointerdown', close)
+    document.addEventListener('keydown', close)
+    return () => {
+      document.removeEventListener('pointerdown', close)
+      document.removeEventListener('keydown', close)
+    }
+  }, [showPillars])
   const wordCount = value.trim() ? value.trim().split(/\s+/).length : 0
 
   const handleSubmit = (e: FormEvent) => {
@@ -72,7 +89,12 @@ export function DumpComposer({
   }
 
   return (
-    <form className="dump-composer-card" data-node-id="4:28" onSubmit={handleSubmit}>
+    <form
+      className={`dump-composer-card ${busy ? 'is-busy' : ''}`}
+      aria-busy={busy}
+      data-node-id="4:28"
+      onSubmit={handleSubmit}
+    >
       <PromptField
         id={id}
         label={label}
@@ -91,6 +113,7 @@ export function DumpComposer({
             className="dump-icon-btn"
             title={addLabel}
             aria-label={addLabel}
+            disabled={addDisabled}
             onClick={onAdd}
             data-node-id="4:34"
           >
@@ -99,7 +122,7 @@ export function DumpComposer({
             </span>
           </button>
 
-          <div className="dump-pillars-popover-wrap">
+          <div className="dump-pillars-popover-wrap" ref={pillarsRef}>
             <button
               type="button"
               className="dump-pillars-selector"
@@ -147,8 +170,9 @@ export function DumpComposer({
           <button
             type="button"
             className={`dump-icon-btn ${listening ? 'is-listening' : ''}`}
-            aria-label="Voice dictation"
-            title="Dictate brain-dump"
+            aria-label={listening ? 'Stop dictation' : 'Dictate'}
+            aria-pressed={listening}
+            title={listening ? 'Stop dictation' : 'Dictate'}
             onClick={onVoice}
             data-node-id="4:43"
           >

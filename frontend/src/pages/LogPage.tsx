@@ -1,9 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import iconArrowUpRight from '../assets/figma/icon-arrow-up-right.svg'
 import iconSearch from '../assets/figma/icon-search.svg'
+import { ActionMenu } from '../components/ActionMenu'
+import { LoadError, PageSkeleton } from '../components/PageState'
+import { ScoreChart } from '../components/ScoreChart'
+import { Segmented } from '../components/Segmented'
 import { getPillarGlyphSrc, PillarChip, WorkspaceNav } from '../components/WorkspaceNav'
 import type { FolioUser } from '../lib/authApi'
+import { formatDate, formatShortDate } from '../lib/dates'
+import { confirmDeleteEntry } from '../lib/entries'
+import { toast, toastError } from '../lib/feedback'
 import {
   fetchLogsArchive,
   fetchPillars,
@@ -18,35 +25,23 @@ interface LogPageProps {
   onNavigate: (path: string) => void
 }
 
+const RANGES = [
+  { value: '30d', label: '30D' },
+  { value: '90d', label: '90D' },
+  { value: 'all', label: 'ALL' },
+] as const
+
 function formatSinceDate(firstIso: string | null): string {
   if (!firstIso) return 'No entries yet'
-  const full = new Date(`${firstIso}T12:00:00`).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  })
-  return `Since ${full}`
-}
-
-function formatShortDate(iso: string): string {
-  return new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-}
-
-function formatBoxDate(iso: string): string {
-  return formatShortDate(iso).toUpperCase()
+  return `Since ${formatDate(firstIso, { month: 'short', day: 'numeric', year: 'numeric' })}`
 }
 
 function formatRowEyebrow(iso: string, entryNumber: number): string {
-  const dow = new Date(`${iso}T12:00:00`)
-    .toLocaleDateString('en-US', { weekday: 'long' })
-    .toUpperCase()
-  return `${dow} · ENTRY #${String(entryNumber).padStart(3, '0')}`
+  return `${formatDate(iso, { weekday: 'long' }).toUpperCase()} · ENTRY #${String(entryNumber).padStart(3, '0')}`
 }
 
 function formatMonthGroupKey(iso: string): string {
-  return new Date(`${iso}T12:00:00`)
-    .toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
-    .toUpperCase()
+  return formatDate(iso, { month: 'long', year: 'numeric' }).toUpperCase()
 }
 
 export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
@@ -58,6 +53,9 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
   const [range, setRange] = useState<'30d' | '90d' | 'all'>('30d')
   const [loading, setLoading] = useState(true)
   const [seeding, setSeeding] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [reloadCount, setReloadCount] = useState(0)
+  const reload = useCallback(() => setReloadCount((n) => n + 1), [])
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQuery(searchQuery.trim()), 200)
@@ -68,9 +66,11 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
     const controller = new AbortController()
     fetchPillars(controller.signal)
       .then(setPillars)
-      .catch(() => {})
+      .catch(() => {
+        // Only the filter buttons are missing then; the archive request reports a real outage.
+      })
     return () => controller.abort()
-  }, [])
+  }, [reloadCount])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -79,15 +79,22 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
       { q: debouncedQuery, pillar: selectedPillar, range },
       controller.signal,
     )
-      .then(setArchive)
-      .catch(() => {})
+      .then((res) => {
+        setArchive(res)
+        setLoadError(null)
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          setLoadError(err instanceof Error ? err.message : 'Please try again.')
+        }
+      })
       .finally(() => {
         if (!controller.signal.aborted) {
           setLoading(false)
         }
       })
     return () => controller.abort()
-  }, [debouncedQuery, selectedPillar, range])
+  }, [debouncedQuery, selectedPillar, range, reloadCount])
 
   const handleLoadSample = async () => {
     setSeeding(true)
@@ -95,14 +102,20 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
       const res = await loadDemoNotebook()
       onUserUpdated(res.user)
       setPillars(res.pillars)
-      const refreshed = await fetchLogsArchive({ range })
-      setArchive(refreshed)
-    } catch {
-      // ignore
+      reload()
+      toast('Sample days added. You can remove them in Settings.')
+    } catch (err) {
+      toastError(err, 'Unable to load the sample notebook.')
     } finally {
       setSeeding(false)
     }
   }
+
+  const handleDelete = async (entry: DailyLog) => {
+    if (await confirmDeleteEntry(entry)) reload()
+  }
+
+  const isFiltered = Boolean(debouncedQuery) || selectedPillar !== 'all'
 
   const groupedByMonth = useMemo(() => {
     const groups: Array<{ monthLabel: string; items: DailyLog[] }> = []
@@ -117,53 +130,6 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
       }
     }
     return groups
-  }, [archive])
-
-  const chartGeometry = useMemo(() => {
-    const pts = archive?.chart_points ?? []
-    const width = 806
-    const padX = 42
-    const topY = 26
-    const botY = 128
-
-    if (pts.length === 0) {
-      return { dots: [], baselinePath: '', xLabels: [] }
-    }
-
-    const allVals = pts.flatMap((p) => [p.total_score, p.baseline_score]).filter((v) => v > 0)
-    const minVal = Math.max(0, Math.min(...allVals, 8) - 3)
-    const maxVal = Math.max(...allVals, 18) + 2
-    const span = Math.max(1, maxVal - minVal)
-
-    const toX = (idx: number) =>
-      pts.length === 1 ? width / 2 : padX + (idx / (pts.length - 1)) * (width - padX * 2)
-    const toY = (val: number) => botY - ((val - minVal) / span) * (botY - topY)
-
-    const dots = pts.map((p, i) => ({
-      ...p,
-      cx: toX(i),
-      cy: toY(p.total_score),
-      by: toY(p.baseline_score || archive?.summary.baseline_28d || p.total_score),
-      isLatest: i === pts.length - 1,
-    }))
-
-    const baselinePath = dots
-      .map((d, i) => `${i === 0 ? 'M' : 'L'} ${d.cx.toFixed(1)} ${d.by.toFixed(1)}`)
-      .join(' ')
-
-    const labelCount = Math.min(6, dots.length)
-    const xLabels: Array<{ label: string; isLatest: boolean }> = []
-    for (let i = 0; i < labelCount; i += 1) {
-      const idx =
-        labelCount === 1 ? 0 : Math.round((i / (labelCount - 1)) * (dots.length - 1))
-      const pt = dots[idx]
-      xLabels.push({
-        label: pt.isLatest && pt.label === 'Today' ? `${formatShortDate(pt.date)} (Today)` : pt.label,
-        isLatest: pt.isLatest,
-      })
-    }
-
-    return { dots, baselinePath, xLabels }
   }, [archive])
 
   const summary = archive?.summary
@@ -239,7 +205,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
       </div>
 
       {/* Progress Overview Row (Figma node 31:119) */}
-      {summary && (
+      {summary && archive && (
         <section className="log-overview-row" data-node-id="31:119">
           <div className="trajectory-card" data-node-id="31:120">
             <div className="trajectory-card__header" data-node-id="31:121">
@@ -248,7 +214,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
               <div className="trajectory-card__controls" data-node-id="31:125">
                 <span className="trajectory-legend trajectory-legend--baseline">
                   <span className="trajectory-legend__line trajectory-legend__line--green" />
-                  <span>28d baseline ({summary.baseline_28d.toFixed(1)})</span>
+                  <span>7-day baseline</span>
                 </span>
 
                 <span className="trajectory-legend">
@@ -256,147 +222,67 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                   <span>Daily score</span>
                 </span>
 
-                <div
-                  className="timeframe-toggle"
-                  role="group"
-                  aria-label="Chart timeframe"
-                  data-node-id="31:132"
-                >
-                  {(['30d', '90d', 'all'] as const).map((tf) => (
-                    <button
-                      key={tf}
-                      type="button"
-                      aria-pressed={range === tf}
-                      className={`timeframe-btn ${range === tf ? 'is-active' : ''}`}
-                      onClick={() => setRange(tf)}
-                    >
-                      {tf.toUpperCase()}
-                    </button>
-                  ))}
-                </div>
+                <span className="trajectory-legend">
+                  <span className="trajectory-legend__line trajectory-legend__line--target" />
+                  <span>+1% a day</span>
+                </span>
+
+                <Segmented
+                  mono
+                  label="Chart period"
+                  value={range}
+                  options={[...RANGES]}
+                  onChange={setRange}
+                />
               </div>
             </div>
 
-            <div className="trajectory-chart-box" data-node-id="47:102">
-              {chartGeometry.dots.length === 0 ? (
-                <div className="trajectory-chart-empty">
-                  <span>Your daily score trajectory will appear after your first evening dump.</span>
-                </div>
-              ) : (
-                <svg
-                  viewBox="0 0 806 146"
-                  className="trajectory-svg"
-                  role="img"
-                  aria-label="Daily score versus 28-day rolling baseline chart"
-                >
-                  {[25, 65, 104, 140].map((gy) => (
-                    <line
-                      key={gy}
-                      x1="18"
-                      y1={gy}
-                      x2="788"
-                      y2={gy}
-                      stroke="#E7E5E0"
-                      strokeWidth="1"
-                    />
-                  ))}
-
-                  {chartGeometry.baselinePath && (
-                    <path
-                      d={chartGeometry.baselinePath}
-                      fill="none"
-                      stroke="#116944"
-                      strokeWidth="2.25"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  )}
-
-                  {chartGeometry.dots.map((d) => {
-                    const isAbove = d.total_score >= d.baseline_score
-                    const isRestOrLight =
-                      d.day_type !== 'normal' || d.delta_percent <= -12
-                    return (
-                      <g
-                        key={d.id}
-                        className="trajectory-dot-group"
-                        onClick={() => onNavigate(`/app/articles/${d.id}`)}
-                      >
-                        <title>{`${d.label}: ${d.day_title} (${d.total_score.toFixed(1)} pts)`}</title>
-                        {d.isLatest && (
-                          <circle cx={d.cx} cy={d.cy} r={8} fill="#C9F0DD" />
-                        )}
-                        <circle
-                          cx={d.cx}
-                          cy={d.cy}
-                          r={d.isLatest ? 4.5 : 4.2}
-                          fill={
-                            isRestOrLight
-                              ? '#FFFFFF'
-                              : isAbove
-                                ? '#116944'
-                                : '#57534E'
-                          }
-                          stroke={
-                            isRestOrLight
-                              ? '#69635B'
-                              : isAbove
-                                ? '#116944'
-                                : '#57534E'
-                          }
-                          strokeWidth={isRestOrLight ? '1.8' : '0'}
-                        />
-                      </g>
-                    )
-                  })}
-                </svg>
-              )}
-            </div>
-
-            {chartGeometry.xLabels.length > 0 && (
-              <div className="trajectory-xaxis" data-node-id="31:149">
-                {chartGeometry.xLabels.map((xl, idx) => (
-                  <span
-                    key={idx}
-                    className={xl.isLatest ? 'trajectory-xaxis__today' : ''}
-                  >
-                    {xl.label}
-                  </span>
-                ))}
+            {archive.chart_points.length === 0 ? (
+              <div className="trajectory-chart-empty">
+                <span>
+                  {isFiltered
+                    ? 'No matching days in this period.'
+                    : 'Your daily scores will appear here after your first dump.'}
+                </span>
               </div>
+            ) : (
+              <ScoreChart
+                points={archive.chart_points}
+                onOpen={(id) => onNavigate(`/app/articles/${id}`)}
+              />
             )}
           </div>
 
-          {/* Right KPI Card: Calibrating (<14 days, Figma 47:125) OR 28-Day Baseline (Figma 47:92) */}
+          {/* Calibration progress (Figma 47:125), then the baseline (Figma 47:92) */}
           <div className="progress-kpi-card" data-node-id="31:156">
             {summary.is_calibrating ? (
               <div className="kpi-black-tile kpi-black-tile--calibrating" data-node-id="47:125">
                 <span className="kpi-black-tile__eyebrow">CALIBRATING BASELINE</span>
                 <span className="kpi-black-tile__value">
-                  {summary.calibration_days} / 14 days
+                  {summary.calibration_days} / 7 days
                 </span>
                 <div className="calibration-track" aria-hidden="true">
                   <div
                     className="calibration-track__fill"
                     style={{
-                      width: `${Math.max(6, (summary.calibration_days / 14) * 100)}%`,
+                      width: `${Math.max(6, (summary.calibration_days / 7) * 100)}%`,
                     }}
                   />
                 </div>
                 <p className="kpi-black-tile__sub">
-                  Pace appears after 14 normal days
+                  Pace appears after 7 normal days
                 </p>
               </div>
             ) : (
               <div className="kpi-black-tile" data-node-id="47:92">
-                <span className="kpi-black-tile__eyebrow">28-DAY BASELINE</span>
+                <span className="kpi-black-tile__eyebrow">7-DAY BASELINE</span>
                 <div className="kpi-black-tile__row">
                   <span className="kpi-black-tile__value">
-                    {summary.baseline_28d.toFixed(1)}
+                    {summary.baseline_7d.toFixed(1)}
                   </span>
                   <span className="kpi-black-tile__unit">pts/day</span>
                 </div>
-                <p className="kpi-black-tile__sub">Rolling average of 28 normal days</p>
+                <p className="kpi-black-tile__sub">Average of your last 7 normal days</p>
               </div>
             )}
 
@@ -412,27 +298,27 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
       )}
 
       {/* Archive Feed or Empty State (Figma node 31:178 / 47:142) */}
-      {loading && !archive ? (
-        <main className="studio-loading">
-          <p className="eyebrow-mono">LOADING ARCHIVE…</p>
-        </main>
+      {loadError ? (
+        <LoadError message={loadError} onRetry={reload} />
+      ) : loading && !archive ? (
+        <PageSkeleton shape="list" />
       ) : groupedByMonth.length === 0 ? (
         <section className="empty-archive-card" data-node-id="47:142">
           <p className="eyebrow-mono">
-            {debouncedQuery || selectedPillar !== 'all' ? 'NO MATCHING ENTRIES' : 'EMPTY ARCHIVE'}
+            {isFiltered ? 'NO MATCHING ENTRIES' : 'EMPTY ARCHIVE'}
           </p>
           <h2 className="empty-archive-card__title">
-            {debouncedQuery || selectedPillar !== 'all'
+            {isFiltered
               ? 'No dumps matched your filter'
               : 'Your archive starts tonight'}
           </h2>
           <p className="empty-archive-card__copy">
-            {debouncedQuery || selectedPillar !== 'all'
+            {isFiltered
               ? 'Try clearing the search query or switching back to All Focus Pillars.'
               : 'Write your first evening brain-dump. Folio turns it into a readable article and tracks your natural pace over time.'}
           </p>
           <div className="empty-archive-card__actions">
-            {debouncedQuery || selectedPillar !== 'all' ? (
+            {isFiltered ? (
               <button
                 type="button"
                 className="empty-archive-cta"
@@ -459,14 +345,17 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                   disabled={seeding}
                   onClick={() => void handleLoadSample()}
                 >
-                  {seeding ? 'Loading showcase…' : 'Load sample 20-day archive'}
+                  {seeding ? 'Loading…' : 'Load 20 sample days'}
                 </button>
               </>
             )}
           </div>
         </section>
       ) : (
-        <div className="log-archive-sections" data-node-id="31:178">
+        <div
+          className={`log-archive-sections ${loading ? 'is-refreshing' : ''}`}
+          data-node-id="31:178"
+        >
           {groupedByMonth.map((group) => (
             <section key={group.monthLabel} className="log-month-group">
               <div className="log-month-header" data-node-id="31:175">
@@ -493,7 +382,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                         data-node-id="31:180"
                       >
                         <span className="archive-score-box__date">
-                          {formatBoxDate(entry.date)}
+                          {formatShortDate(entry.date).toUpperCase()}
                         </span>
                         <span className="archive-score-box__pts">
                           {entry.total_score.toFixed(1)} pts
@@ -508,7 +397,17 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                           {formatRowEyebrow(entry.date, entry.entry_number)}
                         </span>
                         <h3 className="archive-entry-title">
-                          {entry.day_title || 'Evening Entry'}
+                          <a
+                            href={`/app/articles/${entry.id}`}
+                            onClick={(e) => {
+                              e.preventDefault()
+                              e.stopPropagation()
+                              onNavigate(`/app/articles/${entry.id}`)
+                            }}
+                          >
+                            {entry.day_title || 'Evening Entry'}
+                          </a>
+                          {entry.is_sample && <span className="sample-tag">Sample</span>}
                         </h3>
                         <p className="archive-entry-excerpt">{entry.excerpt}</p>
 
@@ -532,21 +431,26 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                         </div>
                       </div>
 
-                      <a
-                        href={`/app/articles/${entry.id}`}
-                        className="archive-read-btn"
-                        onClick={(e) => {
-                          e.preventDefault()
-                          e.stopPropagation()
-                          onNavigate(`/app/articles/${entry.id}`)
-                        }}
-                        data-node-id="31:202"
-                      >
+                      <span className="archive-read-btn" aria-hidden="true" data-node-id="31:202">
                         <span>Read article</span>
-                        <span className="asset-box asset-box--14" aria-hidden="true">
+                        <span className="asset-box asset-box--14">
                           <img src={iconArrowUpRight} alt="" />
                         </span>
-                      </a>
+                      </span>
+                      <ActionMenu
+                        label={`Actions for ${entry.day_title || 'this entry'}`}
+                        actions={[
+                          {
+                            label: 'Edit article',
+                            onSelect: () => onNavigate(`/app/editor/${entry.id}`),
+                          },
+                          {
+                            label: 'Delete entry',
+                            danger: true,
+                            onSelect: () => void handleDelete(entry),
+                          },
+                        ]}
+                      />
                     </article>
                   )
                 })}

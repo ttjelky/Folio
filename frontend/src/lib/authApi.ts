@@ -11,8 +11,10 @@ export interface FolioUser {
   has_custom_api_key?: boolean
   article_tone?: 'editorial' | 'concise' | 'reflective'
   auto_sync_calendar?: boolean
-  google_calendar_id: string
-  google_connected_email?: string
+  google_calendar_connected: boolean
+  google_connected_email: string
+  /** False when this server has no Google OAuth credentials. */
+  google_available: boolean
   date_joined: string
 }
 
@@ -112,6 +114,7 @@ export async function registerAccount(input: {
   first_name: string
   email: string
   password: string
+  timezone_name: string
 }): Promise<AuthSessionResponse> {
   const csrfToken = await ensureCsrfToken()
   const res = await fetch('/api/auth/register/', {

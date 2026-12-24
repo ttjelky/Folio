@@ -1,16 +1,27 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
 
+import { ActionMenu } from '../components/ActionMenu'
+import { ChangelogBody } from '../components/ChangelogBody'
+import { Modal } from '../components/Modal'
+import { LoadError, PageSkeleton } from '../components/PageState'
+import { Segmented } from '../components/Segmented'
 import { WorkspaceNav } from '../components/WorkspaceNav'
 import type { FolioUser } from '../lib/authApi'
+import { formatDate } from '../lib/dates'
+import { askConfirm, toast, toastError } from '../lib/feedback'
 import {
   createProject,
   createProjectChangelog,
+  deleteProject,
+  deleteProjectChangelog,
   fetchProjects,
   loadDemoNotebook,
   updateProject,
+  updateProjectChangelog,
   type AuthoringMode,
   type PatchNoteSection,
   type Project,
+  type ProjectChangelog,
 } from '../lib/folioApi'
 
 interface ProjectsPageProps {
@@ -18,22 +29,40 @@ interface ProjectsPageProps {
   onNavigate: (path: string) => void
 }
 
+const THEMES = [
+  { value: 'lavender', label: 'Lavender' },
+  { value: 'study', label: 'Rose' },
+  { value: 'eng', label: 'Blue' },
+  { value: 'health', label: 'Mint' },
+  { value: 'neutral', label: 'Stone' },
+]
+
+const EMPTY_PROJECT = { name: '', description: '', latest_version: 'v0.1.0', color_theme: 'lavender' }
+
+/** The notes as plain lines: "- ADDED: …" without Markdown marks, and without the repeated title. */
+function editableNotes(changelog: ProjectChangelog): string {
+  const lines = changelog.content_markdown
+    .split('\n')
+    .filter((line) => line.replace(/^#+\s*/, '').trim() !== changelog.title)
+  const written = lines.join('\n').trim()
+  const tagged = changelog.sections.map((section) => `- ${section.tag}: ${section.text}`).join('\n')
+  const hasNotes = lines.some((line) => line.trim() && !line.trim().startsWith('#'))
+  return (hasNotes ? written : `${written}\n${tagged}`)
+    .replace(/^(\s*[-*]\s+)?\*\*(ADDED|IMPROVED|FIXED|NOTES):?\*\*:?/gim, '$1$2:')
+    .trim()
+}
+
 function formatChangelogDate(iso: string): string {
-  return new Date(`${iso}T12:00:00`)
-    .toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    })
-    .toUpperCase()
+  return formatDate(iso, { month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase()
 }
 
 export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPageProps) {
   const [projects, setProjects] = useState<Project[]>([])
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [statusMessage, setStatusMessage] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [reloadCount, setReloadCount] = useState(0)
+  const [seeding, setSeeding] = useState(false)
 
   // Dual-mode composer state
   const [authoringMode, setAuthoringMode] = useState<AuthoringMode>('ai_dump')
@@ -44,17 +73,21 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
   const [manualMarkdown, setManualMarkdown] = useState('')
   const [submittingUpdate, setSubmittingUpdate] = useState(false)
 
-  // New project dialog
-  const createDialogRef = useRef<HTMLDialogElement | null>(null)
-  const createDialogTitleId = useId()
-  const [newProjName, setNewProjName] = useState('')
-  const [newProjDesc, setNewProjDesc] = useState('')
-  const [newProjVersion, setNewProjVersion] = useState('v0.1.0')
-  const [newProjTheme, setNewProjTheme] = useState('lavender')
+  // One dialog creates and edits a project; `editedProject` is null for a new one.
+  const [projectDialogOpen, setProjectDialogOpen] = useState(false)
+  const [editedProject, setEditedProject] = useState<Project | null>(null)
+  const [projectDraft, setProjectDraft] = useState(EMPTY_PROJECT)
+  const [savingProject, setSavingProject] = useState(false)
+
+  const [updateDialogOpen, setUpdateDialogOpen] = useState(false)
+  const [editedUpdate, setEditedUpdate] = useState<ProjectChangelog | null>(null)
+  const [updateDraft, setUpdateDraft] = useState({ version: '', title: '', summary: '', notes: '' })
+  const [savingUpdate, setSavingUpdate] = useState(false)
 
   useEffect(() => {
     const controller = new AbortController()
     setLoading(true)
+    setLoadError(null)
     fetchProjects(controller.signal)
       .then((res) => {
         setProjects(res.projects)
@@ -63,14 +96,18 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
           setVersionInput(res.projects[0].next_version_suggestion)
         }
       })
-      .catch(() => {})
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          setLoadError(err instanceof Error ? err.message : 'Please try again.')
+        }
+      })
       .finally(() => {
         if (!controller.signal.aborted) {
           setLoading(false)
         }
       })
     return () => controller.abort()
-  }, [])
+  }, [reloadCount])
 
   const activeProject =
     projects.find((p) => p.id === selectedProjectId) ?? projects[0] ?? null
@@ -78,40 +115,150 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
   const handleSelectProject = (project: Project) => {
     setSelectedProjectId(project.id)
     setVersionInput(project.next_version_suggestion)
-    setStatusMessage(null)
-    setError(null)
   }
 
-  const handleCreateProject = async (e: FormEvent) => {
-    e.preventDefault()
-    if (!newProjName.trim()) return
+  const replaceProject = (updated: Project) => {
+    setProjects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
+  }
+
+  const openProjectDialog = (project: Project | null) => {
+    setEditedProject(project)
+    setProjectDraft(
+      project
+        ? {
+            name: project.name,
+            description: project.description,
+            latest_version: project.latest_version,
+            color_theme: project.color_theme,
+          }
+        : EMPTY_PROJECT,
+    )
+    setProjectDialogOpen(true)
+  }
+
+  const handleSaveProject = async () => {
+    const name = projectDraft.name.trim()
+    if (!name || savingProject) return
+    setSavingProject(true)
     try {
-      const created = await createProject({
-        name: newProjName.trim(),
-        description: newProjDesc.trim(),
-        latest_version: newProjVersion.trim() || 'v0.1.0',
-        color_theme: newProjTheme,
-        status: 'active',
-      })
-      setProjects((prev) => [created, ...prev])
-      setSelectedProjectId(created.id)
-      setVersionInput(created.next_version_suggestion)
-      setNewProjName('')
-      setNewProjDesc('')
-      setNewProjVersion('v0.1.0')
-      createDialogRef.current?.close()
+      const input = {
+        ...projectDraft,
+        name,
+        description: projectDraft.description.trim(),
+        latest_version: projectDraft.latest_version.trim() || 'v0.1.0',
+      }
+      if (editedProject) {
+        replaceProject(await updateProject(editedProject.id, input))
+        toast('Project saved.')
+      } else {
+        const created = await createProject({ ...input, status: 'active' })
+        setProjects((prev) => [created, ...prev])
+        handleSelectProject(created)
+        toast(`“${created.name}” is ready for its first update.`)
+      }
+      setProjectDialogOpen(false)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to create project.')
+      toastError(err, 'Unable to save this project.')
+    } finally {
+      setSavingProject(false)
     }
   }
 
-  const handleToggleProjectStatus = async (project: Project) => {
-    const nextStatus = project.status === 'active' ? 'paused' : 'active'
+  const handleDeleteProject = async (project: Project) => {
+    const count = project.changelogs.length
+    const confirmed = await askConfirm({
+      title: `Delete “${project.name}”?`,
+      body: `${
+        count === 0
+          ? 'The project will be deleted.'
+          : `The project and ${count === 1 ? 'its update' : `all ${count} of its updates`} will be deleted.`
+      } This cannot be undone.`,
+      confirmLabel: 'Delete project',
+      danger: true,
+    })
+    if (!confirmed) return
     try {
-      const updated = await updateProject(project.id, { status: nextStatus })
-      setProjects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
+      await deleteProject(project.id)
+      const rest = projects.filter((p) => p.id !== project.id)
+      setProjects(rest)
+      if (project.id === activeProject?.id) {
+        setSelectedProjectId(rest[0]?.id ?? null)
+        setVersionInput(rest[0]?.next_version_suggestion ?? '')
+      }
+      toast('Project deleted.')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to update project status.')
+      toastError(err, 'Unable to delete this project.')
+    }
+  }
+
+  const handleSetStatus = async (project: Project, status: Project['status']) => {
+    try {
+      replaceProject(await updateProject(project.id, { status }))
+    } catch (err) {
+      toastError(err, 'Unable to update the project status.')
+    }
+  }
+
+  const openUpdateDialog = (changelog: ProjectChangelog) => {
+    setEditedUpdate(changelog)
+    setUpdateDraft({
+      version: changelog.version_or_tag,
+      title: changelog.title,
+      summary: changelog.summary,
+      notes: editableNotes(changelog),
+    })
+    setUpdateDialogOpen(true)
+  }
+
+  const handleSaveUpdate = async () => {
+    if (!activeProject || !editedUpdate || savingUpdate) return
+    setSavingUpdate(true)
+    try {
+      const res = await updateProjectChangelog(activeProject.id, editedUpdate.id, {
+        version_or_tag: updateDraft.version.trim(),
+        title: updateDraft.title.trim(),
+        summary: updateDraft.summary.trim(),
+        content_markdown: updateDraft.notes.trim(),
+      })
+      replaceProject(res.project)
+      setVersionInput(res.project.next_version_suggestion)
+      setUpdateDialogOpen(false)
+      toast('Update saved.')
+    } catch (err) {
+      toastError(err, 'Unable to save this update.')
+    } finally {
+      setSavingUpdate(false)
+    }
+  }
+
+  const handleSetDraft = async (changelog: ProjectChangelog, isDraft: boolean) => {
+    if (!activeProject) return
+    try {
+      const res = await updateProjectChangelog(activeProject.id, changelog.id, { is_draft: isDraft })
+      replaceProject(res.project)
+      setVersionInput(res.project.next_version_suggestion)
+      toast(isDraft ? 'Moved back to drafts.' : `Published ${res.changelog.version_or_tag}.`)
+    } catch (err) {
+      toastError(err, 'Unable to change this update.')
+    }
+  }
+
+  const handleDeleteUpdate = async (changelog: ProjectChangelog) => {
+    if (!activeProject) return
+    const confirmed = await askConfirm({
+      title: 'Delete this update?',
+      body: `${changelog.version_or_tag} “${changelog.title}” will be deleted. This cannot be undone.`,
+      confirmLabel: 'Delete update',
+      danger: true,
+    })
+    if (!confirmed) return
+    try {
+      const project = await deleteProjectChangelog(activeProject.id, changelog.id)
+      replaceProject(project)
+      setVersionInput(project.next_version_suggestion)
+      toast('Update deleted.')
+    } catch (err) {
+      toastError(err, 'Unable to delete this update.')
     }
   }
 
@@ -124,8 +271,6 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
   const handlePublishChangelog = async (isDraft: boolean) => {
     if (!activeProject || submittingUpdate) return
     setSubmittingUpdate(true)
-    setError(null)
-    setStatusMessage(null)
 
     try {
       const res = await createProjectChangelog(activeProject.id, {
@@ -138,7 +283,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
         is_draft: isDraft,
       })
 
-      setProjects((prev) => prev.map((p) => (p.id === res.project.id ? res.project : p)))
+      replaceProject(res.project)
       if (!isDraft) {
         setVersionInput(res.project.next_version_suggestion)
       }
@@ -146,32 +291,39 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
       setManualTitle('')
       setManualSummary('')
       setManualMarkdown('')
-      setStatusMessage(
-        isDraft
-          ? `Saved draft ${res.changelog.version_or_tag}.`
-          : `Published ${res.changelog.version_or_tag} — “${res.changelog.title}”.`,
-      )
+      if (res.notice) {
+        toast(res.notice, 'info', {
+          label: 'AI settings',
+          onClick: () => onNavigate('/app/settings'),
+        })
+      } else {
+        toast(`${isDraft ? 'Saved draft' : 'Published'} ${res.changelog.version_or_tag}.`)
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to publish changelog.')
+      toastError(err, 'Unable to save this update.')
     } finally {
       setSubmittingUpdate(false)
     }
   }
 
   const handleSeedDemoProjects = async () => {
+    setSeeding(true)
     try {
       const demo = await loadDemoNotebook()
       onUserUpdated(demo.user)
-      const res = await fetchProjects()
-      setProjects(res.projects)
-      if (res.projects[0]) {
-        setSelectedProjectId(res.projects[0].id)
-        setVersionInput(res.projects[0].next_version_suggestion)
-      }
-    } catch {
-      // ignore
+      setReloadCount((n) => n + 1)
+      toast('Sample projects and days added. You can remove them in Settings.')
+    } catch (err) {
+      toastError(err, 'Unable to load the sample projects.')
+    } finally {
+      setSeeding(false)
     }
   }
+
+  const composerIsEmpty =
+    authoringMode === 'ai_dump'
+      ? !rawDumpNotes.trim()
+      : !manualTitle.trim() && !manualMarkdown.trim()
 
   return (
     <div className="ws-page ws-page--projects" data-node-id="30:56">
@@ -190,9 +342,9 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
       </div>
 
       {loading ? (
-        <main className="studio-loading">
-          <p className="eyebrow-mono">LOADING PROJECTS…</p>
-        </main>
+        <PageSkeleton shape="split" />
+      ) : loadError ? (
+        <LoadError message={loadError} onRetry={() => setReloadCount((n) => n + 1)} />
       ) : (
         <main className="proj-workspace" data-node-id="30:83">
           {/* Left Projects Sidebar (Figma node 30:84) */}
@@ -204,6 +356,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                   <button
                     type="button"
                     className={`proj-card ${isSelected ? 'is-selected' : ''}`}
+                    aria-pressed={isSelected}
                     onClick={() => handleSelectProject(proj)}
                     data-node-id="30:85"
                   >
@@ -225,22 +378,50 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
 
                     <div className="proj-card__meta">
                       <span className="proj-version-chip">{proj.latest_version}</span>
+                      <span
+                        className={`proj-status-pill proj-status-pill--${proj.status} ${
+                          isSelected ? 'is-on-dark' : ''
+                        }`}
+                      >
+                        {proj.status[0].toUpperCase() + proj.status.slice(1)}
+                      </span>
                       <span className="proj-updates-label">
                         {proj.updates_count}{' '}
                         {proj.updates_count === 1 ? 'update' : 'updates'}
                       </span>
                     </div>
                   </button>
-                  <button
-                    type="button"
-                    className={`proj-status-pill proj-status-pill--${proj.status} ${
-                      isSelected ? 'is-on-dark' : ''
-                    }`}
-                    title={proj.status === 'active' ? 'Pause this project' : 'Make this project active'}
-                    onClick={() => void handleToggleProjectStatus(proj)}
-                  >
-                    {proj.status[0].toUpperCase() + proj.status.slice(1)}
-                  </button>
+                  <div className="proj-card__corner">
+                    <ActionMenu
+                      label={`Actions for ${proj.name}`}
+                      onDark={isSelected}
+                      actions={[
+                        { label: 'Edit project', onSelect: () => openProjectDialog(proj) },
+                        proj.status === 'active'
+                          ? {
+                              label: 'Pause project',
+                              onSelect: () => void handleSetStatus(proj, 'paused'),
+                            }
+                          : {
+                              label: 'Make active',
+                              onSelect: () => void handleSetStatus(proj, 'active'),
+                            },
+                        ...(proj.status === 'archived'
+                          ? []
+                          : [
+                              {
+                                label: 'Archive project',
+                                onSelect: () => void handleSetStatus(proj, 'archived'),
+                              },
+                            ]),
+                        {
+                          label: 'Delete project',
+                          danger: true,
+                          onSelect: () => void handleDeleteProject(proj),
+                        },
+                      ]}
+                    />
+                  </div>
                 </div>
               )
             })}
@@ -248,7 +429,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
             <button
               type="button"
               className="proj-add-slot"
-              onClick={() => createDialogRef.current?.showModal()}
+              onClick={() => openProjectDialog(null)}
               data-node-id="30:124"
             >
               + Create new project
@@ -257,17 +438,6 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
 
           {/* Right Active Project Devlog Workspace (Figma node 30:126) */}
           <section className="proj-devlog-col" data-node-id="30:126">
-            {error && (
-              <p className="studio-alert" role="alert">
-                {error}
-              </p>
-            )}
-            {statusMessage && (
-              <p className="studio-toast" role="status">
-                {statusMessage}
-              </p>
-            )}
-
             {!activeProject ? (
               <div className="empty-archive-card">
                 <p className="eyebrow-mono">NO PROJECTS YET</p>
@@ -275,23 +445,24 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                   Track the life of your projects with patch notes
                 </h2>
                 <p className="empty-archive-card__copy">
-                  Create a project and publish game-dev style changelogs either from a raw AI
-                  brain-dump or direct manual Markdown writing.
+                  Create a project and log what changed: from rough notes that Folio structures
+                  for you, or written by hand.
                 </p>
                 <div className="empty-archive-card__actions">
                   <button
                     type="button"
                     className="onb-continue-btn"
-                    onClick={() => createDialogRef.current?.showModal()}
+                    onClick={() => openProjectDialog(null)}
                   >
                     + Create your first project
                   </button>
                   <button
                     type="button"
                     className="empty-archive-cta"
+                    disabled={seeding}
                     onClick={() => void handleSeedDemoProjects()}
                   >
-                    Load 3 sample projects
+                    {seeding ? 'Loading…' : 'Load the sample notebook'}
                   </button>
                 </div>
               </div>
@@ -345,39 +516,19 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                       />
                     </div>
 
-                    <div
-                      className="parsed-view-toggle"
-                      role="tablist"
-                      aria-label="Changelog authoring mode"
-                      data-node-id="30:147"
-                    >
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={authoringMode === 'ai_dump'}
-                        className={`parsed-view-tab ${
-                          authoringMode === 'ai_dump' ? 'is-active' : ''
-                        }`}
-                        onClick={() => setAuthoringMode('ai_dump')}
-                      >
-                        ✦ AI Brain-Dump
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={authoringMode === 'manual'}
-                        className={`parsed-view-tab ${
-                          authoringMode === 'manual' ? 'is-active' : ''
-                        }`}
-                        onClick={() => setAuthoringMode('manual')}
-                      >
-                        ¶ Write manually
-                      </button>
-                    </div>
+                    <Segmented
+                      label="How to write this update"
+                      value={authoringMode}
+                      options={[
+                        { value: 'ai_dump', label: 'From notes' },
+                        { value: 'manual', label: 'Write manually' },
+                      ]}
+                      onChange={setAuthoringMode}
+                    />
                   </div>
 
                   {authoringMode === 'ai_dump' ? (
-                    <div className="proj-composer-input-wrap" data-node-id="30:152">
+                    <div key="notes" className="proj-composer-input-wrap panel-swap" data-node-id="30:152">
                       <label className="visually-hidden" htmlFor="proj-ai-dump-input">
                         Raw update notes
                       </label>
@@ -391,7 +542,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                       />
                     </div>
                   ) : (
-                    <div className="proj-manual-fields">
+                    <div key="manual" className="proj-manual-fields panel-swap">
                       <div className="folio-dialog__row">
                         <input
                           type="text"
@@ -441,15 +592,15 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                   <div className="proj-composer-actions" data-node-id="30:154">
                     <span className="proj-composer-hint">
                       {authoringMode === 'ai_dump'
-                        ? 'AI formats into Added / Improved / Fixed sections'
-                        : 'Supports headings, bullet lists, and ADDED / IMPROVED / FIXED / NOTES tags'}
+                        ? 'Your notes become Added / Improved / Fixed sections'
+                        : '# headings, - lists, **bold** and ADDED / IMPROVED / FIXED / NOTES tags'}
                     </span>
 
                     <div className="proj-composer-btns" data-node-id="30:156">
                       <button
                         type="button"
                         className="proj-save-draft-btn"
-                        disabled={submittingUpdate}
+                        disabled={submittingUpdate || composerIsEmpty}
                         onClick={() => void handlePublishChangelog(true)}
                       >
                         Save draft
@@ -458,26 +609,31 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                       <button
                         type="button"
                         className="proj-structure-cta"
-                        disabled={submittingUpdate}
+                        disabled={submittingUpdate || composerIsEmpty}
                         onClick={() => void handlePublishChangelog(false)}
                         data-node-id="30:159"
                       >
                         {submittingUpdate
-                          ? 'Publishing…'
+                          ? 'Working…'
                           : authoringMode === 'ai_dump'
-                            ? 'Structure into Changelog'
-                            : 'Publish Changelog'}
+                            ? 'Structure & publish'
+                            : 'Publish update'}
                       </button>
                     </div>
                   </div>
                 </section>
 
                 {/* Changelogs Feed (Figma node 30:161) */}
-                <div className="proj-changelogs-list">
+                <div key={activeProject.id} className="proj-changelogs-list panel-swap">
+                  {activeProject.changelogs.length === 0 && (
+                    <p className="proj-changelogs-empty">
+                      No updates yet. The first one you publish will appear here.
+                    </p>
+                  )}
                   {activeProject.changelogs.map((cl) => (
                     <article
                       key={cl.id}
-                      className="changelog-card"
+                      className={`changelog-card ${cl.is_draft ? 'is-draft' : ''}`}
                       data-node-id="30:161"
                     >
                       <div className="changelog-card__meta" data-node-id="30:162">
@@ -485,13 +641,43 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                           <span className="proj-lavender-version">{cl.version_or_tag}</span>
                           <span className="changelog-card__date">
                             {formatChangelogDate(cl.published_at)}
-                            {cl.is_draft ? ' · DRAFT' : ''}
                           </span>
+                          {cl.is_draft && <span className="sample-tag">Draft</span>}
                         </div>
 
-                        <span className="changelog-mode-badge" data-node-id="30:167">
-                          {cl.authoring_badge}
-                        </span>
+                        <div className="changelog-card__right">
+                          <span className="changelog-mode-badge" data-node-id="30:167">
+                            {cl.authoring_badge}
+                          </span>
+                          {cl.is_draft && (
+                            <button
+                              type="button"
+                              className="solid-btn"
+                              onClick={() => void handleSetDraft(cl, false)}
+                            >
+                              Publish
+                            </button>
+                          )}
+                          <ActionMenu
+                            label={`Actions for ${cl.version_or_tag}`}
+                            actions={[
+                              { label: 'Edit update', onSelect: () => openUpdateDialog(cl) },
+                              ...(cl.is_draft
+                                ? []
+                                : [
+                                    {
+                                      label: 'Move to drafts',
+                                      onSelect: () => void handleSetDraft(cl, true),
+                                    },
+                                  ]),
+                              {
+                                label: 'Delete update',
+                                danger: true,
+                                onSelect: () => void handleDeleteUpdate(cl),
+                              },
+                            ]}
+                          />
+                        </div>
                       </div>
 
                       <div className="changelog-card__heading" data-node-id="30:169">
@@ -501,26 +687,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                         )}
                       </div>
 
-                      {cl.sections.length > 0 ? (
-                        <div className="patch-notes-list" data-node-id="30:172">
-                          {cl.sections.map((sec, idx) => (
-                            <div key={idx} className="patch-note-row">
-                              <span
-                                className={`patch-tag patch-tag--${sec.tag.toLowerCase()}`}
-                              >
-                                {sec.tag}
-                              </span>
-                              <p className="patch-note-row__text">{sec.text}</p>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        cl.content_markdown && (
-                          <pre className="changelog-markdown-fallback">
-                            {cl.content_markdown}
-                          </pre>
-                        )
-                      )}
+                      <ChangelogBody changelog={cl} />
                     </article>
                   ))}
                 </div>
@@ -530,90 +697,183 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
         </main>
       )}
 
-      {/* Create New Project Dialog */}
-      <dialog
-        ref={createDialogRef}
-        className="folio-dialog"
-        aria-labelledby={createDialogTitleId}
-        {...({ closedby: 'any' } as Record<string, string>)}
-      >
-        <form className="folio-dialog__body" onSubmit={(e) => void handleCreateProject(e)}>
-          <h1 id={createDialogTitleId} className="folio-dialog__title">
-            Create new project
-          </h1>
-          <div className="auth-field">
-            <label className="auth-label" htmlFor="new-proj-name">
-              Project name
-            </label>
-            <input
-              id="new-proj-name"
-              type="text"
-              className="auth-input"
-              placeholder="e.g. Folio, NMT Math Prep, Shader Sketchbook"
-              required
-              autoFocus
-              value={newProjName}
-              onChange={(e) => setNewProjName(e.target.value)}
-            />
-          </div>
-          <div className="auth-field">
-            <label className="auth-label" htmlFor="new-proj-desc">
-              Short description
-            </label>
-            <input
-              id="new-proj-desc"
-              type="text"
-              className="auth-input"
-              placeholder="What are you building or evolving?"
-              value={newProjDesc}
-              onChange={(e) => setNewProjDesc(e.target.value)}
-            />
-          </div>
-          <div className="folio-dialog__row">
-            <div className="auth-field">
-              <label className="auth-label" htmlFor="new-proj-ver">
-                Initial version
-              </label>
-              <input
-                id="new-proj-ver"
-                type="text"
-                className="auth-input"
-                value={newProjVersion}
-                onChange={(e) => setNewProjVersion(e.target.value)}
-              />
-            </div>
-            <div className="auth-field">
-              <label className="auth-label" htmlFor="new-proj-theme">
-                Monogram theme
-              </label>
-              <select
-                id="new-proj-theme"
-                className="auth-input"
-                value={newProjTheme}
-                onChange={(e) => setNewProjTheme(e.target.value)}
-              >
-                <option value="lavender">Lavender</option>
-                <option value="study">Rose</option>
-                <option value="eng">Engineering Blue</option>
-                <option value="health">Mint</option>
-                <option value="neutral">Warm Stone</option>
-              </select>
-            </div>
-          </div>
-          <div className="folio-dialog__actions">
+      <Modal
+        open={projectDialogOpen}
+        title={editedProject ? 'Edit project' : 'Create new project'}
+        onClose={() => setProjectDialogOpen(false)}
+        onSubmit={() => void handleSaveProject()}
+        actions={
+          <>
             <button
               type="button"
               className="btn-secondary-outline"
-              onClick={() => createDialogRef.current?.close()}
+              onClick={() => setProjectDialogOpen(false)}
             >
               Cancel
             </button>
-            <button type="submit" className="onb-continue-btn">
-              Create project
+            <button
+              type="submit"
+              className="onb-continue-btn"
+              disabled={savingProject || !projectDraft.name.trim()}
+            >
+              {savingProject ? 'Saving…' : editedProject ? 'Save project' : 'Create project'}
             </button>
+          </>
+        }
+      >
+        <div className="auth-field">
+          <label className="auth-label" htmlFor="proj-name">
+            Project name
+          </label>
+          <input
+            id="proj-name"
+            type="text"
+            className="auth-input"
+            placeholder="e.g. Folio, Math Prep, Shader Sketchbook"
+            autoComplete="off"
+            maxLength={120}
+            required
+            data-autofocus
+            value={projectDraft.name}
+            onChange={(e) => setProjectDraft((prev) => ({ ...prev, name: e.target.value }))}
+          />
+        </div>
+        <div className="auth-field">
+          <label className="auth-label" htmlFor="proj-desc">
+            Short description
+          </label>
+          <input
+            id="proj-desc"
+            type="text"
+            className="auth-input"
+            placeholder="What are you building?"
+            autoComplete="off"
+            value={projectDraft.description}
+            onChange={(e) => setProjectDraft((prev) => ({ ...prev, description: e.target.value }))}
+          />
+        </div>
+        <div className="folio-dialog__row">
+          <div className="auth-field">
+            <label className="auth-label" htmlFor="proj-version">
+              {editedProject ? 'Current version' : 'First version'}
+            </label>
+            <input
+              id="proj-version"
+              type="text"
+              className="auth-input"
+              autoComplete="off"
+              maxLength={32}
+              value={projectDraft.latest_version}
+              onChange={(e) =>
+                setProjectDraft((prev) => ({ ...prev, latest_version: e.target.value }))
+              }
+            />
           </div>
-        </form>
-      </dialog>
+          <div className="auth-field">
+            <label className="auth-label" htmlFor="proj-theme">
+              Colour
+            </label>
+            <select
+              id="proj-theme"
+              className="auth-input"
+              value={projectDraft.color_theme}
+              onChange={(e) => setProjectDraft((prev) => ({ ...prev, color_theme: e.target.value }))}
+            >
+              {THEMES.map((theme) => (
+                <option key={theme.value} value={theme.value}>
+                  {theme.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        wide
+        open={updateDialogOpen}
+        title="Edit update"
+        onClose={() => setUpdateDialogOpen(false)}
+        onSubmit={() => void handleSaveUpdate()}
+        actions={
+          <>
+            <button
+              type="button"
+              className="btn-secondary-outline"
+              onClick={() => setUpdateDialogOpen(false)}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="onb-continue-btn"
+              disabled={savingUpdate || !updateDraft.title.trim() || !updateDraft.version.trim()}
+            >
+              {savingUpdate ? 'Saving…' : 'Save update'}
+            </button>
+          </>
+        }
+      >
+        <div className="folio-dialog__row folio-dialog__row--version">
+          <div className="auth-field">
+            <label className="auth-label" htmlFor="update-version">
+              Version
+            </label>
+            <input
+              id="update-version"
+              type="text"
+              className="auth-input"
+              autoComplete="off"
+              maxLength={32}
+              value={updateDraft.version}
+              onChange={(e) => setUpdateDraft((prev) => ({ ...prev, version: e.target.value }))}
+            />
+          </div>
+          <div className="auth-field">
+            <label className="auth-label" htmlFor="update-title">
+              Title
+            </label>
+            <input
+              id="update-title"
+              type="text"
+              className="auth-input"
+              autoComplete="off"
+              maxLength={200}
+              data-autofocus
+              value={updateDraft.title}
+              onChange={(e) => setUpdateDraft((prev) => ({ ...prev, title: e.target.value }))}
+            />
+          </div>
+        </div>
+        <div className="auth-field">
+          <label className="auth-label" htmlFor="update-summary">
+            Summary
+          </label>
+          <input
+            id="update-summary"
+            type="text"
+            className="auth-input"
+            autoComplete="off"
+            value={updateDraft.summary}
+            onChange={(e) => setUpdateDraft((prev) => ({ ...prev, summary: e.target.value }))}
+          />
+        </div>
+        <div className="auth-field">
+          <label className="auth-label" htmlFor="update-notes">
+            Patch notes
+          </label>
+          <textarea
+            id="update-notes"
+            className="proj-composer-textarea proj-composer-textarea--dialog"
+            rows={9}
+            value={updateDraft.notes}
+            onChange={(e) => setUpdateDraft((prev) => ({ ...prev, notes: e.target.value }))}
+          />
+          <p className="auth-footer-note">
+            Start a line with ADDED, IMPROVED, FIXED or NOTES to tag it.
+          </p>
+        </div>
+      </Modal>
     </div>
   )
 }
