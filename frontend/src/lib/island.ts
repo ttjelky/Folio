@@ -1,11 +1,24 @@
 /**
  * The dialog that grows out of the button that opened it, like the iPhone's Dynamic Island:
- * one corner of the card stays exactly on the same corner of the button, only the two opposite
- * edges spring away, and the card folds back into the button. The page behind stays clear.
+ * one corner of the card stays exactly on the same corner of the button, the rest swells out of it
+ * like a drop of jelly, and the card is sucked back into the button. The page behind stays clear.
  *
  * It is one shape all the time: it can be caught at any moment and keeps its speed, it springs to
  * the size of new content, and after saving it shrinks to a pill that says so.
+ *
+ * While it moves, the dialog itself already stands in its place, see-through, and lib/jelly.ts
+ * draws its skin and clips the content to it.
  */
+import type { Box } from './inkMotion'
+import {
+  Jelly,
+  stateOf,
+  type Corner,
+  type JellyPace,
+  type JellyState,
+  type Rgba,
+  type Shape,
+} from './jelly'
 
 const MARGIN = 16
 const MIN_WIDTH = 280
@@ -14,14 +27,9 @@ const MIN_RADIUS = 12
 const CLICK_LIFETIME_MS = 1500
 
 /** What a moving card looks like at one moment, so that the next movement starts from there. */
-interface Motion {
-  shape: Shape
-  rect: DOMRect
-  /** Pixels per millisecond. */
-  speed: { width: number; height: number }
+interface Motion extends JellyState {
   /** How visible the content is. */
   content: number
-  shadow: string
 }
 
 let lastClick: { element: HTMLElement; at: number; motion: Motion | null } | null = null
@@ -48,30 +56,17 @@ document.addEventListener(
 )
 
 /**
- * A spring with a small overshoot, written out as a CSS easing. `speed` is what it starts with, in
- * whole distances per duration.
+ * Short on purpose: these dialogs are opened many times a day. The content can be read and used
+ * long before the last tremble of the edges is over.
  */
-function springEasing(damping: number, speed = 0): string {
-  const decay = 7
-  const frequency = (decay / damping) * Math.sqrt(1 - damping ** 2)
-  const points = Array.from({ length: 41 }, (_, i) => {
-    const t = i / 40
-    const wave =
-      Math.cos(frequency * t) + ((decay - speed) / frequency) * Math.sin(frequency * t)
-    return (1 - Math.exp(-decay * t) * wave).toFixed(4)
-  })
-  points[40] = '1'
-  return `linear(${points.join(', ')})`
-}
-
-/**
- * Short on purpose: these dialogs are opened many times a day. The width arrives first and the
- * height swings a little more, so the shape feels liquid.
- */
-const OPEN = { width: { ms: 270, damping: 0.78 }, height: { ms: 310, damping: 0.72 } }
-const CLOSE = { width: { ms: 190, damping: 0.88 }, height: { ms: 190, damping: 0.88 } }
-const RESIZE = { width: { ms: 260, damping: 0.85 }, height: { ms: 260, damping: 0.8 } }
-const SHRINK = { width: { ms: 260, damping: 0.76 }, height: { ms: 230, damping: 0.82 } }
+const OPEN: JellyPace = { near: 260, far: 400, damping: 0.7, drop: 1 }
+const CLOSE: JellyPace = { near: 200, far: 310, damping: 0.84, drop: 0.9 }
+const RESIZE: JellyPace = { near: 280, far: 340, damping: 0.68, drop: 0 }
+const SHRINK: JellyPace = { near: 240, far: 330, damping: 0.78, drop: 0.8 }
+/** Under a finger. */
+const FOLLOW: JellyPace = { near: 90, far: 170, damping: 0.8, drop: 0 }
+/** A tremble that lasts longer cannot be seen. */
+const REST_LIMIT_MS = 1000
 
 const GLIDE = 'cubic-bezier(0.22, 1, 0.36, 1)'
 /** A faster answer goes straight to the check mark, without a spinner that only blinks. */
@@ -85,25 +80,6 @@ const SWIPE_SPEED = 0.6
 
 const SPINNER = '<circle cx="8" cy="8" r="6" pathLength="100" />'
 const CHECK = '<path d="M3 8.6 6.5 12 13 4.8" pathLength="100" />'
-
-/** The card's own shadow is in the stylesheet only; animations leave that end out. */
-const NO_SHADOW = '0 0 0 rgba(28, 25, 23, 0), 0 0 0 rgba(28, 25, 23, 0)'
-
-interface Shape {
-  width: number
-  height: number
-  radius: number
-  background: string
-  border: string
-  /** `corner-shape`; empty where the browser has round corners only. */
-  corners: string
-}
-
-/** The shared corner: which edges stay, and how far they are from the edges of the screen. */
-interface Corner {
-  x: 'left' | 'right'
-  y: 'top' | 'bottom'
-}
 
 interface Insets {
   x: number
@@ -127,8 +103,6 @@ function isVisible(element: HTMLElement): boolean {
   )
 }
 
-type Rgb = [number, number, number]
-
 const pixel = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
 
 /** Everything the element lies on, the nearest first. It may lie over a card without being in it. */
@@ -145,32 +119,40 @@ function whatIsUnder(element: HTMLElement): Element[] {
   return parents
 }
 
+function parseColor(color: string): Rgba {
+  const parts = /^rgba?\(/.test(color) ? color.match(/[\d.]+/g)?.map(Number) : null
+  if (parts && parts.length >= 3) return [parts[0], parts[1], parts[2], parts[3] ?? 1]
+  if (!pixel) return [255, 255, 255, 1]
+  pixel.clearRect(0, 0, 1, 1)
+  pixel.fillStyle = color
+  pixel.fillRect(0, 0, 1, 1)
+  const [red, green, blue, alpha] = pixel.getImageData(0, 0, 1, 1).data
+  return [red, green, blue, alpha / 255]
+}
+
 /** What the eye sees: a see-through button shows whatever is under it. */
-function seenFill(element: HTMLElement, own = getComputedStyle(element).backgroundColor): Rgb {
+function seenFill(element: HTMLElement, own = getComputedStyle(element).backgroundColor): Rgba {
   const under = whatIsUnder(element).map((node) => getComputedStyle(node).backgroundColor)
   const layers = [...under.reverse(), own]
-  if (!pixel) return [255, 255, 255]
+  if (!pixel) return [255, 255, 255, 1]
   for (const color of ['#ffffff', ...layers]) {
     pixel.fillStyle = color
     pixel.fillRect(0, 0, 1, 1)
   }
   const [red, green, blue] = pixel.getImageData(0, 0, 1, 1).data
-  return [red, green, blue]
-}
-
-function toCss(color: Rgb): string {
-  return `rgb(${color.join(', ')})`
+  return [red, green, blue, 1]
 }
 
 /** Decides the colours of the text and fields on the card; see `data-tone` in the stylesheet. */
-function toneOf(color: Rgb): 'light' | 'tinted' | 'dark' {
-  const [red, green, blue] = color.map((channel) => {
+function toneOf(color: Rgba): 'light' | 'tinted' | 'dark' {
+  const channels = color.slice(0, 3)
+  const [red, green, blue] = channels.map((channel) => {
     const value = channel / 255
     return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
   })
   const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
   if (luminance < 0.25) return 'dark'
-  return Math.min(...color) >= 253 ? 'light' : 'tinted'
+  return Math.min(...channels) >= 253 ? 'light' : 'tinted'
 }
 
 /** A line on one side only is a divider of a list, not a border. */
@@ -184,29 +166,35 @@ function hasBorder(style: CSSStyleDeclaration): boolean {
   ].every((width) => parseFloat(width) > 0)
 }
 
-/** For all four sides; a side without a line takes the fill, so a divider of a list stays visible. */
-function borderColors(style: CSSStyleDeclaration, fill: string): string {
-  return (['Top', 'Right', 'Bottom', 'Left'] as const)
-    .map((side) => {
-      const color = style[`border${side}Color`]
-      const seen = parseFloat(style[`border${side}Width`]) > 0 && !/, 0\)$/.test(color)
-      return seen ? color : fill
-    })
-    .join(' ')
+/** `corner-shape` as the exponent of its curve; browsers without it have circles only. */
+function curveOf(style: CSSStyleDeclaration): number {
+  const shape = style.getPropertyValue('corner-top-left-shape')
+  if (shape === 'squircle') return 4
+  const power = /^superellipse\(([\d.]+)\)$/.exec(shape)?.[1]
+  return power ? 2 ** Number(power) : 2
+}
+
+/** On whole screen pixels: that is how the browser draws the edges of a box. */
+function snap(value: number): number {
+  const density = window.devicePixelRatio || 1
+  return Math.round(value * density) / density
 }
 
 function shapeOf(element: HTMLElement): Shape {
   const rect = element.getBoundingClientRect()
   const style = getComputedStyle(element)
-  const background = toCss(seenFill(element))
+  const fill = seenFill(element)
+  const framed = hasBorder(style)
+  const x = snap(rect.left)
+  const y = snap(rect.top)
   return {
-    width: rect.width,
-    height: rect.height,
+    box: { x, y, w: snap(rect.right) - x, h: snap(rect.bottom) - y },
     // "999px" would keep the card a pill for most of the way.
     radius: clamp(parseFloat(style.borderTopLeftRadius) || 0, MIN_RADIUS, rect.height / 2),
-    background,
-    border: borderColors(style, background),
-    corners: style.getPropertyValue('corner-top-left-shape'),
+    curve: curveOf(style),
+    fill,
+    border: framed ? parseColor(style.borderTopColor) : fill,
+    line: framed ? parseFloat(style.borderTopWidth) : 1,
   }
 }
 
@@ -215,15 +203,7 @@ function viewport() {
   return { width: clientWidth, height: clientHeight }
 }
 
-function insetsOf(rect: DOMRect, corner: Corner): Insets {
-  const screen = viewport()
-  return {
-    x: corner.x === 'left' ? rect.left : screen.width - rect.right,
-    y: corner.y === 'top' ? rect.top : screen.height - rect.bottom,
-  }
-}
-
-/** Where the first line of text starts, measured from the shared corner. */
+/** Where the first line of text starts in the window. */
 interface Word {
   x: number
   y: number
@@ -233,7 +213,7 @@ interface Word {
   origin: string
 }
 
-function wordOf(element: HTMLElement, corner: Corner): Word | null {
+function wordOf(element: HTMLElement): Word | null {
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
   let text = walker.nextNode()
   while (text && !text.textContent?.trim()) text = walker.nextNode()
@@ -243,16 +223,20 @@ function wordOf(element: HTMLElement, corner: Corner): Word | null {
   range.selectNodeContents(text)
   const line = range.getClientRects()[0]
   if (!line) return null
-  const box = element.getBoundingClientRect()
   const own = parent.getBoundingClientRect()
   const middle = line.top + line.height / 2
   return {
-    x: line.left - box[corner.x],
-    y: middle - box[corner.y],
+    x: line.left,
+    y: middle,
     size: parseFloat(getComputedStyle(parent).fontSize),
     element: parent,
     origin: `${line.left - own.left}px ${middle - own.top}px`,
   }
+}
+
+/** A word that has to fly far would leave the card before the card gets there. */
+function isNear(a: Word | null, b: Word | null): boolean {
+  return a !== null && b !== null && Math.hypot(a.x - b.x, a.y - b.y) < 90
 }
 
 /** Read out by screen readers: the card itself is out of their reach while it folds. */
@@ -274,8 +258,7 @@ interface Drag {
   id: number
   x: number
   y: number
-  width: number
-  height: number
+  shape: Shape
   lastY: number
   lastAt: number
   speed: number
@@ -294,8 +277,10 @@ export class Island {
   private home: Insets = { x: 0, y: 0 }
   private cardWidth = ''
   private animations: Animation[] = []
-  /** The two of them that change the size. */
-  private sizing: Animation[] = []
+  /** Draws the card while it moves. */
+  private jelly: Jelly | null = null
+  /** How far the content was scrolled when the card began to move. */
+  private scrolled = 0
   private timer = 0
   private closing = false
   /** Open, at rest or changing its size to fit the content. */
@@ -347,8 +332,7 @@ export class Island {
     }
 
     this.chooseCorner(this.button)
-    const rect = this.button.getBoundingClientRect()
-    const start = insetsOf(rect, this.corner)
+    const start = this.insetsOf(from.box)
     const shift = this.makeRoom(this.button)
     this.place(this.fit({ x: start.x, y: start.y + (this.corner.y === 'top' ? -shift : shift) }))
     if (this.prefersLessMotion()) {
@@ -357,26 +341,20 @@ export class Island {
     }
 
     const to = this.fullShape()
-    const title = this.title && wordOf(this.title, this.corner)
-    const titleAt = title && this.fromCorner(title)
+    let titleAt = this.title && wordOf(this.title)
     this.freezeBody()
     this.hideButton()
     if (caught) {
-      this.morph(caught, to, this.home, OPEN)
+      this.morph(caught, to, OPEN)
       this.showContent(caught.content)
     } else {
-      this.attachLabel(this.button, from)
-      const word = this.label && wordOf(this.label, this.corner)
-      const still = { width: 0, height: 0 }
-      this.morph(
-        { shape: from, rect, speed: still, content: 0, shadow: NO_SHADOW },
-        to,
-        this.home,
-        OPEN,
-      )
+      this.attachLabel(this.button)
+      const word = this.label && wordOf(this.label)
+      if (!isNear(titleAt, word)) titleAt = null
+      this.morph({ ...stateOf(from, 0), content: 0 }, to, OPEN)
       this.showContent(0, titleAt, word)
       this.fadeLabel([1, 0], { duration: 110, easing: 'ease-out' })
-      if (titleAt && word) this.fly(word, null, titleAt, 230)
+      if (titleAt && word) this.fly(word, null, titleAt, 260)
     }
     this.whenFinished(() => this.settle())
   }
@@ -462,26 +440,11 @@ export class Island {
   }
 
   capture(): Motion {
-    const { dialog } = this
-    const shape = shapeOf(dialog)
-    const rect = dialog.getBoundingClientRect()
     const first = this.parts[0]
     const own = first ? Number(getComputedStyle(first).opacity) : 1
     // The finger fades the whole body.
     const content = this.status ? 0 : own * Number(getComputedStyle(this.body).opacity)
-    const speed = { width: 0, height: 0 }
-    if (this.drag?.active) {
-      speed.height = -this.drag.speed
-    } else if (this.sizing.some((animation) => animation.playState === 'running')) {
-      // Looks a few milliseconds ahead and comes back.
-      const times = this.sizing.map((animation) => Number(animation.currentTime ?? 0))
-      this.sizing.forEach((animation, i) => (animation.currentTime = times[i] + 8))
-      const next = dialog.getBoundingClientRect()
-      this.sizing.forEach((animation, i) => (animation.currentTime = times[i]))
-      speed.width = (next.width - rect.width) / 8
-      speed.height = (next.height - rect.height) / 8
-    }
-    return { shape, rect, speed, content, shadow: getComputedStyle(dialog).boxShadow }
+    return { ...(this.jelly?.state ?? stateOf(this.fullShape(), 1)), content }
   }
 
   private get title(): HTMLElement | null {
@@ -502,20 +465,19 @@ export class Island {
       this.play(status, [{ opacity: 1 }, { opacity: 0 }], { duration: 90, easing: 'ease-out' })
     }
     if (!button || this.prefersLessMotion()) {
-      if (status) this.morph(motion, motion.shape, insetsOf(motion.rect, this.corner), CLOSE)
+      if (status) this.morph(motion, motion.shape, CLOSE)
       this.play(dialog, [{ opacity: 1 }, { opacity: 0 }], { duration: 110, easing: 'ease-out' })
     } else {
-      const to = shapeOf(button)
-      const title = this.title && wordOf(this.title, this.corner)
-      const titleAt = title && motion.content > 0.5 ? this.fromCorner(title) : null
+      let titleAt = this.title && motion.content > 0.5 ? wordOf(this.title) : null
       this.freezeBody()
       // Copied again: the button may say something new after saving.
-      this.attachLabel(button, to)
-      const word = this.label && wordOf(this.label, this.corner)
-      this.morph(motion, to, insetsOf(button.getBoundingClientRect(), this.corner), CLOSE, true)
+      this.attachLabel(button)
+      const word = this.label && wordOf(this.label)
+      if (!isNear(titleAt, word)) titleAt = null
+      this.morph(motion, shapeOf(button), CLOSE, 0)
       this.hideContent(motion.content, titleAt, word)
-      this.fadeLabel([0, 1], { duration: 100, easing: 'ease-out', delay: 40 })
-      if (titleAt && word) this.fly(word, titleAt, null, 170)
+      this.fadeLabel([0, 1], { duration: 110, easing: 'ease-out', delay: 60 })
+      if (titleAt && word) this.fly(word, titleAt, null, 190)
       folding.set(button, this)
     }
     this.whenFinished(() => {
@@ -530,7 +492,7 @@ export class Island {
     this.place(this.fit(this.home))
     const to = this.fullShape()
     this.freezeBody()
-    this.morph(motion, to, this.home, withContent ? OPEN : RESIZE)
+    this.morph(motion, to, withContent ? OPEN : RESIZE)
     if (withContent) this.showContent(motion.content)
     this.whenFinished(() => this.settle())
     this.watchContent()
@@ -549,22 +511,19 @@ export class Island {
     status.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true">${state === 'busy' ? SPINNER : CHECK}</svg><span></span>`
     status.lastElementChild!.textContent = text
     const height = clamp(button?.offsetHeight ?? 0, 44, 58)
-    status.style.height = `${height - 2}px`
-    this.pinToCorner(status)
+    status.style.height = `${height}px`
     this.status = status
     dialog.append(status)
 
-    const width = status.offsetWidth + 2
-    const to = { ...full, width, height, radius: height / 2, corners: full.corners && 'round' }
-    const at = button
-      ? insetsOf(button.getBoundingClientRect(), this.corner)
-      : this.button
-        ? insetsOf(motion.rect, this.corner)
-        : {
-            x: this.home.x + (full.width - width) / 2,
-            y: this.home.y + (full.height - height) / 2,
-          }
-    this.morph(motion, to, this.fit(at, width, height), SHRINK)
+    const width = Math.ceil(status.offsetWidth)
+    const { box } = full
+    const near = this.button ? (button ? shapeOf(button) : motion.shape).box : null
+    const at = near
+      ? this.insetsOf(near)
+      : { x: this.home.x + (box.w - width) / 2, y: this.home.y + (box.h - height) / 2 }
+    const pill = this.boxAt(this.fit(at, width, height), width, height)
+    this.moveTo(status, pill)
+    this.morph(motion, { ...full, box: pill, radius: height / 2, curve: 2 }, SHRINK)
     this.hideContent(motion.content)
     this.play(status, [{ opacity: 0, scale: 0.8 }, { opacity: 1, scale: 1 }], {
       duration: 160,
@@ -598,15 +557,10 @@ export class Island {
     if (field instanceof HTMLInputElement) field.select()
   }
 
-  /** The size and the colours of the open card. Only while nothing is animated. */
+  /** The place, the size and the colours of the open card. Only while nothing is animated. */
   private fullShape(): Shape {
     const { dialog } = this
-    return {
-      ...shapeOf(dialog),
-      width: dialog.offsetWidth,
-      height: dialog.offsetHeight,
-      radius: parseFloat(getComputedStyle(dialog).borderTopLeftRadius),
-    }
+    return { ...shapeOf(dialog), radius: parseFloat(getComputedStyle(dialog).borderTopLeftRadius) }
   }
 
   /** Gives the card the fill and the border its button has at rest, without the pointer on it. */
@@ -623,7 +577,7 @@ export class Island {
     button.after(resting)
     const style = getComputedStyle(resting)
     const fill = seenFill(button, style.backgroundColor)
-    dialog.style.setProperty('--card-bg', toCss(fill))
+    dialog.style.setProperty('--card-bg', `rgb(${fill.slice(0, 3).join(', ')})`)
     if (hasBorder(style)) {
       dialog.style.setProperty(
         '--card-border',
@@ -697,60 +651,34 @@ export class Island {
     }
   }
 
-  private place(insets: Insets) {
+  private place({ x, y }: Insets) {
     const { style } = this.dialog
+    const insets = { x: snap(x), y: snap(y) }
     this.home = insets
     style.inset = 'auto'
     style[this.corner.x] = `${insets.x}px`
     style[this.corner.y] = `${insets.y}px`
   }
 
-  private morph(from: Motion, to: Shape, end: Insets, pace: typeof OPEN, landing = false) {
-    const { dialog, corner } = this
-    const { shape, speed } = from
-    const start = insetsOf(from.rect, corner)
-    const spring = (side: 'width' | 'height'): KeyframeAnimationOptions => {
-      const { ms, damping } = pace[side]
-      const distance = to[side] - shape[side]
-      const own = Math.abs(distance) < 2 ? 0 : (speed[side] * ms) / distance
-      return { duration: ms, easing: springEasing(damping, clamp(own, -6, 6)) }
+  private insetsOf({ x, y, w, h }: Box): Insets {
+    const screen = viewport()
+    return {
+      x: this.corner.x === 'left' ? x : screen.width - x - w,
+      y: this.corner.y === 'top' ? y : screen.height - y - h,
     }
-    this.sizing = [
-      this.play(
-        dialog,
-        [
-          { width: `${shape.width}px`, [corner.x]: `${start.x}px` },
-          { width: `${to.width}px`, [corner.x]: `${end.x}px` },
-        ],
-        spring('width'),
-      ),
-      this.play(
-        dialog,
-        [
-          { height: `${shape.height}px`, [corner.y]: `${start.y}px` },
-          { height: `${to.height}px`, [corner.y]: `${end.y}px` },
-        ],
-        spring('height'),
-      ),
-    ]
-    // One shadow in every state: it only fades in on the way out and fades away on landing.
-    this.play(
-      dialog,
-      landing
-        ? [{ boxShadow: from.shadow }, { boxShadow: NO_SHADOW }]
-        : [{ boxShadow: from.shadow, offset: 0 }],
-      { duration: landing ? 130 : 170, easing: landing ? 'ease-in' : 'ease-out' },
-    )
-    const look = ({ radius, background, border, corners }: Shape): Keyframe => ({
-      borderRadius: `${radius}px`,
-      backgroundColor: background,
-      borderColor: border,
-      ...(corners && { cornerShape: corners }),
-    })
-    this.play(dialog, [look(shape), look(to)], {
-      duration: 130,
-      easing: 'cubic-bezier(0.3, 0, 0.2, 1)',
-    })
+  }
+
+  private boxAt(insets: Insets, w: number, h: number): Box {
+    const screen = viewport()
+    const x = snap(this.corner.x === 'left' ? insets.x : screen.width - insets.x - w)
+    const y = snap(this.corner.y === 'top' ? insets.y : screen.height - insets.y - h)
+    return { x, y, w, h }
+  }
+
+  /** The shadow fades in on the way out and away on landing. */
+  private morph(from: Motion, to: Shape, pace: JellyPace, shade = 1) {
+    this.jelly?.remove()
+    this.jelly = new Jelly(this.dialog, this.body, from, this.corner).aim(to, pace, shade)
   }
 
   /** The title grows out of the word on the button; the rest follows in a quick cascade. */
@@ -762,7 +690,7 @@ export class Island {
     this.parts.forEach((part, i) => {
       if (part === title && titleAt) {
         this.play(part, [hidden, shown], { duration: 140, easing: 'ease-out' })
-        this.fly(titleAt, word ?? null, null, 230)
+        this.fly(titleAt, word ?? null, null, 260)
         return
       }
       const start = from === 0 ? { ...hidden, translate: `0 ${away}` } : hidden
@@ -785,7 +713,7 @@ export class Island {
         { duration: part === this.title ? 110 : 80, easing: 'ease-out' },
       )
     }
-    if (titleAt && word) this.fly(titleAt, null, word, 170)
+    if (titleAt && word) this.fly(titleAt, null, word, 190)
   }
 
   /** Moves a line of text to or from the place and the size of another one; null is its own. */
@@ -801,18 +729,6 @@ export class Island {
           }
         : { translate: '0 0', scale: 1 }
     this.play(element, [at(from), at(to)], { duration, easing: GLIDE })
-  }
-
-  /** `wordOf` measures from the box of the text; the title has to be measured from the card. */
-  private fromCorner(word: Word): Word {
-    const { corner } = this
-    const card = this.dialog.getBoundingClientRect()
-    const own = word.element.getBoundingClientRect()
-    return {
-      ...word,
-      x: word.x + own[corner.x] - card[corner.x],
-      y: word.y + own[corner.y] - card[corner.y],
-    }
   }
 
   private prefersLessMotion(): boolean {
@@ -838,7 +754,9 @@ export class Island {
 
   /** Not called when another opening or closing takes over. */
   private whenFinished(done: () => void) {
-    Promise.all(this.animations.map((animation) => animation.finished)).then(done, () => {})
+    const moves: Array<Promise<unknown>> = this.animations.map((animation) => animation.finished)
+    if (this.jelly) moves.push(this.jelly.rest(REST_LIMIT_MS))
+    Promise.all(moves).then(done, () => {})
   }
 
   /** The open card is an ordinary box again, so it can grow with its content. */
@@ -855,7 +773,7 @@ export class Island {
   private watchContent() {
     this.settled = true
     this.bodyHeight = this.body.offsetHeight
-    if (this.sizing.length === 0) this.cardHeight = this.dialog.offsetHeight
+    if (!this.jelly) this.cardHeight = this.dialog.offsetHeight
     this.resizeObserver.observe(this.body)
   }
 
@@ -865,19 +783,19 @@ export class Island {
     if (!this.settled || this.drag?.active || height === this.bodyHeight) return
     const small = Math.abs(height - this.bodyHeight) < SMALL_CHANGE
     this.bodyHeight = height
-    if (this.sizing.length === 0 && (small || this.prefersLessMotion())) {
+    if (!this.jelly && (small || this.prefersLessMotion())) {
       this.cardHeight = this.dialog.offsetHeight
       this.keepOnScreen()
       return
     }
-    const motion = this.capture()
-    if (this.sizing.length === 0) {
+    let motion = this.capture()
+    if (!this.jelly) {
       // The box has jumped already, but nobody has seen it yet.
-      const { rect } = motion
-      const jump = rect.height - this.cardHeight
-      const top = this.corner.y === 'top' ? rect.top : rect.top + jump
-      motion.rect = new DOMRect(rect.left, top, rect.width, this.cardHeight)
-      motion.shape.height = this.cardHeight
+      const { shape } = motion
+      const jump = shape.box.h - this.cardHeight
+      const y = this.corner.y === 'top' ? shape.box.y : shape.box.y + jump
+      const box = { ...shape.box, y, h: this.cardHeight }
+      motion = { ...stateOf({ ...shape, box }, 1), content: motion.content }
     }
     this.grow(motion, false)
   }
@@ -886,7 +804,8 @@ export class Island {
     window.clearTimeout(this.timer)
     for (const animation of this.animations) animation.cancel()
     this.animations = []
-    this.sizing = []
+    this.jelly?.remove()
+    this.jelly = null
     this.closing = false
     this.settled = false
     const { dialog, body } = this
@@ -894,11 +813,12 @@ export class Island {
     dialog.popover = null
     dialog.inert = false
     dialog.classList.remove('is-morphing')
-    dialog.style.height = ''
     dialog.style.width = this.cardWidth
     body.style.width = ''
-    body.style.inset = ''
+    body.style.translate = ''
     body.style.opacity = ''
+    if (this.scrolled) dialog.scrollTop = this.scrolled
+    this.scrolled = 0
     this.drag = null
     this.label?.remove()
     this.label = null
@@ -912,15 +832,14 @@ export class Island {
   /** On a touch screen the card can be pushed back into its button. */
   private readonly startDrag = (e: PointerEvent) => {
     const { dialog } = this
-    if (e.pointerType !== 'touch' || !e.isPrimary || !this.settled || this.sizing.length) return
+    if (e.pointerType !== 'touch' || !e.isPrimary || !this.settled || this.jelly) return
     if (!this.button || this.prefersLessMotion() || !dialog.style.touchAction) return
     if (e.target instanceof Element && e.target.closest('textarea, select')) return
     this.drag = {
       id: e.pointerId,
       x: e.clientX,
       y: e.clientY,
-      width: dialog.offsetWidth,
-      height: dialog.offsetHeight,
+      shape: this.fullShape(),
       lastY: e.clientY,
       lastAt: e.timeStamp,
       speed: 0,
@@ -937,6 +856,7 @@ export class Island {
       drag.active = true
       dialog.setPointerCapture(e.pointerId)
       this.freezeBody()
+      this.jelly = new Jelly(dialog, this.body, stateOf(drag.shape, 1), this.corner)
     }
     const direction = this.corner.y === 'top' ? -1 : 1
     const passed = e.timeStamp - drag.lastAt
@@ -947,9 +867,11 @@ export class Island {
     // Pulled the other way it gives a little, like rubber.
     const stretch = pushed < 0 ? 36 * (1 - Math.exp(pushed / 120)) : 0
     const squeeze = Math.max(pushed, 0)
-    dialog.style.height = `${Math.max(drag.height - squeeze + stretch, 64)}px`
-    dialog.style.width = `${Math.max(drag.width - squeeze * 0.3, 160)}px`
-    this.body.style.opacity = String(clamp(1 - squeeze / (drag.height * 0.8), 0.15, 1))
+    const { box } = drag.shape
+    const w = Math.max(box.w - squeeze * 0.3, 160)
+    const h = Math.max(box.h - squeeze + stretch, 64)
+    this.jelly?.aim({ ...drag.shape, box: this.boxAt(this.home, w, h) }, FOLLOW)
+    this.body.style.opacity = String(clamp(1 - squeeze / (box.h * 0.8), 0.15, 1))
   }
 
   private readonly endDrag = (e: PointerEvent) => {
@@ -998,34 +920,41 @@ export class Island {
     button.style.transition = ''
   }
 
-  /** The text keeps its lines, and the shared corner, while the card changes size. */
+  /** The content stands still in its final place and keeps its lines; only its skin moves. */
   private freezeBody() {
-    this.body.style.width = `${this.dialog.clientWidth}px`
-    this.pinToCorner(this.body)
-    this.dialog.classList.add('is-morphing')
-    this.dialog.scrollTop = 0
+    const { body, dialog } = this
+    // Not clientWidth: that is rounded, and at 125 % the fields would jump by a pixel at the end.
+    body.style.width = `${body.getBoundingClientRect().width}px`
+    this.scrolled = dialog.scrollTop
+    if (this.scrolled) body.style.translate = `0 ${-this.scrolled}px`
+    dialog.classList.add('is-morphing')
   }
 
-  private pinToCorner(element: HTMLElement, distance = '0') {
-    element.style.inset = 'auto'
-    element.style[this.corner.x] = distance
-    element.style[this.corner.y] = distance
+  /** Places something on the card by its place in the window. */
+  private moveTo(element: HTMLElement, { x, y }: { x: number; y: number }) {
+    const { dialog } = this
+    const rect = dialog.getBoundingClientRect()
+    element.style.left = `${x - rect.left - dialog.clientLeft}px`
+    element.style.top = `${y - rect.top - dialog.clientTop}px`
   }
 
-  private attachLabel(button: HTMLElement, shape: Shape) {
+  private attachLabel(button: HTMLElement) {
     const label = button.cloneNode(true) as HTMLElement
     for (const element of [label, ...label.querySelectorAll('[id]')]) element.removeAttribute('id')
     label.inert = true
     label.setAttribute('aria-hidden', 'true')
     label.classList.add('folio-dialog__label')
-    label.style.width = `${shape.width}px`
-    label.style.height = `${shape.height}px`
-    label.style.color = getComputedStyle(button).color
+    const { left, top, width, height } = button.getBoundingClientRect()
+    const style = getComputedStyle(button)
+    label.style.width = `${width}px`
+    label.style.height = `${height}px`
+    label.style.color = style.color
+    // The skin has the border; a divider of a list is on one side only and belongs to the label.
+    if (!hasBorder(style)) label.style.borderColor = style.borderColor
     label.style.opacity = ''
-    // Over the border of the card, exactly where the button is.
-    this.pinToCorner(label, `-${getComputedStyle(this.dialog).borderTopWidth}`)
     this.label = label
     this.dialog.append(label)
+    this.moveTo(label, { x: left, y: top })
   }
 
   private readonly keepOnScreen = () => {

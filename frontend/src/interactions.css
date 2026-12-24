@@ -86,7 +86,8 @@ button.parsed-action-pill:disabled {
 
 /* ---------- Dialog ---------- */
 
-/* It grows out of the button that opened it: lib/island.ts sets the place and moves the edges. */
+/* It grows out of the button that opened it: lib/island.ts sets the place, lib/jelly.ts draws the
+   soft skin while it moves. */
 
 .folio-dialog {
   position: fixed;
@@ -96,8 +97,11 @@ button.parsed-action-pill:disabled {
   max-width: calc(100vw - 32px);
   max-height: calc(100dvh - 32px);
   overflow: auto;
+  /* A filled track would make the round corners square. */
+  scrollbar-width: thin;
+  scrollbar-color: rgba(120, 113, 108, 0.5) transparent;
   border: var(--card-border, 1px solid var(--border-subtle));
-  border-radius: 34px;
+  border-radius: 44px;
   background: var(--card-bg, var(--bg-surface));
   /* The page behind stays clear, so a light shadow and the border set the card apart. */
   box-shadow: 0 1px 3px rgba(28, 25, 23, 0.04), 0 6px 20px rgba(28, 25, 23, 0.07);
@@ -162,12 +166,39 @@ button.parsed-action-pill:disabled {
   pointer-events: none;
 }
 
+/* It already stands in its place, but only the skin can be seen. */
 .folio-dialog.is-morphing {
-  overflow: hidden;
+  overflow: visible;
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
 }
 
-.folio-dialog.is-morphing .folio-dialog__body {
+.folio-dialog__skin {
   position: absolute;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  pointer-events: none;
+
+  & > svg {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    overflow: visible;
+  }
+
+  /* The same shadow as on .folio-dialog, but it follows any outline. */
+  & > :first-child {
+    filter: drop-shadow(0 1px 1.5px rgba(28, 25, 23, 0.04))
+      drop-shadow(0 6px 10px rgba(28, 25, 23, 0.07));
+  }
+
+  & path + path {
+    fill: none;
+  }
 }
 
 .folio-dialog__label.folio-dialog__label {
@@ -185,7 +216,7 @@ button.parsed-action-pill:disabled {
 @supports (corner-shape: squircle) {
   .folio-dialog {
     corner-shape: squircle;
-    border-radius: 52px;
+    border-radius: 80px;
   }
 }
 
