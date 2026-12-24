@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 
 import iconCalendarPreview from '../assets/figma/icon-calendar-preview.svg'
 import iconPen from '../assets/figma/icon-pen.svg'
@@ -16,6 +17,7 @@ import { PillarChip, WorkspaceNav } from '../components/WorkspaceNav'
 import type { FolioUser } from '../lib/authApi'
 import { currentHour, formatDate, todayIso } from '../lib/dates'
 import { loadDraft, saveDraft } from '../lib/draftStore'
+import { showDump, type DumpShow, type DumpStory } from '../lib/dumpIsland'
 import { confirmDeleteEntry, describeSource } from '../lib/entries'
 import { askConfirm, toast, toastError } from '../lib/feedback'
 import {
@@ -71,6 +73,17 @@ function formatArticleEyebrowDate(isoDate: string): string {
   return formatDate(isoDate, { weekday: 'long', month: 'long', day: 'numeric' }).toUpperCase()
 }
 
+/** What the pill says; it replaces a toast. */
+function describeNew(items: ChecklistItem[], isAddition: boolean): string {
+  const points = items.reduce((sum, item) => sum + item.points, 0).toFixed(1)
+  if (isAddition) {
+    if (!items.length) return 'Added to your entry'
+    return `Added ${items.length} ${items.length === 1 ? 'item' : 'items'}, +${points} pts`
+  }
+  if (!items.length) return 'Your article is ready'
+  return `${items.length} ${items.length === 1 ? 'thing' : 'things'} done, ${points} pts`
+}
+
 function joinText(before: string, added: string): string {
   return before.trim() ? `${before.trim()} ${added}` : added
 }
@@ -84,12 +97,16 @@ export default function DumpPage({
   const activeDate = targetDate || todayIso()
   const [pillars, setPillars] = useState<Pillar[]>([])
   const [log, setLog] = useState<DailyLog | null>(null)
-  const writeRef = useRef<HTMLElement | null>(null)
+  const pageRef = useRef<HTMLDivElement | null>(null)
+  const contentRef = useRef<HTMLDivElement | null>(null)
+  const showRef = useRef<DumpShow<unknown> | null>(null)
   const [mode, setMode] = useState<'write' | 'filled' | 'parsed'>('write')
   const [draftText, setDraftText] = useState('')
   const [additionText, setAdditionText] = useState('')
   const [loadingInitial, setLoadingInitial] = useState(true)
   const [parsing, setParsing] = useState(false)
+  const [playing, setPlaying] = useState(false)
+  const [countedScore, setCountedScore] = useState<number | null>(null)
   const [regenerating, setRegenerating] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -132,6 +149,37 @@ export default function DumpPage({
     return () => controller.abort()
   }, [activeDate, user.id, reloadCount])
 
+  useEffect(() => () => showRef.current?.close(), [])
+
+  /** Sends notes to the AI while the prompt bar plays the island (lib/dumpIsland.ts). */
+  const playAnswer = async <T,>(
+    story: Pick<DumpStory<T>, 'words' | 'answer' | 'summary' | 'onAnswer' | 'isQuestion'>,
+  ): Promise<{ answer: T; told: boolean }> => {
+    // The cards of the previous notes may still be settling.
+    showRef.current?.skip()
+    setPlaying(true)
+    const show: DumpShow<T> = showDump<T>(pageRef.current!, {
+      ...story,
+      onWait: () => flushSync(() => setParsing(true)),
+      onAnswer: (answer) => {
+        let result = { from: 0, points: [] as number[] }
+        flushSync(() => {
+          result = story.onAnswer(answer)
+          setCountedScore(result.from)
+          setParsing(false)
+        })
+        return result
+      },
+      onFail: () => flushSync(() => setParsing(false)),
+      onScore: setCountedScore,
+      onEnd: () => {
+        if (showRef.current === show) setPlaying(false)
+      },
+    })
+    showRef.current = show
+    return { answer: await show.result, told: show.told() }
+  }
+
   /** Unsent notes of a day without an entry survive a reload. */
   const changeDraft = (text: string) => {
     setDraftText(text)
@@ -163,23 +211,33 @@ export default function DumpPage({
 
   const handleParseSubmit = async (overwrite = false) => {
     if (!draftText.trim() || parsing) return
-    setParsing(true)
+    const words = draftText.trim()
     try {
-      const res = await parseBrainDump({
-        raw_brain_dump: draftText.trim(),
-        date: activeDate,
-        day_type: log?.day_type ?? 'normal',
-        overwrite,
+      const { answer: res } = await playAnswer({
+        words,
+        answer: parseBrainDump({
+          raw_brain_dump: words,
+          date: activeDate,
+          day_type: log?.day_type ?? 'normal',
+          overwrite,
+        }).then((parsed) => {
+          // The entry exists from now on, even if the user has left the page.
+          saveDraft(user.id, activeDate, '')
+          return parsed
+        }),
+        summary: (parsed) => describeNew(parsed.log.items, false),
+        onAnswer: (parsed) => {
+          setLog(parsed.log)
+          setMode('filled')
+          setArticleTab('article')
+          return { from: 0, points: parsed.log.items.map((item) => item.points) }
+        },
+        isQuestion: (err) => err instanceof ApiError && err.code === 'manual_article_exists',
       })
-      saveDraft(user.id, activeDate, '')
-      setLog(res.log)
-      setMode('filled')
-      setArticleTab('article')
       showNotice(res.notice)
       syncAutomatically(res.log.id)
     } catch (err) {
       if (err instanceof ApiError && err.code === 'manual_article_exists') {
-        setParsing(false)
         const confirmed = await askConfirm({
           title: 'Replace your own article?',
           body: err.message,
@@ -190,27 +248,32 @@ export default function DumpPage({
         return
       }
       toastError(err, 'Unable to structure your notes.')
-    } finally {
-      setParsing(false)
     }
   }
 
   const handleAppendSubmit = async () => {
     if (!log || !additionText.trim() || parsing) return
-    setParsing(true)
+    const words = additionText.trim()
+    const known = new Set(log.items.map((item) => item.id))
+    const newItems = (updated: DailyLog) => updated.items.filter((item) => !known.has(item.id))
     try {
-      const updated = await appendToDailyLog(log.id, additionText.trim())
-      const added = updated.items.length - log.items.length
-      setLog(updated)
-      setDraftText(updated.raw_brain_dump)
-      setAdditionText('')
+      const { answer: updated, told } = await playAnswer({
+        words,
+        answer: appendToDailyLog(log.id, words),
+        summary: (answer) => describeNew(newItems(answer), true),
+        onAnswer: (answer) => {
+          setLog(answer)
+          setDraftText(answer.raw_brain_dump)
+          setAdditionText('')
+          const points = newItems(answer).map((item) => item.points)
+          return { from: answer.total_score - points.reduce((sum, value) => sum + value, 0), points }
+        },
+      })
       if (updated.notice) showNotice(updated.notice)
-      else toast(added > 0 ? `Added ${added} ${added === 1 ? 'item' : 'items'}.` : 'Added to your entry.')
+      else if (!told) toast(`${describeNew(newItems(updated), true)}.`)
       syncAutomatically(updated.id)
     } catch (err) {
       toastError(err, 'Unable to add to this entry.')
-    } finally {
-      setParsing(false)
     }
   }
 
@@ -419,7 +482,7 @@ export default function DumpPage({
   }
 
   return (
-    <div className={`ws-page ${pageClass}`} data-node-id={mode === 'parsed' ? '28:90' : '4:2'}>
+    <div ref={pageRef} className={`ws-page ${pageClass}`} data-node-id={mode === 'parsed' ? '28:90' : '4:2'}>
       <WorkspaceNav active="dump" onNavigate={handleNavigate} />
 
       {loadingInitial ? (
@@ -430,8 +493,7 @@ export default function DumpPage({
         /* ====================================================================
            01 / TodayStudio — Write (Hero) (Figma node 4:2)
            ==================================================================== */
-        <>
-          <main className="hero-studio-center" ref={writeRef} data-node-id="4:19">
+          <main className="hero-studio-center" ref={contentRef} data-node-id="4:19">
             <div className="hero-studio-header" data-node-id="4:20">
               <h1 className="hero-studio-headline" data-node-id="4:21">
                 {getGreeting()}
@@ -477,11 +539,6 @@ export default function DumpPage({
 
             </DumpComposer>
           </main>
-
-          <Suspense fallback={null}>
-            <DeskObjects aboveRef={writeRef} />
-          </Suspense>
-        </>
       ) : mode === 'filled' ? (
         /* ====================================================================
            02 / TodayStudio — the day already has an entry
@@ -490,6 +547,8 @@ export default function DumpPage({
           <DumpFilled
             key={log.id}
             log={log}
+            score={countedScore ?? log.total_score}
+            cardsRef={contentRef}
             headline={user.first_name ? `Anything else, ${user.first_name}?` : 'Anything else?'}
             dateLabel={formatSubtitleDate(activeDate)}
             subtitle={
@@ -818,6 +877,13 @@ export default function DumpPage({
             </aside>
           </main>
         )
+      )}
+
+      {/* One desk for both screens, so that the objects stay when an entry appears. */}
+      {!loadingInitial && !loadError && mode !== 'parsed' && (
+        <Suspense fallback={null}>
+          <DeskObjects aboveRef={contentRef} contentKey={mode} held={playing} />
+        </Suspense>
       )}
 
       <ItemDialog

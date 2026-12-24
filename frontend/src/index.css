@@ -2252,6 +2252,11 @@ dialog::backdrop {
   max-height: max(74px, calc(100dvh - 700px));
 }
 
+/* Nothing to scroll in an empty field; without this it stays scrolled after long notes are sent. */
+.dump-composer-textarea:placeholder-shown {
+  overflow: hidden;
+}
+
 .dump-composer-textarea::placeholder {
   color: #69635b;
 }

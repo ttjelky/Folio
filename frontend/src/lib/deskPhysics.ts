@@ -285,12 +285,13 @@ function findLayout(items: DeskItemShape[], room: Room): World | null {
 
 export function createDesk(
   stage: HTMLElement,
-  above: HTMLElement,
+  content: HTMLElement,
   items: DeskItemShape[],
-): { destroy: () => void } {
+): { watch: (content: HTMLElement | null) => void; destroy: () => void } {
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)')
   const abort = new AbortController()
   const { signal } = abort
+  let above = content
   let world: World | null = null
   let grab: Grab | null = null
   let raf = 0
@@ -377,14 +378,14 @@ export function createDesk(
     quiet = 0
     grab = null
     stage.classList.remove('is-grabbing')
-    const content = above.getBoundingClientRect()
-    const ceiling = content.bottom + 10
+    const room = above.getBoundingClientRect()
+    const ceiling = room.bottom + 10
     const next = findLayout(items, {
       width: window.innerWidth,
       height: window.innerHeight,
       top: 84,
       ceiling,
-      gutter: content.left,
+      gutter: room.left,
     })
     if (!next) return
     world = next
@@ -479,6 +480,13 @@ export function createDesk(
   })
 
   return {
+    /** Follows other content; the pile moves only if that is in the way. Null leaves it alone. */
+    watch(next) {
+      observer.disconnect()
+      if (!next) return
+      above = next
+      observer.observe(above)
+    },
     destroy() {
       abort.abort()
       observer.disconnect()
