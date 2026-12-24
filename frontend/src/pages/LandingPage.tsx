@@ -194,13 +194,14 @@ export default function LandingPage({ user, onNavigate }: LandingPageProps) {
       <nav className="folio-nav" aria-label="Primary" ref={navRef} data-node-id="63:92">
         <span className="folio-nav__indicator" aria-hidden="true" ref={indicatorRef} />
         <a
-          href="#top"
+          href={user ? '/app' : '#top'}
           className="folio-nav__mark"
-          aria-label="Folio — back to top"
+          aria-label={user ? 'Folio — open Dump' : 'Folio — back to top'}
           data-node-id="63:93"
           onClick={(e) => {
             e.preventDefault()
-            scrollToTop()
+            if (user) onNavigate('/app')
+            else scrollToTop()
           }}
         >
           <img src={folioMarkBare} alt="" width={18} height={18} />

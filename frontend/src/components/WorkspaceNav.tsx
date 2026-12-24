@@ -26,11 +26,11 @@ export function WorkspaceNav({ active, onNavigate, className = '' }: WorkspaceNa
       <header className={`ws-top-nav-wrap ${className}`.trim()}>
         <nav className="ws-top-nav" aria-label="Workspace" data-node-id="13:137">
           <a
-            href="/"
+            href="/app"
             className="ws-top-nav__brand"
             onClick={(e) => {
               e.preventDefault()
-              onNavigate('/')
+              onNavigate('/app')
             }}
           >
             <span className="asset-box asset-box--18" aria-hidden="true">
