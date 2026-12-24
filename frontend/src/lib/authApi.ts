@@ -1,0 +1,171 @@
+export interface FolioUser {
+  id: number
+  first_name: string
+  last_name: string
+  email: string
+  username: string
+  onboarding_completed?: boolean
+  timezone_name?: string
+  llm_provider?: 'gemini' | 'openai' | 'anthropic' | 'local'
+  llm_model?: string
+  has_custom_api_key?: boolean
+  article_tone?: 'editorial' | 'concise' | 'reflective'
+  auto_sync_calendar?: boolean
+  google_calendar_id: string
+  google_connected_email?: string
+  date_joined: string
+}
+
+export interface AuthSessionResponse {
+  authenticated: boolean
+  user: FolioUser | null
+}
+
+export interface AuthFieldErrors {
+  first_name?: string
+  email?: string
+  password?: string
+  detail?: string
+}
+
+export class AuthApiError extends Error {
+  readonly status: number
+  readonly fieldErrors: AuthFieldErrors
+
+  constructor(message: string, status: number, fieldErrors: AuthFieldErrors = {}) {
+    super(message)
+    this.name = 'AuthApiError'
+    this.status = status
+    this.fieldErrors = fieldErrors
+  }
+}
+
+function getCookie(name: string): string | null {
+  const cookies = document.cookie ? document.cookie.split('; ') : []
+  for (const cookie of cookies) {
+    const [key, ...rest] = cookie.split('=')
+    if (key === name) {
+      return decodeURIComponent(rest.join('='))
+    }
+  }
+  return null
+}
+
+async function ensureCsrfToken(): Promise<string> {
+  const existing = getCookie('csrftoken')
+  if (existing) {
+    return existing
+  }
+  await fetch('/api/auth/csrf/', {
+    method: 'GET',
+    credentials: 'same-origin',
+  })
+  return getCookie('csrftoken') ?? ''
+}
+
+function parseErrorPayload(payload: unknown): { message: string; fieldErrors: AuthFieldErrors } {
+  if (!payload || typeof payload !== 'object') {
+    return { message: 'Something went wrong. Please try again.', fieldErrors: {} }
+  }
+  const record = payload as Record<string, unknown>
+  const fieldErrors: AuthFieldErrors = {}
+
+  const extractFirst = (value: unknown): string | undefined => {
+    if (typeof value === 'string') return value
+    if (Array.isArray(value) && typeof value[0] === 'string') return value[0]
+    return undefined
+  }
+
+  const firstNameError = extractFirst(record.first_name)
+  const emailError = extractFirst(record.email)
+  const passwordError = extractFirst(record.password)
+  const detailError = extractFirst(record.detail) ?? extractFirst(record.non_field_errors)
+
+  if (firstNameError) fieldErrors.first_name = firstNameError
+  if (emailError) fieldErrors.email = emailError
+  if (passwordError) fieldErrors.password = passwordError
+  if (detailError) fieldErrors.detail = detailError
+
+  const message =
+    detailError ??
+    emailError ??
+    passwordError ??
+    firstNameError ??
+    'Please check the highlighted fields and try again.'
+
+  return { message, fieldErrors }
+}
+
+export async function fetchSession(signal?: AbortSignal): Promise<AuthSessionResponse> {
+  const res = await fetch('/api/auth/me/', {
+    method: 'GET',
+    credentials: 'same-origin',
+    signal,
+  })
+  if (!res.ok) {
+    throw new AuthApiError('Unable to check session.', res.status)
+  }
+  return (await res.json()) as AuthSessionResponse
+}
+
+export async function registerAccount(input: {
+  first_name: string
+  email: string
+  password: string
+}): Promise<AuthSessionResponse> {
+  const csrfToken = await ensureCsrfToken()
+  const res = await fetch('/api/auth/register/', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRFToken': csrfToken,
+    },
+    body: JSON.stringify(input),
+  })
+
+  const payload = await res.json().catch(() => null)
+  if (!res.ok) {
+    const { message, fieldErrors } = parseErrorPayload(payload)
+    throw new AuthApiError(message, res.status, fieldErrors)
+  }
+  return payload as AuthSessionResponse
+}
+
+export async function loginAccount(input: {
+  email: string
+  password: string
+}): Promise<AuthSessionResponse> {
+  const csrfToken = await ensureCsrfToken()
+  const res = await fetch('/api/auth/login/', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRFToken': csrfToken,
+    },
+    body: JSON.stringify(input),
+  })
+
+  const payload = await res.json().catch(() => null)
+  if (!res.ok) {
+    const { message, fieldErrors } = parseErrorPayload(payload)
+    throw new AuthApiError(message, res.status, fieldErrors)
+  }
+  return payload as AuthSessionResponse
+}
+
+export async function logoutAccount(): Promise<AuthSessionResponse> {
+  const csrfToken = await ensureCsrfToken()
+  const res = await fetch('/api/auth/logout/', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      'X-CSRFToken': csrfToken,
+    },
+  })
+  if (!res.ok) {
+    throw new AuthApiError('Unable to sign out.', res.status)
+  }
+  return (await res.json()) as AuthSessionResponse
+}

@@ -48,3 +48,7 @@ make frontend  # Vite on http://localhost:5173 (proxies /api, /admin, /media, /s
 make test      # Django tests
 make check     # Django checks, migration drift check, oxlint, tsc + vite build
 ```
+
+## 6. UI Interaction Rules (Strict)
+- **NO hover lift on cards or buttons**: NEVER use vertical lift (`translateY`), scale-up (`scale`), or elevated hover shadows on cards, buttons, pills, or interactive rows on `:hover`.
+- **Hover feedback MUST be color/darkening only**: Express hover states strictly through subtle darkening or color/background/border transitions (`background-color`, `color`, `border-color`, `filter: brightness(...)`).

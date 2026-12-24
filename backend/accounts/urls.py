@@ -1,0 +1,17 @@
+from django.urls import path
+
+from .views import (
+    csrf_token_view,
+    current_user_view,
+    login_view,
+    logout_view,
+    register_view,
+)
+
+urlpatterns = [
+    path("csrf/", csrf_token_view, name="auth-csrf"),
+    path("me/", current_user_view, name="auth-me"),
+    path("register/", register_view, name="auth-register"),
+    path("login/", login_view, name="auth-login"),
+    path("logout/", logout_view, name="auth-logout"),
+]

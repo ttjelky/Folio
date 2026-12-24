@@ -1,0 +1,567 @@
+import type { FolioUser } from './authApi'
+
+export type PillarTheme = 'eng' | 'study' | 'health' | 'lavender' | 'sun'
+export type DayType = 'normal' | 'rest' | 'sick'
+export type AuthoringMode = 'ai_dump' | 'manual'
+
+export interface Pillar {
+  id: number
+  name: string
+  slug: string
+  description: string
+  weight: number
+  theme: PillarTheme
+  sticker_slug: string
+  sort_order: number
+  is_active: boolean
+  role_label: string
+}
+
+export interface ChecklistItem {
+  id?: number
+  pillar_id: number | null
+  pillar_name: string
+  pillar_theme: PillarTheme
+  pillar_weight: number
+  title: string
+  effort: number
+  duration_mins: number | null
+  is_completed: boolean
+  sort_order: number
+  points: number
+}
+
+export interface ArticleBlock {
+  id: string
+  type: 'paragraph' | 'h2' | 'h3' | 'quote' | 'list' | 'tasks' | 'code' | 'photo'
+  text?: string
+  items?: string[]
+  image_url?: string
+  caption?: string
+  layout?: 'full' | 'split'
+  note_intro?: string
+  notes?: string[]
+}
+
+export interface PaceInfo {
+  state: 'above' | 'steady' | 'lighter' | 'calibrating' | 'rest' | 'sick'
+  label: string
+  short_label: string
+  is_calibrating: boolean
+  calibration_days: number
+}
+
+export interface NeighborEntry {
+  id: number
+  date: string
+  day_title: string
+}
+
+export interface DailyLog {
+  id: number
+  date: string
+  entry_number: number
+  day_type: DayType
+  authoring_mode: AuthoringMode
+  raw_brain_dump: string
+  day_title: string
+  lead_subtitle: string
+  article_markdown: string
+  article_blocks: ArticleBlock[]
+  blocks: ArticleBlock[]
+  excerpt: string
+  word_count: number
+  read_time_mins: number
+  total_duration_mins: number
+  total_score: number
+  baseline_score: number
+  delta_percent: number
+  baseline_7d_score: number
+  delta_7d_percent: number
+  pace: PaceInfo
+  is_published: boolean
+  google_event_id: string
+  synced_at: string | null
+  calendar_event_preview: string
+  pillars_used: Array<{ id: number; name: string; weight: number; theme: PillarTheme }>
+  items: ChecklistItem[]
+  prev_entry: NeighborEntry | null
+  next_entry: NeighborEntry | null
+  created_at: string
+  updated_at: string
+}
+
+export interface CalendarDayCell {
+  date: string
+  day: number
+  weekday: string
+  in_month: boolean
+  is_today: boolean
+  is_future: boolean
+  heatmap: 'empty' | 'soft' | 'med' | 'high' | 'lighter' | 'rest'
+  log: {
+    id: number
+    entry_number: number
+    day_title: string
+    day_type: DayType
+    total_score: number
+    baseline_score: number
+    delta_percent: number
+    pace: PaceInfo
+    excerpt: string
+    google_event_id: string
+    items: ChecklistItem[]
+  } | null
+}
+
+export interface CalendarWeekRow {
+  week_number: number
+  week_label: string
+  date_range_label: string
+  logged_days: number
+  total_pts: number
+  avg_pts_per_day: number
+  baseline_28d: number
+  sparkline: Array<{
+    date: string
+    has_log: boolean
+    score: number
+    height_px: number
+  }>
+  days: CalendarDayCell[]
+}
+
+export interface CalendarMonthResponse {
+  year: number
+  month: number
+  month_name: string
+  today: string
+  google_calendar_synced: boolean
+  google_calendar_id: string
+  baseline_28d: number
+  normal_days_count: number
+  weeks: CalendarWeekRow[]
+}
+
+export interface LogsArchiveResponse {
+  summary: {
+    total_dumps: number
+    normal_days_count: number
+    is_calibrating: boolean
+    calibration_days: number
+    baseline_28d: number
+    first_log_date: string | null
+    last_log_date: string | null
+  }
+  chart_points: Array<{
+    id: number
+    date: string
+    label: string
+    day_title: string
+    day_type: DayType
+    total_score: number
+    baseline_score: number
+    delta_percent: number
+  }>
+  logs: DailyLog[]
+}
+
+export interface PatchNoteSection {
+  tag: 'ADDED' | 'IMPROVED' | 'FIXED' | 'NOTES'
+  text: string
+}
+
+export interface ProjectChangelog {
+  id: number
+  project: number
+  version_or_tag: string
+  title: string
+  summary: string
+  raw_input: string
+  content_markdown: string
+  sections: PatchNoteSection[]
+  authoring_mode: AuthoringMode
+  authoring_badge: string
+  is_draft: boolean
+  published_at: string
+  created_at: string
+  updated_at: string
+}
+
+export interface Project {
+  id: number
+  name: string
+  slug: string
+  monogram: string
+  color_theme: string
+  description: string
+  status: 'active' | 'paused' | 'archived'
+  latest_version: string
+  next_version_suggestion: string
+  started_on: string
+  days_active: number
+  updates_count: number
+  last_updated_label: string
+  changelogs: ProjectChangelog[]
+}
+
+export interface ProjectsListResponse {
+  total_projects: number
+  total_changelogs: number
+  projects: Project[]
+}
+
+export interface SettingsResponse {
+  user: FolioUser
+  pillars: Pillar[]
+  stats: {
+    logs_count: number
+    projects_count: number
+  }
+}
+
+function getCookie(name: string): string | null {
+  const cookies = document.cookie ? document.cookie.split('; ') : []
+  for (const cookie of cookies) {
+    const [key, ...rest] = cookie.split('=')
+    if (key === name) {
+      return decodeURIComponent(rest.join('='))
+    }
+  }
+  return null
+}
+
+async function ensureCsrf(): Promise<string> {
+  const existing = getCookie('csrftoken')
+  if (existing) return existing
+  await fetch('/api/auth/csrf/', { method: 'GET', credentials: 'same-origin' })
+  return getCookie('csrftoken') ?? ''
+}
+
+async function apiRequest<T>(
+  url: string,
+  options: {
+    method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+    body?: unknown
+    signal?: AbortSignal
+  } = {},
+): Promise<T> {
+  const method = options.method ?? 'GET'
+  const headers: Record<string, string> = {}
+  if (method !== 'GET') {
+    headers['X-CSRFToken'] = await ensureCsrf()
+  }
+  if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json'
+  }
+  const res = await fetch(url, {
+    method,
+    credentials: 'same-origin',
+    headers,
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    signal: options.signal,
+  })
+  if (res.status === 204) {
+    return undefined as T
+  }
+  const data = await res.json().catch(() => null)
+  if (!res.ok) {
+    const detail =
+      (data && typeof data === 'object' && 'detail' in data && typeof data.detail === 'string'
+        ? data.detail
+        : null) ?? 'Request failed. Please try again.'
+    throw new Error(detail)
+  }
+  return data as T
+}
+
+export async function fetchPillars(signal?: AbortSignal): Promise<Pillar[]> {
+  const data = await apiRequest<{ pillars: Pillar[] }>('/api/pillars/', { signal })
+  return data.pillars
+}
+
+export async function savePillarsBulk(
+  pillars: Array<{
+    id?: number
+    name: string
+    description: string
+    weight: number
+    theme: PillarTheme
+    sticker_slug?: string
+  }>,
+): Promise<Pillar[]> {
+  const data = await apiRequest<{ pillars: Pillar[] }>('/api/pillars/bulk/', {
+    method: 'PUT',
+    body: { pillars },
+  })
+  return data.pillars
+}
+
+export async function createPillar(input: {
+  name: string
+  description?: string
+  weight: number
+  theme: PillarTheme
+  sticker_slug?: string
+}): Promise<Pillar> {
+  return apiRequest<Pillar>('/api/pillars/', { method: 'POST', body: input })
+}
+
+export async function updatePillar(
+  id: number,
+  input: Partial<Pick<Pillar, 'name' | 'description' | 'weight' | 'theme' | 'sticker_slug'>>,
+): Promise<Pillar> {
+  return apiRequest<Pillar>(`/api/pillars/${id}/`, { method: 'PATCH', body: input })
+}
+
+export async function deletePillar(id: number): Promise<void> {
+  return apiRequest<void>(`/api/pillars/${id}/`, { method: 'DELETE' })
+}
+
+export async function completeOnboarding(): Promise<{ user: FolioUser; pillars: Pillar[] }> {
+  return apiRequest<{ user: FolioUser; pillars: Pillar[] }>('/api/onboarding/complete/', {
+    method: 'POST',
+  })
+}
+
+export async function initGoogleCalendar(email?: string): Promise<{
+  google_calendar_id: string
+  calendar_name: string
+  synced: boolean
+  mode: string
+  user: FolioUser
+}> {
+  return apiRequest('/api/google/init-calendar/', {
+    method: 'POST',
+    body: email ? { email } : {},
+  })
+}
+
+export async function disconnectGoogleCalendar(): Promise<{ synced: boolean; user: FolioUser }> {
+  return apiRequest('/api/google/disconnect/', { method: 'POST' })
+}
+
+export async function parseBrainDump(input: {
+  raw_brain_dump: string
+  date?: string
+  day_type?: DayType
+}): Promise<{ log: DailyLog; provider_used: string }> {
+  return apiRequest('/api/logs/parse/', { method: 'POST', body: input })
+}
+
+export async function fetchLogByDate(
+  isoDate: string,
+  signal?: AbortSignal,
+): Promise<{ exists: boolean; date: string; log: DailyLog | null }> {
+  return apiRequest(`/api/logs/by-date/${isoDate}/`, { signal })
+}
+
+export async function fetchLogDetail(id: number, signal?: AbortSignal): Promise<DailyLog> {
+  return apiRequest(`/api/logs/${id}/`, { signal })
+}
+
+export async function saveManualLog(input: {
+  date?: string
+  day_type?: DayType
+  authoring_mode?: AuthoringMode
+  day_title: string
+  lead_subtitle?: string
+  raw_brain_dump?: string
+  article_blocks?: ArticleBlock[]
+  article_markdown?: string
+  items?: Array<{
+    pillar_id: number | null
+    title: string
+    effort: number
+    duration_mins: number | null
+    is_completed?: boolean
+  }>
+  is_published?: boolean
+  sync_to_calendar?: boolean
+}): Promise<DailyLog> {
+  return apiRequest('/api/logs/', { method: 'POST', body: input })
+}
+
+export async function updateDailyLog(
+  id: number,
+  input: Partial<{
+    day_title: string
+    lead_subtitle: string
+    raw_brain_dump: string
+    day_type: DayType
+    authoring_mode: AuthoringMode
+    article_markdown: string
+    article_blocks: ArticleBlock[]
+    items: Array<{
+      pillar_id: number | null
+      title: string
+      effort: number
+      duration_mins: number | null
+      is_completed?: boolean
+    }>
+    is_published: boolean
+  }>,
+): Promise<DailyLog> {
+  return apiRequest(`/api/logs/${id}/`, { method: 'PATCH', body: input })
+}
+
+export async function regenerateDailyLog(id: number, rawBrainDump?: string): Promise<DailyLog> {
+  return apiRequest(`/api/logs/${id}/regenerate/`, {
+    method: 'POST',
+    body: rawBrainDump ? { raw_brain_dump: rawBrainDump } : {},
+  })
+}
+
+/** Adds a late note to a logged day; existing checklist items keep their edits. */
+export async function appendToDailyLog(id: number, text: string): Promise<DailyLog> {
+  return apiRequest(`/api/logs/${id}/append/`, { method: 'POST', body: { text } })
+}
+
+export async function syncLogToCalendar(
+  id: number,
+): Promise<{
+  sync: { google_event_id: string; event_summary: string; synced_at: string; mode: string }
+  log: DailyLog
+  user: FolioUser
+}> {
+  return apiRequest(`/api/logs/${id}/sync/`, { method: 'POST' })
+}
+
+export async function addChecklistItem(
+  logId: number,
+  input: {
+    title: string
+    pillar_id: number | null
+    effort: number
+    duration_mins?: number | null
+  },
+): Promise<DailyLog> {
+  return apiRequest(`/api/logs/${logId}/items/`, { method: 'POST', body: input })
+}
+
+export async function updateChecklistItem(
+  logId: number,
+  itemId: number,
+  input: Partial<{
+    title: string
+    pillar_id: number | null
+    effort: number
+    duration_mins: number | null
+    is_completed: boolean
+  }>,
+): Promise<DailyLog> {
+  return apiRequest(`/api/logs/${logId}/items/${itemId}/`, { method: 'PATCH', body: input })
+}
+
+export async function deleteChecklistItem(logId: number, itemId: number): Promise<DailyLog> {
+  return apiRequest(`/api/logs/${logId}/items/${itemId}/`, { method: 'DELETE' })
+}
+
+export async function extractItemsPreview(text: string): Promise<{
+  suggested_title: string
+  items: ChecklistItem[]
+}> {
+  return apiRequest('/api/logs/extract-items/', { method: 'POST', body: { text } })
+}
+
+export async function polishManualArticle(text: string): Promise<{
+  day_title: string
+  lead_subtitle: string
+  article_blocks: ArticleBlock[]
+  article_markdown: string
+}> {
+  return apiRequest('/api/logs/polish/', { method: 'POST', body: { text } })
+}
+
+export async function fetchLogsArchive(
+  params: { q?: string; pillar?: string; range?: '30d' | '90d' | 'all' } = {},
+  signal?: AbortSignal,
+): Promise<LogsArchiveResponse> {
+  const qs = new URLSearchParams()
+  if (params.q) qs.set('q', params.q)
+  if (params.pillar && params.pillar !== 'all') qs.set('pillar', params.pillar)
+  if (params.range) qs.set('range', params.range)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return apiRequest(`/api/logs/${suffix}`, { signal })
+}
+
+export async function fetchCalendarMonth(
+  year?: number,
+  month?: number,
+  signal?: AbortSignal,
+): Promise<CalendarMonthResponse> {
+  const qs = new URLSearchParams()
+  if (year) qs.set('year', String(year))
+  if (month) qs.set('month', String(month))
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return apiRequest(`/api/calendar/${suffix}`, { signal })
+}
+
+export async function fetchProjects(signal?: AbortSignal): Promise<ProjectsListResponse> {
+  return apiRequest('/api/projects/', { signal })
+}
+
+export async function createProject(input: {
+  name: string
+  description: string
+  status?: 'active' | 'paused' | 'archived'
+  latest_version?: string
+  color_theme?: string
+  monogram?: string
+}): Promise<Project> {
+  return apiRequest('/api/projects/', { method: 'POST', body: input })
+}
+
+export async function updateProject(
+  id: number,
+  input: Partial<Pick<Project, 'name' | 'description' | 'status' | 'latest_version' | 'color_theme'>>,
+): Promise<Project> {
+  return apiRequest(`/api/projects/${id}/`, { method: 'PATCH', body: input })
+}
+
+export async function createProjectChangelog(
+  projectId: number,
+  input: {
+    authoring_mode: AuthoringMode
+    version_or_tag?: string
+    raw_input?: string
+    title?: string
+    summary?: string
+    content_markdown?: string
+    sections?: PatchNoteSection[]
+    is_draft?: boolean
+  },
+): Promise<{ changelog: ProjectChangelog; project: Project }> {
+  return apiRequest(`/api/projects/${projectId}/changelogs/`, {
+    method: 'POST',
+    body: input,
+  })
+}
+
+export async function fetchSettings(signal?: AbortSignal): Promise<SettingsResponse> {
+  return apiRequest('/api/settings/', { signal })
+}
+
+export async function updateSettings(input: {
+  first_name?: string
+  last_name?: string
+  email?: string
+  timezone_name?: string
+  llm_provider?: 'gemini' | 'openai' | 'anthropic' | 'local'
+  llm_model?: string
+  llm_api_key?: string
+  clear_api_key?: boolean
+  article_tone?: 'editorial' | 'concise' | 'reflective'
+  auto_sync_calendar?: boolean
+}): Promise<SettingsResponse> {
+  return apiRequest('/api/settings/', { method: 'PATCH', body: input })
+}
+
+export async function loadDemoNotebook(): Promise<{
+  logs_created: number
+  projects_created: number
+  user: FolioUser
+  pillars: Pillar[]
+}> {
+  return apiRequest('/api/settings/load-demo/', { method: 'POST' })
+}

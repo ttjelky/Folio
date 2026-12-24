@@ -1,0 +1,377 @@
+from __future__ import annotations
+
+import re
+from datetime import date
+
+from django.contrib.auth import get_user_model
+from django.utils import timezone
+from rest_framework import serializers
+
+from journal.models import ChecklistItem, DailyLog, Pillar, Project, ProjectChangelog
+from journal.services.scoring import classify_pace, compute_7d_baseline, markdown_to_blocks
+
+User = get_user_model()
+
+
+class PillarSerializer(serializers.ModelSerializer):
+    role_label = serializers.ReadOnlyField()
+
+    class Meta:
+        model = Pillar
+        fields = [
+            "id",
+            "name",
+            "slug",
+            "description",
+            "weight",
+            "theme",
+            "sticker_slug",
+            "sort_order",
+            "is_active",
+            "role_label",
+        ]
+        read_only_fields = ["id", "slug", "role_label"]
+
+    def validate_weight(self, value: float) -> float:
+        w = round(float(value), 1)
+        if w < 1.0 or w > 2.5:
+            raise serializers.ValidationError("Weight multiplier must be between 1.0x and 2.5x.")
+        return w
+
+
+class ChecklistItemSerializer(serializers.ModelSerializer):
+    pillar_id = serializers.PrimaryKeyRelatedField(
+        queryset=Pillar.objects.all(),
+        source="pillar",
+        allow_null=True,
+        required=False,
+    )
+    pillar_name = serializers.SerializerMethodField()
+    pillar_theme = serializers.SerializerMethodField()
+    pillar_weight = serializers.SerializerMethodField()
+    points = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ChecklistItem
+        fields = [
+            "id",
+            "pillar_id",
+            "pillar_name",
+            "pillar_theme",
+            "pillar_weight",
+            "title",
+            "effort",
+            "duration_mins",
+            "is_completed",
+            "sort_order",
+            "points",
+        ]
+        read_only_fields = ["id", "pillar_name", "pillar_theme", "pillar_weight", "points"]
+
+    def get_pillar_name(self, obj: ChecklistItem) -> str:
+        return obj.pillar.name if obj.pillar else "General"
+
+    def get_pillar_theme(self, obj: ChecklistItem) -> str:
+        return obj.pillar.theme if obj.pillar else "eng"
+
+    def get_pillar_weight(self, obj: ChecklistItem) -> float:
+        return round(obj.pillar_weight, 1)
+
+    def get_points(self, obj: ChecklistItem) -> float:
+        return round(obj.points, 1)
+
+
+class DailyLogSerializer(serializers.ModelSerializer):
+    items = ChecklistItemSerializer(many=True, read_only=True)
+    word_count = serializers.ReadOnlyField()
+    read_time_mins = serializers.ReadOnlyField()
+    total_duration_mins = serializers.SerializerMethodField()
+    pace = serializers.SerializerMethodField()
+    baseline_7d_score = serializers.SerializerMethodField()
+    delta_7d_percent = serializers.SerializerMethodField()
+    excerpt = serializers.SerializerMethodField()
+    blocks = serializers.SerializerMethodField()
+    pillars_used = serializers.SerializerMethodField()
+    calendar_event_preview = serializers.SerializerMethodField()
+    prev_entry = serializers.SerializerMethodField()
+    next_entry = serializers.SerializerMethodField()
+
+    class Meta:
+        model = DailyLog
+        fields = [
+            "id",
+            "date",
+            "entry_number",
+            "day_type",
+            "authoring_mode",
+            "raw_brain_dump",
+            "day_title",
+            "lead_subtitle",
+            "article_markdown",
+            "article_blocks",
+            "blocks",
+            "excerpt",
+            "word_count",
+            "read_time_mins",
+            "total_duration_mins",
+            "total_score",
+            "baseline_score",
+            "delta_percent",
+            "baseline_7d_score",
+            "delta_7d_percent",
+            "pace",
+            "is_published",
+            "google_event_id",
+            "synced_at",
+            "calendar_event_preview",
+            "pillars_used",
+            "items",
+            "prev_entry",
+            "next_entry",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "entry_number",
+            "total_score",
+            "baseline_score",
+            "delta_percent",
+            "google_event_id",
+            "synced_at",
+            "created_at",
+            "updated_at",
+        ]
+
+    def _normal_days_count(self, obj: DailyLog) -> int:
+        cached = self.context.get("normal_days_count")
+        if cached is not None:
+            return int(cached)
+        return DailyLog.objects.filter(
+            user=obj.user,
+            day_type=DailyLog.DayType.NORMAL,
+            is_published=True,
+        ).count()
+
+    def get_total_duration_mins(self, obj: DailyLog) -> int:
+        return sum((it.duration_mins or 0) for it in obj.items.all() if it.is_completed)
+
+    def get_pace(self, obj: DailyLog) -> dict:
+        return classify_pace(
+            obj.total_score,
+            obj.baseline_score,
+            obj.delta_percent,
+            obj.day_type,
+            self._normal_days_count(obj),
+        )
+
+    def get_baseline_7d_score(self, obj: DailyLog) -> float:
+        b7 = compute_7d_baseline(obj.user, obj.date)
+        return b7 if b7 > 0 else obj.baseline_score
+
+    def get_delta_7d_percent(self, obj: DailyLog) -> float:
+        b7 = self.get_baseline_7d_score(obj)
+        if obj.day_type != DailyLog.DayType.NORMAL or b7 <= 0:
+            return 0.0
+        return round(((obj.total_score - b7) / b7) * 100.0, 1)
+
+    def get_blocks(self, obj: DailyLog) -> list[dict]:
+        if obj.article_blocks:
+            return obj.article_blocks
+        return markdown_to_blocks(obj.article_markdown)
+
+    def get_excerpt(self, obj: DailyLog) -> str:
+        if obj.lead_subtitle.strip():
+            return obj.lead_subtitle.strip()
+        for b in self.get_blocks(obj):
+            if b.get("type") == "paragraph" and b.get("text"):
+                text = str(b["text"]).strip()
+                return text[:220] + ("…" if len(text) > 220 else "")
+        plain = re.sub(r"[#>*`!\[\]\(\)]", "", obj.article_markdown or obj.raw_brain_dump).strip()
+        return plain[:220] + ("…" if len(plain) > 220 else "")
+
+    def get_pillars_used(self, obj: DailyLog) -> list[dict]:
+        seen: set[int] = set()
+        result: list[dict] = []
+        for item in obj.items.all():
+            if item.pillar and item.pillar.id not in seen:
+                seen.add(item.pillar.id)
+                result.append(
+                    {
+                        "id": item.pillar.id,
+                        "name": item.pillar.name,
+                        "weight": round(item.pillar.weight, 1),
+                        "theme": item.pillar.theme,
+                    }
+                )
+        return result
+
+    def get_calendar_event_preview(self, obj: DailyLog) -> str:
+        month_abbr = obj.date.strftime("%b")
+        title = obj.day_title or "Evening Log"
+        return f'Folio — Daily Log · {month_abbr} {obj.date.day} · "{title}"'
+
+    def get_prev_entry(self, obj: DailyLog) -> dict | None:
+        if not self.context.get("include_neighbors"):
+            return None
+        prev_log = (
+            DailyLog.objects.filter(user=obj.user, date__lt=obj.date)
+            .order_by("-date")
+            .only("id", "date", "day_title")
+            .first()
+        )
+        if not prev_log:
+            return None
+        return {
+            "id": prev_log.id,
+            "date": prev_log.date.isoformat(),
+            "day_title": prev_log.day_title or "Untitled Entry",
+        }
+
+    def get_next_entry(self, obj: DailyLog) -> dict | None:
+        if not self.context.get("include_neighbors"):
+            return None
+        next_log = (
+            DailyLog.objects.filter(user=obj.user, date__gt=obj.date)
+            .order_by("date")
+            .only("id", "date", "day_title")
+            .first()
+        )
+        if not next_log:
+            return None
+        return {
+            "id": next_log.id,
+            "date": next_log.date.isoformat(),
+            "day_title": next_log.day_title or "Untitled Entry",
+        }
+
+
+class ProjectChangelogSerializer(serializers.ModelSerializer):
+    authoring_badge = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ProjectChangelog
+        fields = [
+            "id",
+            "project",
+            "version_or_tag",
+            "title",
+            "summary",
+            "raw_input",
+            "content_markdown",
+            "sections",
+            "authoring_mode",
+            "authoring_badge",
+            "is_draft",
+            "published_at",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["id", "project", "authoring_badge", "created_at", "updated_at"]
+
+    def get_authoring_badge(self, obj: ProjectChangelog) -> str:
+        if obj.authoring_mode == ProjectChangelog.AuthoringMode.AI_DUMP:
+            return "AI-structured"
+        return "Written manually"
+
+
+def bump_patch_version(version_str: str) -> str:
+    m = re.match(r"^(v?)(\d+)\.(\d+)\.(\d+)(.*)$", (version_str or "").strip())
+    if not m:
+        return "v0.1.0"
+    prefix, major, minor, patch, suffix = m.groups()
+    return f"{prefix or 'v'}{major}.{minor}.{int(patch) + 1}{suffix}"
+
+
+def humanize_days_ago(target_date: date | None) -> str:
+    if not target_date:
+        return "No updates"
+    today = timezone.localdate()
+    diff = (today - target_date).days
+    if diff <= 0:
+        return "Today"
+    if diff == 1:
+        return "Yesterday"
+    if diff < 7:
+        return f"{diff}d ago"
+    if diff < 30:
+        return f"{max(1, diff // 7)}w ago"
+    return target_date.strftime("%b %d")
+
+
+class ProjectSerializer(serializers.ModelSerializer):
+    changelogs = serializers.SerializerMethodField()
+    updates_count = serializers.SerializerMethodField()
+    last_updated_label = serializers.SerializerMethodField()
+    days_active = serializers.SerializerMethodField()
+    next_version_suggestion = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Project
+        fields = [
+            "id",
+            "name",
+            "slug",
+            "monogram",
+            "color_theme",
+            "description",
+            "status",
+            "latest_version",
+            "next_version_suggestion",
+            "started_on",
+            "days_active",
+            "updates_count",
+            "last_updated_label",
+            "changelogs",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "slug",
+            "next_version_suggestion",
+            "days_active",
+            "updates_count",
+            "last_updated_label",
+            "changelogs",
+            "created_at",
+            "updated_at",
+        ]
+
+    def get_changelogs(self, obj: Project) -> list[dict]:
+        qs = obj.changelogs.all().order_by("-published_at", "-id")
+        return ProjectChangelogSerializer(qs, many=True).data
+
+    def get_updates_count(self, obj: Project) -> int:
+        return obj.changelogs.filter(is_draft=False).count()
+
+    def get_last_updated_label(self, obj: Project) -> str:
+        latest = obj.changelogs.filter(is_draft=False).order_by("-published_at", "-id").first()
+        return humanize_days_ago(latest.published_at if latest else obj.started_on)
+
+    def get_days_active(self, obj: Project) -> int:
+        return max(1, (timezone.localdate() - obj.started_on).days + 1)
+
+    def get_next_version_suggestion(self, obj: Project) -> str:
+        return bump_patch_version(obj.latest_version)
+
+
+class SettingsUpdateSerializer(serializers.Serializer):
+    first_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    last_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    email = serializers.EmailField(max_length=254, required=False)
+    timezone_name = serializers.CharField(max_length=64, required=False)
+    llm_provider = serializers.ChoiceField(choices=User.LLMProvider.choices, required=False)
+    llm_model = serializers.CharField(max_length=80, required=False)
+    llm_api_key = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    clear_api_key = serializers.BooleanField(required=False, default=False)
+    article_tone = serializers.ChoiceField(choices=User.ArticleTone.choices, required=False)
+    auto_sync_calendar = serializers.BooleanField(required=False)
+    onboarding_completed = serializers.BooleanField(required=False)
+
+    def validate_email(self, value: str) -> str:
+        normalized = value.strip().lower()
+        user = self.context["user"]
+        if User.objects.filter(email__iexact=normalized).exclude(pk=user.pk).exists():
+            raise serializers.ValidationError("Another account already uses this email.")
+        return normalized
