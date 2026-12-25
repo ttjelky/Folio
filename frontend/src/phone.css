@@ -570,7 +570,33 @@
     justify-content: space-between;
   }
 
-  .item-dialog__project {
-    grid-column: 1 / -1;
+  /* Dialogs: the buttons share one line, the points stand above them. */
+  .folio-dialog__actions {
+    gap: 8px;
+  }
+
+  .folio-dialog__actions :is(.btn-secondary-outline, .onb-continue-btn) {
+    padding-inline: 16px;
+  }
+
+  .item-dialog__score {
+    flex-basis: 100%;
+  }
+
+  .folio-dialog__row--version {
+    grid-template-columns: 92px minmax(0, 1fr);
+  }
+
+  .proj-manual-fields .folio-dialog__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The field opens the phone's own time picker, so it needs no icon. */
+  .settings-time {
+    padding-inline: 8px;
+  }
+
+  .settings-time::-webkit-calendar-picker-indicator {
+    display: none;
   }
 }

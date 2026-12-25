@@ -7784,3 +7784,15 @@ button.settings-row:focus-visible {
 a.parsed-action-pill {
   text-decoration: none;
 }
+
+.folio-dialog__row:has(.item-dialog__project) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.item-dialog__project {
+  grid-column: 1 / -1;
+}
+
+.log-search-input::-webkit-search-cancel-button {
+  filter: grayscale(1);
+}

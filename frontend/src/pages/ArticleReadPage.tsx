@@ -169,7 +169,7 @@ export default function ArticleReadPage({
                   {log.total_score.toFixed(1)} pts
                   <span className="reader-score-pill__delta">
                     {' '}
-                    · {amount(log.comparison)}
+                    · {log.comparison.points ? amount(log.comparison) : 'same'}
                   </span>
                 </span>
               </span>

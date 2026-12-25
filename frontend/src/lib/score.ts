@@ -57,7 +57,8 @@ function previousDayName(change: DayComparison, date: string): string {
 
 function short(change: Comparison, name: string): string {
   if (change.points === 0) return `Same as ${name}`
-  return `${amount(change)} vs ${name}`
+  // The date stays in one piece when the line wraps.
+  return `${amount(change)} vs ${name.replace(/ (?=\d)/, '\u00a0')}`
 }
 
 function long(change: Comparison, name: string, unit: string): string {
