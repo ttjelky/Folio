@@ -60,7 +60,10 @@ function DoneRow({ item, onToggle, onEdit, onRemove }: DoneRowProps) {
         </span>
         <span className={`done-pillar done-pillar--${item.pillar_theme}`}>
           <img src={getPillarGlyphSrc(item.pillar_theme)} alt="" />
-          {item.pillar_name} {item.pillar_weight.toFixed(1)}x
+          <span>
+            {item.pillar_name}
+            <span className="pillar-weight"> {item.pillar_weight.toFixed(1)}x</span>
+          </span>
         </span>
       </label>
       <ActionMenu
@@ -126,7 +129,7 @@ export function DumpFilled({
 
       <div className="today-cards" ref={cardsRef}>
         <article className="today-card today-card--article">
-          <div className="today-card__head">
+          <div className="today-card__head phone-hide">
             <p className="today-card__label">{articleLabel}</p>
           </div>
           <div className={`today-article__main ${thumbSrc ? '' : 'has-no-photo'}`}>

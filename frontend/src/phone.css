@@ -1,0 +1,572 @@
+/* ==========================================================================
+   PHONE — ONE QUIET LAYER
+   A small screen shows one frame around a thing, not a tile in a card in a
+   section; rows are parted by a hairline, and every number is said once.
+   Loaded last, so these rules win over the page styles without extra weight.
+   ========================================================================== */
+
+@media (max-width: 860px) {
+  :root {
+    --shadow-card: none;
+    --shadow-pill: none;
+  }
+
+  /* Weights live in Settings; here a pillar is its sign, name and colour. */
+  .pillar-weight,
+  .phone-hide,
+  .log-meta-pill {
+    display: none;
+  }
+
+  .ws-pillar-chip:not(.ws-pillar-chip--interactive) {
+    padding: 0;
+    border: 0;
+    background: none;
+    font-family: inherit;
+    font-size: 12px;
+  }
+
+  /* ---------- Dump ---------- */
+
+  /* Behind a filled day the desk is only cut-off pieces under the cards and the nav. */
+  .ws-page:has(.filled-center) .desk-stage {
+    visibility: hidden;
+  }
+
+  /* One row of tools: the pillars are set up in Settings. */
+  .dump-composer-left > :has(> .dump-pillars-selector) {
+    display: none;
+  }
+
+  .hero-studio-center :is(.dump-composer-toolbar, .dump-composer-left) {
+    flex-wrap: nowrap;
+  }
+
+  .dump-manual-btn {
+    border-color: transparent;
+    background: none;
+    white-space: nowrap;
+  }
+
+  .hero-studio-center .dump-manual-btn {
+    padding-inline: 4px;
+  }
+
+  .hero-studio-center .dump-composer-toolbar,
+  .hero-studio-center .dump-composer-left,
+  .hero-studio-center .dump-composer-right {
+    gap: 4px;
+  }
+
+  .today-list {
+    gap: 0;
+  }
+
+  .today-list__row + .today-list__row {
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .today-list label {
+    padding: 10px 44px 10px 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  .today-list label:hover {
+    background: none;
+  }
+
+  .done-pillar {
+    font-family: inherit;
+    font-size: 12px;
+  }
+
+  .done-score {
+    font-family: inherit;
+    font-size: 13px;
+  }
+
+  /* ---------- Dump: editing the day ---------- */
+
+  .checklist-task-card,
+  .manual-checklist-card .checklist-task-card {
+    padding: 12px 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  .checklist-task-card + .checklist-task-card {
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .checklist-task-card__meta {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 12px;
+  }
+
+  .checklist-task-card__meta .checklist-duration-mono {
+    order: 0;
+    flex-basis: auto;
+    margin-left: 0;
+    font-family: inherit;
+    font-size: 12px;
+  }
+
+  .gcal-event-preview {
+    display: none;
+  }
+
+  /* ---------- Calendar ---------- */
+
+  .cal-mobile-sync {
+    display: none;
+  }
+
+  .cal-mobile-arrows {
+    gap: 0;
+  }
+
+  .cal-mobile-arrow-btn {
+    border-color: transparent;
+    background: none;
+  }
+
+  .cal-mobile-dow {
+    font-family: inherit;
+  }
+
+  .cal-mobile-ribbon__text,
+  .cal-mobile-ribbon__text.has-score {
+    font-family: inherit;
+    font-weight: 500;
+    color: var(--ink-secondary);
+  }
+
+  /* Only a day with an entry has a shape, so the filled ones are what the eye finds. */
+  .cal-mobile-day {
+    border-color: transparent;
+    border-radius: 14px;
+  }
+
+  .cal-mobile-day.cal-cell--empty {
+    border-color: transparent;
+    background: none;
+  }
+
+  .cal-mobile-day.is-today {
+    border-color: transparent;
+  }
+
+  .cal-mobile-day.is-selected {
+    background: var(--ink-primary);
+  }
+
+  .cal-mobile-day__num {
+    min-width: 28px;
+    font-size: 17px;
+    line-height: 28px;
+    text-align: center;
+  }
+
+  .cal-mobile-day.is-today:not(.is-selected) .cal-mobile-day__num {
+    border-radius: var(--radius-pill);
+    background: var(--ink-primary);
+    color: #faf9f6;
+  }
+
+  .cal-mobile-day__pts {
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 18px;
+    opacity: 0.72;
+  }
+
+  .cal-bottom-sheet .cal-day-change {
+    font-weight: 500;
+    color: var(--ink-secondary);
+  }
+
+  .cal-bottom-sheet .cal-inspector-items__list {
+    gap: 0;
+  }
+
+  .cal-bottom-sheet .cal-task-tile {
+    padding: 11px 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  .cal-bottom-sheet .cal-task-tile + .cal-task-tile {
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  /* ---------- Log ---------- */
+
+  .log-search-filters {
+    gap: 8px 6px;
+  }
+
+  .log-filter-pill {
+    padding-inline: 11px;
+  }
+
+  .trajectory-card {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .trajectory-card__header {
+    gap: 6px 14px;
+  }
+
+  .trajectory-card__controls {
+    display: contents;
+  }
+
+  .trajectory-card__controls > .segmented {
+    margin-left: auto;
+  }
+
+  .trajectory-legend {
+    display: none;
+  }
+
+  .trajectory-legend--baseline {
+    order: 1;
+    width: 100%;
+    display: flex;
+    font-family: inherit;
+    font-weight: 500;
+  }
+
+  .progress-kpi-card {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    padding: 16px 0;
+    border: 0;
+    border-block: 1px solid var(--border-subtle);
+    border-radius: 0;
+    background: none;
+  }
+
+  .kpi-black-tile,
+  .kpi-light-tile {
+    grid-column: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    justify-content: flex-start;
+    gap: 2px;
+  }
+
+  .kpi-black-tile--calibrating {
+    grid-column: 1 / -1;
+    gap: 6px;
+  }
+
+  .kpi-black-tile__eyebrow,
+  .kpi-light-tile__eyebrow {
+    font-family: inherit;
+    font-size: 12px;
+    text-transform: lowercase;
+    color: var(--ink-secondary);
+  }
+
+  .kpi-black-tile__eyebrow::first-letter,
+  .kpi-light-tile__eyebrow::first-letter {
+    text-transform: uppercase;
+  }
+
+  .kpi-black-tile__eyebrow,
+  .kpi-light-tile__eyebrow {
+    display: block;
+  }
+
+  .kpi-black-tile__value,
+  .kpi-light-tile__value {
+    font-family: inherit;
+    font-weight: 600;
+    font-size: 24px;
+    color: var(--ink-primary);
+  }
+
+  .kpi-black-tile__unit,
+  .kpi-light-tile__unit,
+  .kpi-black-tile:not(.kpi-black-tile--calibrating) .kpi-black-tile__sub {
+    display: none;
+  }
+
+  .kpi-black-tile__sub,
+  .kpi-light-tile__sub {
+    font-size: 12px;
+    color: var(--ink-secondary);
+  }
+
+  .calibration-track {
+    background: #e4e0d8;
+  }
+
+  .calibration-track__fill {
+    background: var(--accent-growth-ink);
+  }
+
+  .log-month-header {
+    font-family: inherit;
+    text-transform: lowercase;
+  }
+
+  .log-month-header span {
+    display: block;
+  }
+
+  .log-month-header span::first-letter {
+    text-transform: uppercase;
+  }
+
+  .log-feed-list {
+    gap: 0;
+  }
+
+  .archive-row-card {
+    position: relative;
+    flex-direction: column;
+    align-items: stretch;
+    flex-wrap: nowrap;
+    gap: 4px;
+    padding: 16px 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  .archive-row-card + .archive-row-card {
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .archive-score-box,
+  .archive-score-box--above,
+  .archive-score-box--neutral {
+    width: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    justify-content: flex-start;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .archive-score-box :is(.archive-score-box__date, .archive-score-box__pace, .archive-score-box__pts) {
+    font-family: inherit;
+    font-size: 13px;
+  }
+
+  .archive-score-box__date {
+    text-transform: capitalize;
+  }
+
+  .archive-score-box .archive-score-box__pts {
+    order: 1;
+    margin-left: auto;
+    font-weight: 600;
+  }
+
+  .archive-entry-body {
+    flex-basis: auto;
+    padding-right: 40px;
+  }
+
+  .archive-entry-eyebrow,
+  .archive-entry-meta,
+  .archive-row-card .sample-tag,
+  .archive-read-btn {
+    display: none;
+  }
+
+  .archive-entry-excerpt {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+
+  .archive-row-card > .action-menu {
+    position: absolute;
+    top: 38px;
+    right: -8px;
+  }
+
+  /* ---------- Article ---------- */
+
+  .reader-topbar .reader-score-pill,
+  .reader-subtopic-num {
+    display: none;
+  }
+
+  .reader-hero-eyebrow {
+    font-family: inherit;
+    font-size: 13px;
+    text-transform: capitalize;
+  }
+
+  .reader-pillar-tags {
+    gap: 14px;
+  }
+
+  .reader-accomplished-card {
+    padding: 20px 0 0;
+    border: 0;
+    border-top: 1px solid var(--border-subtle);
+    border-radius: 0;
+    background: none;
+  }
+
+  .reader-accomplished-card__list {
+    gap: 0;
+  }
+
+  .reader-accomplished-row {
+    padding: 12px 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  .reader-accomplished-row + .reader-accomplished-row {
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  /* ---------- Editor ---------- */
+
+  .rich-toolbar {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    border-radius: var(--radius-pill);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .rich-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .rich-toolbar > * {
+    flex-shrink: 0;
+  }
+
+  /* The bar scrolls sideways, and what it is most used for must not be off its edge. */
+  .rich-toolbar__btn--ai {
+    order: -1;
+  }
+
+  .manual-sheet {
+    padding: 0 4px;
+    border: 0;
+    background: none;
+  }
+
+  .manual-heading-tag {
+    display: none;
+  }
+
+  /* ---------- Projects ---------- */
+
+  /* The list is a row to pick from; the chosen project tells the rest itself. */
+  .proj-sidebar {
+    flex-direction: row;
+    gap: 8px;
+    margin-inline: -16px;
+    padding-inline: 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .proj-sidebar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .proj-sidebar > * {
+    flex-shrink: 0;
+  }
+
+  .proj-card {
+    width: auto;
+    height: 46px;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 0 14px 0 8px;
+    border-radius: var(--radius-pill);
+  }
+
+  .proj-card.is-selected {
+    padding-right: 42px;
+  }
+
+  .proj-card__head {
+    width: auto;
+    padding-right: 0;
+  }
+
+  .proj-card__name {
+    font-size: 16px;
+  }
+
+  .proj-card__desc,
+  .proj-card__meta > :not(.proj-status-pill),
+  .proj-card__meta > .proj-status-pill--active,
+  .proj-card-wrap:not(:has(.is-selected)) .proj-card__corner {
+    display: none;
+  }
+
+  .proj-card__meta {
+    margin: 0;
+  }
+
+  .proj-card__corner {
+    top: 5px;
+    right: 5px;
+  }
+
+  .proj-add-slot {
+    width: auto;
+    height: 46px;
+    padding: 0 16px;
+    border-radius: var(--radius-pill);
+    white-space: nowrap;
+  }
+
+  .proj-hero-card {
+    padding: 4px 0 0;
+    border: 0;
+    background: none;
+  }
+
+  .proj-hero-monogram,
+  .proj-hero-card__identity .proj-lavender-version,
+  .proj-hero-card__meta,
+  .proj-composer-hint,
+  .changelog-mode-badge {
+    display: none;
+  }
+
+  .changelog-card:not(.is-draft) {
+    padding: 20px 0;
+    border: 0;
+    border-top: 1px solid var(--border-subtle);
+    border-radius: 0;
+    background: none;
+  }
+
+  .changelog-card__meta {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+}

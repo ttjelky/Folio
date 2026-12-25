@@ -292,7 +292,9 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                   : '—'}
                 <span className="kpi-light-tile__unit"> pts/day</span>
               </span>
-              <p className="kpi-light-tile__sub">
+              <p
+                className={`kpi-light-tile__sub ${summary.this_week.comparison ? '' : 'phone-hide'}`}
+              >
                 {summary.this_week.comparison
                   ? weekShort(summary.this_week.comparison, true)
                   : summary.this_week.scored_days > 0

@@ -644,8 +644,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                           wk.logged_days > 0 ? 'has-score' : ''
                         }`}
                       >
-                        {wk.week_label}
-                        {wk.scored_days > 0 ? ` · ${wk.avg_pts_per_day.toFixed(1)} pts/d` : ''}
+                        {wk.scored_days > 0 && `${wk.avg_pts_per_day.toFixed(1)} pts/day`}
                         {wk.comparison && ` · ${amount(wk.comparison)}`}
                       </span>
                       <div className="cal-mobile-days-row">
@@ -665,12 +664,9 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                             >
                               <span className="cal-mobile-day__num">{d.day}</span>
                               {d.log && (
-                                <>
-                                  <span className="cal-mobile-day__title">{d.log.day_title}</span>
-                                  <span className="cal-mobile-day__pts">
-                                    {d.log.total_score.toFixed(1)}
-                                  </span>
-                                </>
+                                <span className="cal-mobile-day__pts">
+                                  {d.log.total_score.toFixed(1)}
+                                </span>
                               )}
                             </button>
                           )
@@ -692,7 +688,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                   head={
                     <>
                       <span className="cal-inspector-date">{formatInspectorDate(cell.date)}</span>
-                      {selectedLog && (
+                      {selectedLog && selectedLog.day_type !== 'normal' && (
                         <span
                           className={`cal-growth-badge cal-growth-badge--${selectedLog.pace.state}`}
                         >
@@ -710,9 +706,6 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                         {selectedLog.comparison &&
                           ` · ${dayShort(selectedLog.comparison, cell.date)}`}
                       </p>
-                      {selectedLog.excerpt && (
-                        <p className="cal-inspector-excerpt">{selectedLog.excerpt}</p>
-                      )}
                       <div className="cal-inspector-items__list">
                         {selectedLog.items.map((item, idx) => (
                           <ItemTile key={item.id ?? idx} item={item} />

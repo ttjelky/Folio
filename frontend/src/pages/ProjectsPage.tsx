@@ -533,7 +533,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                         id="proj-ai-dump-input"
                         className="proj-composer-textarea"
                         rows={3}
-                        placeholder='Dump raw update notes here — e.g. "Added Projects devlog page, unified calendar card heights, and hooked up dual authoring mode for manual Markdown or AI patch notes..."'
+                        placeholder="What changed? Rough notes are enough, for example: added the devlog page, fixed the login."
                         value={rawDumpNotes}
                         onChange={(e) => setRawDumpNotes(e.target.value)}
                       />

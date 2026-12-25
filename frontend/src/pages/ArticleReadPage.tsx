@@ -26,14 +26,13 @@ function formatMonthBreadcrumb(isoDate: string, entryNumber: number): string {
   return `${monthYear}  /  Entry #${String(entryNumber).padStart(3, '0')}`
 }
 
-function formatHeroEyebrow(isoDate: string, entryNumber: number, readMins: number): string {
-  const full = formatDate(isoDate, {
+function formatHeroDate(isoDate: string): string {
+  return formatDate(isoDate, {
     weekday: 'long',
     month: 'long',
     day: 'numeric',
     year: 'numeric',
   }).toUpperCase()
-  return `${full} · ENTRY #${String(entryNumber).padStart(3, '0')} · ${readMins} MIN READ`
 }
 
 
@@ -256,7 +255,11 @@ export default function ArticleReadPage({
           <article className="reader-editorial-col" data-node-id="55:130">
             <header className="reader-hero-header" data-node-id="55:131">
               <p className="reader-hero-eyebrow" data-node-id="55:132">
-                {formatHeroEyebrow(log.date, log.entry_number, log.read_time_mins)}
+                {formatHeroDate(log.date)}
+                <span className="phone-hide">
+                  {' '}
+                  · ENTRY #{String(log.entry_number).padStart(3, '0')} · {log.read_time_mins} MIN READ
+                </span>
               </p>
               <h1 className="reader-display-title" data-node-id="55:133">
                 {log.day_title || 'Evening Entry'}

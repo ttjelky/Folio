@@ -114,7 +114,9 @@ export function PillarChip({
         ? 'asset-box--7'
         : 'asset-box--6-5'
   const displayLabel = shortName && name === 'Engineering' ? 'Eng' : name
-  const weightSuffix = typeof weight === 'number' ? ` ${weight.toFixed(1)}x` : ''
+  const weightSuffix = typeof weight === 'number' && (
+    <span className="pillar-weight"> {weight.toFixed(1)}x</span>
+  )
 
   if (onClick) {
     return (

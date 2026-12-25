@@ -7319,6 +7319,7 @@ button.settings-row:focus-visible {
   }
 
   .cal-mobile-ribbon__text {
+    min-height: 14px;
     padding-left: 4px;
     font-family: var(--font-mono);
     font-weight: 500;
@@ -7367,45 +7368,12 @@ button.settings-row:focus-visible {
     line-height: 20px;
   }
 
-  .cal-mobile-day__title {
-    width: 100%;
-    margin-block: auto;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
-    overflow: hidden;
-    font-size: 10px;
-    font-weight: 500;
-    line-height: 12px;
-    letter-spacing: -0.02em;
-    text-align: center;
-    hyphens: auto;
-    overflow-wrap: anywhere;
-  }
-
   .cal-mobile-day__pts {
     margin-top: auto;
     font-family: var(--font-mono);
     font-size: 11px;
     font-weight: 500;
     line-height: 14px;
-  }
-
-  /* No room for the name: the number and the points stay. */
-  @container (max-height: 98px) {
-    .cal-mobile-day__title {
-      display: none;
-    }
-  }
-
-  @container (min-width: 600px) {
-    .cal-mobile-day__title {
-      padding-inline: 6px;
-      font-size: 13px;
-      line-height: 16px;
-      letter-spacing: 0;
-    }
   }
 
   .cal-bottom-sheet {
@@ -7568,19 +7536,7 @@ button.settings-row:focus-visible {
     font-size: 12px;
   }
 
-  /* Pillar and menu on one line, the details under them. */
-  .checklist-task-card__meta {
-    flex-wrap: wrap;
-    row-gap: 2px;
-  }
-
   .checklist-task-card__meta > .action-menu {
     margin-left: auto;
-  }
-
-  .checklist-task-card__meta .checklist-duration-mono {
-    order: 1;
-    flex-basis: 100%;
-    text-align: left;
   }
 }
