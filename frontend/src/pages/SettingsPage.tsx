@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { Modal } from '../components/Modal'
 import { LoadError, PageSkeleton } from '../components/PageState'
@@ -8,12 +8,15 @@ import { Switch } from '../components/Switch'
 import { WorkspaceNav } from '../components/WorkspaceNav'
 import type { FolioUser } from '../lib/authApi'
 import { browserTimezone, currentZoneName } from '../lib/dates'
+import { forgetUser } from '../lib/draftStore'
 import { askConfirm, toast, toastError } from '../lib/feedback'
 import {
   createPillar,
+  deleteAccount,
   deletePillar,
   disconnectGoogleCalendar,
   fetchSettings,
+  importNotebook,
   loadDemoNotebook,
   removeSampleNotebook,
   updatePillar,
@@ -23,6 +26,7 @@ import {
   type SettingsResponse,
 } from '../lib/folioApi'
 import { goToGoogle } from '../lib/google'
+import { forgetPush, pushState, turnPushOff, turnPushOn, type PushState } from '../lib/push'
 
 interface SettingsPageProps {
   user: FolioUser
@@ -36,7 +40,7 @@ type Tone = 'editorial' | 'concise' | 'reflective'
 
 type Editing =
   | { kind: 'pillar'; pillar: Pillar | null }
-  | { kind: 'name' | 'email' | 'timezone' | 'ai' }
+  | { kind: 'name' | 'email' | 'timezone' | 'ai' | 'github' | 'delete' }
 
 const MAX_PILLARS = 8
 
@@ -71,6 +75,10 @@ function zoneLabel(zone: string): string {
   return zone.replaceAll('_', ' ')
 }
 
+function count(n: number, one: string): string {
+  return `${n} ${one}${n === 1 ? '' : 's'}`
+}
+
 /** Every setting is one row with its value; pressing the row opens only that setting. */
 export default function SettingsPage({
   user,
@@ -89,6 +97,14 @@ export default function SettingsPage({
 
   const [togglingCal, setTogglingCal] = useState(false)
   const [changingSamples, setChangingSamples] = useState(false)
+  const [push, setPush] = useState<PushState>('unavailable')
+  const [changingReminder, setChangingReminder] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const importRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    void pushState().then(setPush, () => {})
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -125,6 +141,47 @@ export default function SettingsPage({
       await save(input)
     } catch (err) {
       toastError(err, 'Unable to save this setting.')
+    }
+  }
+
+  const handlePush = async (on: boolean) => {
+    setChangingReminder(true)
+    try {
+      await (on ? turnPushOn(user.push_key) : turnPushOff())
+      return true
+    } catch (err) {
+      toastError(err, 'Unable to change notifications on this device.')
+      return false
+    } finally {
+      setPush(await pushState().catch(() => 'unavailable' as const))
+      setChangingReminder(false)
+    }
+  }
+
+  const handleReminder = async (on: boolean) => {
+    // Without email this device is the only way to be reached.
+    if (on && !user.email_available && push !== 'on' && !(await handlePush(true))) return
+    await saveNow({ reminder_time: on ? '20:30' : null })
+  }
+
+  const handleImport = async (file: File) => {
+    setImporting(true)
+    try {
+      const added = await importNotebook(file)
+      await refresh()
+      const parts = [
+        added.days && count(added.days, 'day'),
+        added.projects && count(added.projects, 'project'),
+        added.updates && count(added.updates, 'update'),
+      ].filter(Boolean)
+      toast(
+        (parts.length ? `Added ${parts.join(', ')}.` : 'Nothing new in this file.') +
+          (added.skipped_days ? ` ${count(added.skipped_days, 'day')} you already have stayed as they are.` : ''),
+      )
+    } catch (err) {
+      toastError(err, 'Unable to read this file.')
+    } finally {
+      setImporting(false)
     }
   }
 
@@ -211,6 +268,7 @@ export default function SettingsPage({
   const hasSamples = stats !== null && stats.sample_logs_count + stats.sample_projects_count > 0
   const provider = PROVIDERS.find((p) => p.value === user.llm_provider) ?? PROVIDERS[0]
   const timezone = user.timezone_name || browserTimezone()
+  const canRemind = user.email_available || push === 'on' || push === 'off'
   const dialogProps = { open: dialogOpen, onClose: closeDialog }
 
   return (
@@ -326,11 +384,13 @@ export default function SettingsPage({
               <Row
                 label="Evening reminder"
                 hint={
-                  !user.email_available
-                    ? 'This server cannot send email yet.'
-                    : user.reminder_time
-                      ? undefined
-                      : 'An email when the day is still empty.'
+                  user.reminder_time
+                    ? undefined
+                    : canRemind
+                      ? 'When the day is still empty.'
+                      : push === 'blocked'
+                        ? 'Notifications for Folio are blocked in this browser.'
+                        : 'On a phone, add Folio to the home screen and open it from there.'
                 }
               >
                 {user.reminder_time && (
@@ -350,14 +410,68 @@ export default function SettingsPage({
                 <Switch
                   label="Evening reminder"
                   checked={Boolean(user.reminder_time)}
-                  disabled={!user.email_available && !user.reminder_time}
-                  onChange={(on) => void saveNow({ reminder_time: on ? '20:30' : null })}
+                  disabled={changingReminder || (!canRemind && !user.reminder_time)}
+                  onChange={(on) => void handleReminder(on)}
                 />
               </Row>
+              {user.reminder_time && user.email_available && (
+                <Row label="Remind by email">
+                  <Switch
+                    label="Remind by email"
+                    checked={user.reminder_by_email}
+                    onChange={(reminder_by_email) => void saveNow({ reminder_by_email })}
+                  />
+                </Row>
+              )}
+              {user.reminder_time && push !== 'unavailable' && (
+                <Row
+                  label="Remind on this device"
+                  hint={
+                    push === 'blocked'
+                      ? 'Notifications for Folio are blocked in this browser.'
+                      : undefined
+                  }
+                >
+                  <Switch
+                    label="Remind on this device"
+                    checked={push === 'on'}
+                    disabled={changingReminder || push === 'blocked'}
+                    onChange={(on) => void handlePush(on)}
+                  />
+                </Row>
+              )}
+              <Row
+                label="GitHub token"
+                hint="Only for commits of private repositories."
+                value={user.has_github_token ? 'Saved' : 'Add'}
+                onClick={() => edit({ kind: 'github' })}
+              />
               <Row label="Your data" hint="All days and projects as Markdown and JSON.">
                 <a className="parsed-action-pill" href="/api/settings/export/" download>
                   Download
                 </a>
+              </Row>
+              <Row label="Bring days back" hint="From a file you downloaded here. Nothing you have is replaced.">
+                <input
+                  ref={importRef}
+                  type="file"
+                  accept=".zip,application/zip"
+                  aria-label="File from Folio"
+                  hidden
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    e.target.value = ''
+                    if (file) void handleImport(file)
+                  }}
+                />
+                <button
+                  type="button"
+                  className="parsed-action-pill"
+                  disabled={importing}
+                  onClick={() => importRef.current?.click()}
+                >
+                  {importing ? 'Reading…' : 'Choose file'}
+                </button>
               </Row>
               <Row
                 label="Sample data"
@@ -378,13 +492,14 @@ export default function SettingsPage({
               </Row>
             </Section>
 
-            <button
-              type="button"
-              className="btn-secondary-outline settings-signout-btn"
-              onClick={() => void onLogout()}
-            >
-              Sign out
-            </button>
+            <div className="settings-leave">
+              <button type="button" className="btn-secondary-outline" onClick={() => void onLogout()}>
+                Sign out
+              </button>
+              <button type="button" className="text-btn" onClick={() => edit({ kind: 'delete' })}>
+                Delete account
+              </button>
+            </div>
           </main>
         )}
       </div>
@@ -401,6 +516,36 @@ export default function SettingsPage({
       )}
       {editing?.kind === 'ai' && (
         <AiDialog key={dialogKey} {...dialogProps} user={user} onSave={save} />
+      )}
+      {editing?.kind === 'delete' && (
+        <DeleteAccountDialog key={dialogKey} {...dialogProps} user={user} />
+      )}
+      {editing?.kind === 'github' && (
+        <FieldDialog
+          key={dialogKey}
+          {...dialogProps}
+          title="GitHub token"
+          copy={
+            user.has_github_token
+              ? 'A token is saved. Paste a new one, or save an empty field to remove it.'
+              : 'A fine-grained token that may read Contents of your repositories is enough.'
+          }
+          initial=""
+          onSave={(github_token) => save({ github_token })}
+        >
+          {(value, setValue) => (
+            <input
+              type="password"
+              className="auth-input"
+              aria-label="GitHub token"
+              autoComplete="off"
+              maxLength={255}
+              data-autofocus
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+            />
+          )}
+        </FieldDialog>
       )}
       {editing?.kind === 'name' && (
         <FieldDialog
@@ -590,6 +735,70 @@ function FieldDialog({
     >
       {copy && <p className="folio-dialog__copy">{copy}</p>}
       {children(value, setValue)}
+    </Modal>
+  )
+}
+
+function DeleteAccountDialog({ open, onClose, user }: DialogProps & { user: FolioUser }) {
+  const [confirm, setConfirm] = useState('')
+  const [deleting, setDeleting] = useState(false)
+
+  const handleSubmit = async () => {
+    setDeleting(true)
+    try {
+      await deleteAccount(confirm)
+    } catch (err) {
+      toastError(err, 'Unable to delete the account.')
+      setDeleting(false)
+      return
+    }
+    await forgetPush()
+    forgetUser(user.id)
+    // A fresh page keeps nothing of the account in memory either.
+    window.location.assign('/')
+  }
+
+  return (
+    <Modal
+      open={open}
+      title="Delete your account?"
+      onClose={onClose}
+      onSubmit={() => void handleSubmit()}
+      saving={deleting}
+      doneLabel="Deleted"
+      actions={
+        <>
+          <button type="button" className="btn-secondary-outline" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="onb-continue-btn is-danger" disabled={deleting || !confirm}>
+            Delete everything
+          </button>
+        </>
+      }
+    >
+      <p className="folio-dialog__copy">
+        All your days, projects and settings will be deleted. This cannot be undone, so{' '}
+        <a href="/api/settings/export/" download>
+          download a copy
+        </a>{' '}
+        first. Events in your Google Calendar stay there.
+      </p>
+      <div className="auth-field">
+        <label className="auth-label" htmlFor="delete-confirm">
+          {user.has_password ? 'Your password' : 'Type your email to confirm'}
+        </label>
+        <input
+          id="delete-confirm"
+          type={user.has_password ? 'password' : 'email'}
+          className="auth-input"
+          autoComplete={user.has_password ? 'current-password' : 'off'}
+          required
+          data-autofocus
+          value={confirm}
+          onChange={(e) => setConfirm(e.target.value)}
+        />
+      </div>
     </Modal>
   )
 }

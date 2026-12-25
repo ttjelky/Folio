@@ -8,7 +8,7 @@ const SOURCE_LABELS: Record<string, string> = {
   anthropic: 'Written by Claude',
 }
 
-export function describeSource(log: DailyLog): string {
+export function describeSource(log: Pick<DailyLog, 'authoring_mode' | 'synthesis_source'>): string {
   if (log.authoring_mode === 'manual') return 'Written by you'
   return SOURCE_LABELS[log.synthesis_source] ?? 'Structured from your notes'
 }

@@ -41,3 +41,16 @@ export function loadLastUser(): FolioUser | null {
     return null
   }
 }
+
+/** After the account is deleted nothing of it may stay in this browser. */
+export function forgetUser(userId: number) {
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (key === LAST_USER || (key.startsWith('folio:') && key.includes(`:${userId}:`))) {
+        localStorage.removeItem(key)
+      }
+    }
+  } catch {
+    // Storage that cannot be read holds nothing.
+  }
+}

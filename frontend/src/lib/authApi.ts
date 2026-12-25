@@ -19,6 +19,12 @@ export interface FolioUser {
   email_available: boolean
   /** "20:30" in the user's time zone; null when there is no evening reminder. */
   reminder_time: string | null
+  reminder_by_email: boolean
+  /** Public key of this server for notifications (lib/push.ts). */
+  push_key: string
+  has_github_token: boolean
+  /** False for an account that only signs in with Google. */
+  has_password: boolean
   date_joined: string
 }
 

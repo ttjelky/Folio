@@ -2222,15 +2222,69 @@ dialog::backdrop {
 }
 
 .dump-composer-input-row {
-  position: relative;
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
+  flex-direction: column;
+  gap: 14px;
   width: 100%;
   flex: 1 1 auto;
   min-height: 0;
   /* The card changes its height smoothly; the text is already at its new size by then. */
   overflow: hidden;
+}
+
+.dump-composer-field {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* Lines kept during the day: they lie above the text they will be joined with. */
+.day-notes {
+  flex: 0 0 auto;
+  max-height: 30vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  list-style: none;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.day-notes li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+}
+
+.day-notes time {
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.day-notes span {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.day-notes button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--ink-secondary);
+  transition: background-color 0.15s ease;
+}
+
+.day-notes button:hover:not(:disabled) {
+  background: var(--bg-subtle);
 }
 
 /* The yellow bar is the text cursor: it follows the insertion point and blinks. */
@@ -2483,6 +2537,21 @@ dialog::backdrop {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.dump-keep-btn {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink-primary);
+  transition: background-color 0.15s ease;
+}
+
+.dump-keep-btn:hover:not(:disabled) {
+  background: var(--bg-subtle);
 }
 
 .dump-word-count {
@@ -6322,8 +6391,11 @@ button.settings-row:focus-visible {
   color: var(--ink-secondary);
 }
 
-.settings-signout-btn {
-  align-self: center;
+.settings-leave {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
 }
 
 .settings-choice {
@@ -7743,6 +7815,62 @@ button.settings-row:focus-visible {
 .week-balance__quiet {
   grid-column: 2 / -1;
   color: var(--ink-secondary);
+}
+
+.year-review__years {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.year-review__title {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.year-review__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 14px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.year-review__list li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.year-review__list li > span:first-child {
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+.folio-dialog__copy a,
+.year-review__list a {
+  color: var(--ink-primary);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+
+.year-review__list--projects {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.year-review__list--projects li > span:first-child {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  color: inherit;
+}
+
+.log-earlier-btn {
+  align-self: center;
+  padding: 12px 16px;
 }
 
 /* ---------- Answer in the log ---------- */

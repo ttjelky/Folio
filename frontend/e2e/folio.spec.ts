@@ -166,3 +166,72 @@ test('the reminder is saved and a password link can be asked for', async ({ page
   await page.getByRole('button', { name: 'Email me a link' }).click()
   await expect(page.getByRole('status')).toContainText('the link is on its way')
 })
+
+test('notes kept during the day become one entry, and regenerating keeps edits', async ({ page }) => {
+  await start(page)
+  await page.goto(`/app?date=${await emptyDay(page)}`)
+  const field = page.getByLabel('Evening brain-dump')
+  for (const line of ['Fixed the login bug.', 'Ran 5km.']) {
+    await field.fill(line)
+    await page.getByRole('button', { name: 'Keep', exact: true }).click()
+    await expect(page.locator('.day-notes li').filter({ hasText: line })).toBeVisible()
+    await expect(field).toHaveValue('')
+  }
+  await page.reload()
+  await expect(page.locator('.day-notes li')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Turn into an article' }).click()
+  await expect(page.locator('.today-card .today-list__row')).toHaveCount(2)
+  await expect(page.locator('.day-notes')).toHaveCount(0)
+
+  // Everything about the day, as the server has it.
+  const kept = await page.evaluate(async () => {
+    const token = document.cookie.match(/csrftoken=([^;]+)/)![1]
+    const send = async (url: string, method: string, body: object = {}) =>
+      (
+        await fetch(url, {
+          method,
+          headers: { 'X-CSRFToken': token, 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+      ).json()
+    const date = new URLSearchParams(location.search).get('date')
+    const { log } = await (await fetch(`/api/logs/by-date/${date}/`)).json()
+    await send(`/api/logs/${log.id}/items/${log.items[0].id}/`, 'PATCH', { title: 'Login works' })
+    const titles = (day: { items: Array<{ title: string }> }) => day.items.map((item) => item.title)
+    const again = titles(await send(`/api/logs/${log.id}/regenerate/`, 'POST'))
+    const restored = titles(await send(`/api/logs/${log.id}/restore/`, 'POST'))
+    return { again, restored }
+  })
+  expect(kept.again).toEqual(['Login works', 'Ran 5km'])
+  expect(kept.restored).toEqual(kept.again)
+})
+
+test('the log looks back at a year', async ({ page }) => {
+  await start(page)
+  await page.goto('/app/log')
+  await page.getByRole('button', { name: 'Your year' }).click()
+  const dialog = page.getByRole('dialog', { name: /^Your \d{4}$/ })
+  await expect(dialog).toContainText('Where the effort went')
+  await dialog.getByRole('button', { name: 'Done' }).click()
+  await expect(dialog).toBeHidden()
+})
+
+test('a downloaded copy comes back and an account can be deleted', async ({ page }) => {
+  const email = await start(page)
+  await page.goto('/app/settings')
+  const copy = await page.request.get('/api/settings/export/')
+  await page
+    .getByLabel('File from Folio')
+    .setInputFiles({ name: 'folio.zip', mimeType: 'application/zip', buffer: await copy.body() })
+  await expect(page.getByText('you already have stayed as they are')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Delete account' }).click()
+  await page.getByLabel('Your password').fill('QuietNotebook!2026')
+  await page.getByRole('button', { name: 'Delete everything' }).click()
+  await page.waitForURL('/')
+  await page.goto('/login')
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill('QuietNotebook!2026')
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(page).toHaveURL(/login/)
+})

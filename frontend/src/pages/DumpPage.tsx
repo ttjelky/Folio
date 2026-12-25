@@ -15,6 +15,7 @@ import { RichText } from '../components/RichText'
 import { AutoTextarea } from '../components/AutoTextarea'
 import { Segmented } from '../components/Segmented'
 import { useWeekDialog } from '../components/WeekDialog'
+import { useYearDialog } from '../components/YearDialog'
 import { PillarChip, WorkspaceNav } from '../components/WorkspaceNav'
 import type { FolioUser } from '../lib/authApi'
 import { currentHour, formatDate, todayIso } from '../lib/dates'
@@ -27,18 +28,23 @@ import {
   ApiError,
   appendToDailyLog,
   deleteChecklistItem,
+  deleteDayNote,
+  fetchDayNotes,
   fetchLogByDate,
   fetchLookBack,
   fetchPillars,
   fetchProjects,
+  keepDayNote,
   parseBrainDump,
   regenerateDailyLog,
+  restoreDailyLog,
   syncLogToCalendar,
   updateChecklistItem,
   updateDailyLog,
   type ArticleBlock,
   type ChecklistItem,
   type DailyLog,
+  type DayNote,
   type DayType,
   type LookBack,
   type Pillar,
@@ -129,6 +135,10 @@ export default function DumpPage({
   const [projects, setProjects] = useState<Project[]>([])
   const [lookBack, setLookBack] = useState<LookBack | null>(null)
   const { openWeek, weekDialog } = useWeekDialog(onNavigate)
+  const { openYear, yearDialog } = useYearDialog(onNavigate)
+  /** Quick lines of this day that no entry has taken in yet. */
+  const [notes, setNotes] = useState<DayNote[]>([])
+  const [keeping, setKeeping] = useState(false)
   /** It is not known then whether the day already has an entry. */
   const [loadedOffline, setLoadedOffline] = useState(false)
   /** Notes of this day that wait for a connection. */
@@ -185,6 +195,62 @@ export default function DumpPage({
     if (!targetDate) fetchLookBack(controller.signal).then(setLookBack).catch(() => {})
     return () => controller.abort()
   }, [targetDate, reloadCount])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchDayNotes(activeDate, controller.signal)
+      .then(setNotes)
+      .catch((err) => {
+        if (!controller.signal.aborted && !isOffline(err)) toastError(err, 'Unable to load your kept notes.')
+      })
+    return () => controller.abort()
+  }, [activeDate, reloadCount])
+
+  const typed = mode === 'filled' ? additionText : draftText
+
+  const handleKeep = async () => {
+    const text = typed.trim()
+    if (!text || keeping || parsing) return
+    setKeeping(true)
+    try {
+      const note = await keepDayNote(activeDate, text)
+      setNotes((prev) => [...prev, note])
+      // Something may have been typed meanwhile.
+      const rest = (now: string) => (now.trim().startsWith(text) ? now.trim().slice(text.length).trim() : now)
+      if (mode === 'filled') setAdditionText(rest)
+      else {
+        setDraftText(rest)
+        saveDraft(user.id, activeDate, '')
+      }
+    } catch (err) {
+      toastError(err, 'Unable to keep this note.')
+    } finally {
+      setKeeping(false)
+    }
+  }
+
+  const handleRemoveNote = async (note: DayNote) => {
+    try {
+      await deleteDayNote(note.id)
+    } catch (err) {
+      toastError(err, 'Unable to remove this note.')
+      return
+    }
+    setNotes((prev) => prev.filter((other) => other.id !== note.id))
+    const putBack = async () => {
+      try {
+        const again = await keepDayNote(note.date, note.text)
+        setNotes((prev) => [...prev, again])
+      } catch (err) {
+        toastError(err, 'Unable to put this note back.')
+      }
+    }
+    toast('Note removed.', 'info', { label: 'Undo', onClick: () => void putBack() })
+  }
+
+  /** What goes to the AI: the kept notes in their order, then what is in the field. */
+  const withNotes = (text: string) => [...notes.map((note) => note.text), text].filter(Boolean).join('\n')
+  const noteIds = notes.map((note) => note.id)
 
   // Sent notes change this day. What is being written now moves on to the field for additions.
   const showsOldDay = !playing && (mode === 'write' || (mode === 'filled' && !additionText.trim()))
@@ -289,9 +355,10 @@ export default function DumpPage({
   }
 
   const handleParseSubmit = async (overwrite = false) => {
-    if (!draftText.trim() || parsing) return
-    const words = draftText.trim()
-    if (loadedOffline && keepForLater(user.id, activeDate, words)) {
+    const own = draftText.trim()
+    if ((!own && notes.length === 0) || parsing || keeping) return
+    const words = withNotes(own)
+    if (loadedOffline && own && keepForLater(user.id, activeDate, own)) {
       changeDraft('')
       setWaiting(waitingText(user.id, activeDate))
       void sendWaiting(user.id)
@@ -305,6 +372,7 @@ export default function DumpPage({
           date: activeDate,
           day_type: log?.day_type ?? 'normal',
           overwrite,
+          note_ids: noteIds,
         }).then((parsed) => {
           // The entry exists from now on, even if the user has left the page.
           saveDraft(user.id, activeDate, '')
@@ -313,6 +381,8 @@ export default function DumpPage({
         summary: (parsed) => describeNew(parsed.log.items, false),
         onAnswer: (parsed) => {
           setLog(parsed.log)
+          setDraftText(parsed.log.raw_brain_dump)
+          setNotes([])
           setMode('filled')
           setArticleTab('article')
           return { from: 0, points: parsed.log.items.map((item) => item.points) }
@@ -333,25 +403,28 @@ export default function DumpPage({
         if (confirmed) await handleParseSubmit(true)
         return
       }
-      if (keepOffline(err, words)) return changeDraft('')
+      // Kept notes are on the server already, so only the rest has to wait.
+      if (own && keepOffline(err, own)) return changeDraft('')
       toastError(err, 'Unable to structure your notes.')
     }
   }
 
   const handleAppendSubmit = async () => {
-    if (!log || !additionText.trim() || parsing) return
-    const words = additionText.trim()
+    const own = additionText.trim()
+    if (!log || (!own && notes.length === 0) || parsing || keeping) return
+    const words = withNotes(own)
     const known = new Set(log.items.map((item) => item.id))
     const newItems = (updated: DailyLog) => updated.items.filter((item) => !known.has(item.id))
     try {
       const { answer: updated, told } = await playAnswer({
         words,
-        answer: appendToDailyLog(log.id, words),
+        answer: appendToDailyLog(log.id, words, noteIds),
         summary: (answer) => describeNew(newItems(answer), true),
         onAnswer: (answer) => {
           setLog(answer)
           setDraftText(answer.raw_brain_dump)
           setAdditionText('')
+          setNotes([])
           const points = newItems(answer).map((item) => item.points)
           return { from: answer.total_score - points.reduce((sum, value) => sum + value, 0), points }
         },
@@ -361,7 +434,7 @@ export default function DumpPage({
       else if (!told) toast(`${describeNew(newItems(updated), true)}.`)
       syncAutomatically(updated.id)
     } catch (err) {
-      if (keepOffline(err, words)) return setAdditionText('')
+      if (own && keepOffline(err, own)) return setAdditionText('')
       toastError(err, 'Unable to add to this entry.')
     }
   }
@@ -388,7 +461,7 @@ export default function DumpPage({
     if (log.authoring_mode === 'manual') {
       const confirmed = await askConfirm({
         title: 'Replace your own article?',
-        body: 'You wrote this article yourself. Regenerating replaces its text and checklist.',
+        body: 'You wrote this article yourself. Regenerating replaces its text; the items you changed stay.',
         confirmLabel: 'Regenerate',
         danger: true,
       })
@@ -400,13 +473,27 @@ export default function DumpPage({
       setLog(updated)
       setDraftText(updated.raw_brain_dump)
       setArticleTab('article')
-      if (updated.notice) showNotice(updated.notice)
-      else toast('Article and checklist rebuilt from your notes.')
+      showNotice(updated.notice)
+      toast('Rebuilt from your notes. The items you changed stayed.', 'done', {
+        label: 'Undo',
+        onClick: () => void handleRestore(log.id),
+      })
       syncEditsSoon(log.id)
     } catch (err) {
       toastError(err, 'Unable to regenerate this entry.')
     } finally {
       setRegenerating(false)
+    }
+  }
+
+  const handleRestore = async (logId: number) => {
+    try {
+      const restored = await restoreDailyLog(logId)
+      setLog(restored)
+      setDraftText(restored.raw_brain_dump || restored.article_markdown)
+      syncEditsSoon(logId)
+    } catch (err) {
+      toastError(err, 'Unable to put the entry back.')
     }
   }
 
@@ -565,15 +652,32 @@ export default function DumpPage({
 
   const isToday = activeDate === todayIso()
   const waitingNote = waiting && 'Your notes are kept here and will be sent once you are online'
-  const { week_start: weekStart = null, memory = null } = lookBack ?? {}
-  const lookBackLine = isToday && (weekStart || memory) && (
+  // One line only: what is waiting comes before what is over.
+  const lookBackTo = !lookBack
+    ? null
+    : lookBack.notes_date
+      ? {
+          label: `Notes from ${formatDate(lookBack.notes_date, { weekday: 'long', month: 'short', day: 'numeric' })} are waiting`,
+          open: () => onNavigate(`/app?date=${lookBack.notes_date}`),
+        }
+      : lookBack.year
+        ? { label: `Look back at ${lookBack.year}`, open: () => openYear(lookBack.year!) }
+        : lookBack.week_start
+          ? { label: 'Look back at your week', open: () => openWeek(lookBack.week_start!) }
+          : lookBack.memory
+            ? {
+                label: `${lookBack.memory.label}: ${lookBack.memory.day_title}`,
+                open: () => onNavigate(`/app/articles/${lookBack.memory!.id}`),
+              }
+            : null
+  const lookBackLine = isToday && lookBackTo && (
     <button
       type="button"
       className="text-btn hero-look-back"
       disabled={playing}
-      onClick={() => (weekStart ? openWeek(weekStart) : onNavigate(`/app/articles/${memory!.id}`))}
+      onClick={lookBackTo.open}
     >
-      {weekStart ? 'Look back at your week' : `${memory!.label}: ${memory!.day_title}`}
+      {lookBackTo.label}
     </button>
   )
   const pageClass = {
@@ -633,6 +737,10 @@ export default function DumpPage({
               pillars={pillars}
               onNavigate={onNavigate}
               onBigChange={setWritingBig}
+              notes={notes}
+              keeping={keeping}
+              onKeep={() => void handleKeep()}
+              onRemoveNote={(note) => void handleRemoveNote(note)}
             >
               <button
                 type="button"
@@ -695,6 +803,10 @@ export default function DumpPage({
               pillars={pillars}
               onNavigate={onNavigate}
               onBigChange={setWritingBig}
+              notes={notes}
+              keeping={keeping}
+              onKeep={() => void handleKeep()}
+              onRemoveNote={(note) => void handleRemoveNote(note)}
             >
               <button
                 type="button"
@@ -1034,6 +1146,7 @@ export default function DumpPage({
         onSave={handleSaveItem}
       />
       {weekDialog}
+      {yearDialog}
     </div>
   )
 }

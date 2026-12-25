@@ -8,6 +8,7 @@ import { setUserTimezone } from './lib/dates'
 import { getLeaveGuard, toastError } from './lib/feedback'
 import { reportGoogleResult } from './lib/google'
 import { sendWaiting } from './lib/outbox'
+import { forgetPush } from './lib/push'
 import ArticleReadPage from './pages/ArticleReadPage'
 import AuthPage from './pages/AuthPage'
 import CalendarPage from './pages/CalendarPage'
@@ -174,6 +175,7 @@ function Pages() {
   }, [setUser])
 
   const handleLogout = useCallback(async () => {
+    await forgetPush()
     try {
       await logoutAccount()
     } catch (err) {

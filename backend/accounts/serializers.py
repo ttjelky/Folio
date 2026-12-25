@@ -8,6 +8,7 @@ from rest_framework import serializers
 
 from .google import is_configured
 from .middleware import is_valid_timezone
+from .push import public_key
 
 User = get_user_model()
 
@@ -25,6 +26,9 @@ class UserSerializer(serializers.ModelSerializer):
     google_available = serializers.SerializerMethodField()
     email_available = serializers.SerializerMethodField()
     reminder_time = serializers.TimeField(format="%H:%M", read_only=True)
+    push_key = serializers.SerializerMethodField()
+    has_github_token = serializers.SerializerMethodField()
+    has_password = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -46,6 +50,10 @@ class UserSerializer(serializers.ModelSerializer):
             "google_available",
             "email_available",
             "reminder_time",
+            "reminder_by_email",
+            "push_key",
+            "has_github_token",
+            "has_password",
             "date_joined",
         ]
         read_only_fields = fields
@@ -55,6 +63,15 @@ class UserSerializer(serializers.ModelSerializer):
 
     def get_google_available(self, obj) -> bool:
         return is_configured()
+
+    def get_push_key(self, obj) -> str:
+        return public_key()
+
+    def get_has_github_token(self, obj) -> bool:
+        return bool(obj.github_token)
+
+    def get_has_password(self, obj) -> bool:
+        return obj.has_usable_password()
 
     def get_email_available(self, obj) -> bool:
         return settings.EMAIL_AVAILABLE

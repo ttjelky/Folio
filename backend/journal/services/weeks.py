@@ -23,7 +23,7 @@ def monday_of(day: date) -> date:
     return day - timedelta(days=day.weekday())
 
 
-def _points_by_pillar(logs: list[DailyLog]) -> dict[int | None, float]:
+def points_by_pillar(logs: list[DailyLog]) -> dict[int | None, float]:
     points: dict[int | None, float] = {}
     for log in logs:
         if is_scored(log):
@@ -34,7 +34,7 @@ def _points_by_pillar(logs: list[DailyLog]) -> dict[int | None, float]:
 
 def _balance(user, logs: list[DailyLog], end: date) -> list[dict[str, Any]]:
     """Points per pillar. A pillar in use with none tells when it last had something done."""
-    points = _points_by_pillar(logs)
+    points = points_by_pillar(logs)
     rows = []
     for pillar in Pillar.objects.filter(user=user):
         pts = round(points.get(pillar.id, 0), 1)
@@ -75,8 +75,9 @@ def _facts(logs: list[DailyLog]) -> list[dict[str, Any]]:
     ]
 
 
-def _fingerprint(logs: list[DailyLog]) -> str:
-    return hashlib.sha256(json.dumps(_facts(logs), ensure_ascii=False).encode()).hexdigest()
+def fingerprint(facts: list[Any]) -> str:
+    """Changes when the days have changed since the AI wrote about them."""
+    return hashlib.sha256(json.dumps(facts, ensure_ascii=False).encode()).hexdigest()
 
 
 def _load(user, monday: date) -> tuple[list[DailyLog], list[DailyLog]]:
@@ -100,7 +101,7 @@ def describe_week(user, day: date) -> dict[str, Any]:
     scored = [log for log in logs if is_scored(log)]
     best = max(scored, key=lambda log: log.total_score) if len(scored) > 1 else None
     review = WeekReview.objects.filter(user=user, week_start=monday).first()
-    is_current = bool(review and review.facts == _fingerprint(logs))
+    is_current = bool(review and review.facts == fingerprint(_facts(logs)))
     return {
         "start": monday.isoformat(),
         "end": sunday.isoformat(),
@@ -147,7 +148,7 @@ def write_week_text(user, day: date) -> None:
     if not isinstance(text, str) or not text.strip():
         raise providers.ProviderError("The AI model returned an empty text.")
     WeekReview.objects.update_or_create(
-        user=user, week_start=monday, defaults={"text": text.strip(), "facts": _fingerprint(logs)}
+        user=user, week_start=monday, defaults={"text": text.strip(), "facts": fingerprint(_facts(logs))}
     )
 
 

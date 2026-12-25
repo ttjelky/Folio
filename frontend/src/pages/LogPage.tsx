@@ -8,16 +8,18 @@ import { ScoreChart } from '../components/ScoreChart'
 import { Segmented } from '../components/Segmented'
 import { useWeekDialog } from '../components/WeekDialog'
 import { getPillarGlyphSrc, PillarChip, WorkspaceNav } from '../components/WorkspaceNav'
+import { useYearDialog } from '../components/YearDialog'
 import type { FolioUser } from '../lib/authApi'
 import { formatDate, formatShortDate, todayIso } from '../lib/dates'
 import { confirmDeleteEntry } from '../lib/entries'
 import { toast, toastError } from '../lib/feedback'
 import {
   askArchive,
+  fetchEarlierLogs,
   fetchLogsArchive,
   fetchPillars,
   loadDemoNotebook,
-  type DailyLog,
+  type ArchiveLog,
   type LogsArchiveResponse,
   type Pillar,
 } from '../lib/folioApi'
@@ -58,10 +60,16 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
   const [seeding, setSeeding] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadCount, setReloadCount] = useState(0)
-  const [answer, setAnswer] = useState<{ answer: string; logs: DailyLog[] } | null>(null)
+  const [answer, setAnswer] = useState<{ answer: string; logs: ArchiveLog[] } | null>(null)
   const [asking, setAsking] = useState(false)
   const askRef = useRef<AbortController | null>(null)
   const { openWeek, weekDialog } = useWeekDialog(onNavigate)
+  const { openYear, yearDialog } = useYearDialog(onNavigate)
+  const [loadingEarlier, setLoadingEarlier] = useState(false)
+  const earlierRef = useRef<AbortController | null>(null)
+  const earlierBtn = useRef<HTMLButtonElement | null>(null)
+  /** The oldest day on the page and the filter it was loaded for, so that a reload keeps the place. */
+  const reached = useRef({ filter: '', through: '' })
   const reload = useCallback(() => setReloadCount((n) => n + 1), [])
   /** A question does not filter while it is typed; it is asked with Enter. */
   const isQuestion = searchQuery.trim().endsWith('?')
@@ -109,9 +117,13 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
 
   useEffect(() => {
     const controller = new AbortController()
+    earlierRef.current?.abort()
+    setLoadingEarlier(false)
     setLoading(true)
+    const filter = `${selectedPillar} ${debouncedQuery}`
+    if (reached.current.filter !== filter) reached.current = { filter, through: '' }
     fetchLogsArchive(
-      { q: debouncedQuery, pillar: selectedPillar, range },
+      { q: debouncedQuery, pillar: selectedPillar, range, through: reached.current.through },
       controller.signal,
     )
       .then((res) => {
@@ -131,6 +143,48 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
     return () => controller.abort()
   }, [debouncedQuery, selectedPillar, range, reloadCount])
 
+  const nextBefore = archive?.next_before ?? null
+
+  const showEarlier = useCallback(async () => {
+    if (!nextBefore) return
+    const { signal } = (earlierRef.current = new AbortController())
+    setLoadingEarlier(true)
+    try {
+      const page = await fetchEarlierLogs(
+        { q: debouncedQuery, pillar: selectedPillar, before: nextBefore },
+        signal,
+      )
+      if (signal.aborted) return
+      reached.current.through = page.logs.at(-1)?.date ?? nextBefore
+      setArchive(
+        (prev) => prev && { ...prev, logs: [...prev.logs, ...page.logs], next_before: page.next_before },
+      )
+    } catch (err) {
+      if (!signal.aborted) toastError(err, 'Unable to load earlier days.')
+    } finally {
+      if (!signal.aborted) setLoadingEarlier(false)
+    }
+  }, [nextBefore, debouncedQuery, selectedPillar])
+
+  useEffect(() => () => earlierRef.current?.abort(), [])
+
+  // Earlier days load by themselves near the end of the list; the button is there for the keyboard
+  // and for another try.
+  useEffect(() => {
+    const button = earlierBtn.current
+    if (!button || loading) return
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return
+        observer.disconnect()
+        void showEarlier()
+      },
+      { rootMargin: '600px' },
+    )
+    observer.observe(button)
+    return () => observer.disconnect()
+  }, [showEarlier, loading, answer])
+
   const handleLoadSample = async () => {
     setSeeding(true)
     try {
@@ -146,7 +200,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
     }
   }
 
-  const handleDelete = async (entry: DailyLog) => {
+  const handleDelete = async (entry: ArchiveLog) => {
     if (!(await confirmDeleteEntry(entry))) return
     setAnswer((prev) => prev && { ...prev, logs: prev.logs.filter((lg) => lg.id !== entry.id) })
     reload()
@@ -155,7 +209,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
   const isFiltered = Boolean(debouncedQuery) || selectedPillar !== 'all'
 
   const groupedByMonth = useMemo(() => {
-    const groups: Array<{ monthLabel: string; items: DailyLog[] }> = []
+    const groups: Array<{ monthLabel: string; items: ArchiveLog[] }> = []
     if (!archive) return groups
     // An answer names its days by relevance; the list goes by date.
     const found = answer && [...answer.logs].sort((a, b) => b.date.localeCompare(a.date))
@@ -371,6 +425,16 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
               <p className="kpi-light-tile__sub">
                 {formatSinceDate(summary.first_log_date)}
               </p>
+              {summary.total_dumps > 0 && (
+                <button
+                  type="button"
+                  className="text-btn"
+                  aria-haspopup="dialog"
+                  onClick={() => openYear(Number((archive.logs[0]?.date ?? todayIso()).slice(0, 4)))}
+                >
+                  Your year
+                </button>
+              )}
             </div>
           </div>
         </section>
@@ -542,9 +606,21 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
               </div>
             </section>
           ))}
+          {nextBefore && !answer && (
+            <button
+              ref={earlierBtn}
+              type="button"
+              className="text-btn log-earlier-btn"
+              disabled={loadingEarlier}
+              onClick={() => void showEarlier()}
+            >
+              {loadingEarlier ? 'Loading…' : 'Show earlier days'}
+            </button>
+          )}
         </div>
       )}
       {weekDialog}
+      {yearDialog}
     </div>
   )
 }

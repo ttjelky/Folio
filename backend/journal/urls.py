@@ -3,11 +3,16 @@ from django.urls import path
 from .more_views import (
     ask_view,
     changelog_photo_view,
+    day_note_view,
+    day_notes_view,
     export_view,
+    import_view,
     look_back_view,
+    project_commits_view,
     project_share_view,
     public_project_view,
     week_view,
+    year_view,
 )
 from .views import (
     append_to_log_view,
@@ -31,6 +36,7 @@ from .views import (
     project_detail_view,
     projects_list_create_view,
     regenerate_log_view,
+    restore_log_view,
     settings_view,
     sync_log_to_calendar_view,
 )
@@ -52,6 +58,7 @@ urlpatterns = [
     path("logs/<int:pk>/", log_detail_view, name="log-detail"),
     path("logs/<int:pk>/append/", append_to_log_view, name="log-append"),
     path("logs/<int:pk>/regenerate/", regenerate_log_view, name="log-regenerate"),
+    path("logs/<int:pk>/restore/", restore_log_view, name="log-restore"),
     path("logs/<int:pk>/sync/", sync_log_to_calendar_view, name="log-sync"),
     path("logs/<int:pk>/items/", log_items_create_view, name="log-items-create"),
     path("logs/<int:pk>/items/<int:item_id>/", log_item_detail_view, name="log-item-detail"),
@@ -59,6 +66,9 @@ urlpatterns = [
     path("logs/ask/", ask_view, name="logs-ask"),
     path("look-back/", look_back_view, name="look-back"),
     path("weeks/<str:iso_date>/", week_view, name="week"),
+    path("years/<int:year>/", year_view, name="year"),
+    path("notes/", day_notes_view, name="day-notes"),
+    path("notes/<int:pk>/", day_note_view, name="day-note"),
     # Calendar
     path("calendar/", calendar_month_view, name="calendar-month"),
     # Projects & Devlogs
@@ -70,11 +80,13 @@ urlpatterns = [
         project_changelog_detail_view,
         name="project-changelog-detail",
     ),
+    path("projects/<int:pk>/commits/", project_commits_view, name="project-commits"),
     path("projects/<int:pk>/share/", project_share_view, name="project-share"),
     path("public/projects/<str:token>/", public_project_view, name="public-project"),
     path("photos/<uuid:photo_id>/", changelog_photo_view, name="changelog-photo"),
     # Settings
     path("settings/export/", export_view, name="settings-export"),
+    path("settings/import/", import_view, name="settings-import"),
     path("settings/", settings_view, name="settings"),
     path("settings/load-demo/", load_demo_notebook_view, name="settings-load-demo"),
 ]

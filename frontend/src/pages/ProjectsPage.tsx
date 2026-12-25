@@ -17,6 +17,7 @@ import {
   createProjectChangelog,
   deleteProject,
   deleteProjectChangelog,
+  fetchProjectCommits,
   fetchProjects,
   loadDemoNotebook,
   updateProject,
@@ -40,7 +41,13 @@ const THEMES = [
   { value: 'neutral', label: 'Stone' },
 ]
 
-const EMPTY_PROJECT = { name: '', description: '', latest_version: 'v0.1.0', color_theme: 'lavender' }
+const EMPTY_PROJECT = {
+  name: '',
+  description: '',
+  latest_version: 'v0.1.0',
+  color_theme: 'lavender',
+  github_repo: '',
+}
 
 /** The notes as plain lines: "- ADDED: …" without Markdown marks, and without the repeated title. */
 function editableNotes(changelog: ProjectChangelog): string {
@@ -76,6 +83,9 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
   const [manualMarkdown, setManualMarkdown] = useState('')
   const [photos, setPhotos] = useState<string[]>([])
   const [submittingUpdate, setSubmittingUpdate] = useState(false)
+  /** Commits that were put into the text, and the newest of them. */
+  const [commits, setCommits] = useState({ projectId: 0, sha: '', lines: [] as string[] })
+  const [loadingCommits, setLoadingCommits] = useState(false)
 
   // One dialog creates and edits a project; `editedProject` is null for a new one.
   const [projectDialogOpen, setProjectDialogOpen] = useState(false)
@@ -143,6 +153,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
             description: project.description,
             latest_version: project.latest_version,
             color_theme: project.color_theme,
+            github_repo: project.github_repo,
           }
         : EMPTY_PROJECT,
     )
@@ -285,11 +296,27 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
   const waitingItems = activeProject?.waiting_items ?? []
   const unusedItems = waitingItems.filter((item) => !composerText.includes(item.title))
 
-  const addWaitingItems = () => {
-    const lines = unusedItems.map((item) => `- ${item.title}`).join('\n')
+  const addLines = (titles: string[]) => {
+    const lines = titles.map((title) => `- ${title}`).join('\n')
     const join = (prev: string) => (prev.trim() ? `${prev.trim()}\n${lines}` : lines)
     if (authoringMode === 'ai_dump') setRawDumpNotes(join)
     else setManualMarkdown(join)
+  }
+
+  const handleAddCommits = async () => {
+    if (!activeProject || loadingCommits) return
+    setLoadingCommits(true)
+    try {
+      const found = await fetchProjectCommits(activeProject.id)
+      const lines = found.commits.filter((line) => !composerText.includes(line))
+      if (found.commits.length === 0) toast('No new commits since the last update.', 'info')
+      else if (lines.length > 0) addLines(lines)
+      setCommits({ projectId: activeProject.id, sha: found.sha, lines: found.commits })
+    } catch (err) {
+      toastError(err, 'Unable to load the commits.')
+    } finally {
+      setLoadingCommits(false)
+    }
   }
 
   const handlePublishChangelog = async (isDraft: boolean) => {
@@ -306,6 +333,12 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
         content_markdown: authoringMode === 'manual' ? manualMarkdown.trim() : undefined,
         is_draft: isDraft,
         photos,
+        // Without a line of them in the text the update does not tell about these commits.
+        github_sha:
+          commits.projectId === activeProject.id &&
+          commits.lines.some((line) => composerText.includes(line))
+            ? commits.sha
+            : undefined,
         item_ids: waitingItems.filter((item) => !unusedItems.includes(item)).map((item) => item.id),
       })
 
@@ -631,10 +664,20 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                               <button
                                 type="button"
                                 className="proj-composer__items-btn"
-                                onClick={addWaitingItems}
+                                onClick={() => addLines(unusedItems.map((item) => item.title))}
                               >
                                 + {unusedItems.length} done{' '}
                                 {unusedItems.length === 1 ? 'item' : 'items'} from your days
+                              </button>
+                            )}
+                            {activeProject.github_repo && (
+                              <button
+                                type="button"
+                                className="proj-composer__items-btn"
+                                disabled={loadingCommits}
+                                onClick={() => void handleAddCommits()}
+                              >
+                                {loadingCommits ? 'Loading…' : '+ New commits'}
                               </button>
                             )}
                           </div>
@@ -833,6 +876,23 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
               ))}
             </select>
           </div>
+        </div>
+        <div className="auth-field">
+          <label className="auth-label" htmlFor="proj-github">
+            GitHub repository
+          </label>
+          <input
+            id="proj-github"
+            type="text"
+            className="auth-input"
+            placeholder="github.com/owner/name"
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            maxLength={200}
+            value={projectDraft.github_repo}
+            onChange={(e) => setProjectDraft((prev) => ({ ...prev, github_repo: e.target.value }))}
+          />
         </div>
       </Modal>
 

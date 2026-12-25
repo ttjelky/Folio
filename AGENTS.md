@@ -43,10 +43,18 @@ Core loop:
 - **Scores**: all score maths lives in `journal/services/scoring.py` (and `item_points` in `journal/models.py`); pages only print what the API returns. `frontend/src/lib/score.ts` holds the wording and repeats the points formula for previews before saving: change both together.
 - **Removed pillars** that past items use are only hidden (`is_active=False`), so old points never change.
 - **Items and projects**: `ChecklistItem.project` is found by the project's name in the notes or picked in the item dialog; `ChecklistItem.changelog` is the update that already tells about it. Rebuilding a day's items must keep both (`_replace_log_items`).
+- **Regenerate never takes the user's work**: an item the user added or changed has `is_edited` and stays; `found_title` is what Folio first called it, so it is not found twice. The day before is in `DailyLog.before_regenerate` for Undo (`journal/services/regenerate.py`); call `forget_day` in every later edit.
+- **Quick notes (`DayNote`)**: kept on the Dump page without AI and shown above the text. An entry takes them in by `note_ids`, and only then are they deleted, in the same transaction.
+- **Log list**: `GET /api/logs/` sends whole months until there are 30 days (`archive_page`), and `?before=` the rest, always without the texts (`ArchiveLogSerializer`). The chart and the numbers still use every day.
+- **Questions to a long archive**: the AI first names what to search for, then gets the days that match (`_choose_entries`).
+- **Year review** (`journal/services/years.py`): like the week review, but without points and comparisons on purpose.
+- **GitHub** (`journal/services/github.py`): only reads commit subjects, only from `api.github.com`, only when the user presses the button. `ProjectChangelog.github_sha` is the newest commit told about. The repository's name never reaches the public page.
+- **Backup** (`journal/services/backup.py`): export and import share one format (`FORMAT`); a new field of a day, item or project belongs in both. Import only adds and never replaces.
 - **Week review** (`journal/services/weeks.py`): numbers and pillar balance are computed; only the short text is the AI's, written once the week is over and stored in `WeekReview` until its days change. Without a key there is no text, never an invented one.
 - **Public project page** (`/p/<share_token>`): only what `PublicProjectSerializer` lists. Closing it deletes the token.
 - **Offline**: `frontend/public/sw.js` stores only the empty app, never `/api`. Notes sent offline wait in `lib/outbox.ts` and are added to the day, never put over it.
 - **Email**: `send_reminders` (cron) and forgotten passwords; `EMAIL_AVAILABLE` tells the interface whether the server can send.
+- **Notifications** (`accounts/push.py`, `lib/push.ts`, `public/sw.js`): Web Push without a message inside; the service worker holds the text. The key comes from `SECRET_KEY`, and only known push services are ever called (`SERVICES`).
 - **Integrations**: Google OAuth2 & Calendar API (isolated secondary calendar), configurable LLM API with Structured Outputs.
 
 ## 5. Development Commands
@@ -73,5 +81,5 @@ make check     # Django checks, migration drift check, oxlint, tsc + vite build
 - **The next update is a sheet, not a card**: on Projects it has the colour of its project, and the text lies on it without a frame. Photos come in through `PhotoArea` (`components/Photos.tsx`): the button, dropping anywhere on the form, or pasting.
 - **Desk objects fall once per page load**: `lib/deskPhysics.ts` keeps the desk while other pages are open and puts it back as it was; a new layout later only fades in.
 - **A desktop page has one main card**: `frontend/src/desktop.css` (≥ 861px) keeps a card for the main thing on the page (the bar and two cards on Dump, the open day in Calendar, the chart in Log, the text in editors, the sheet of the new update in Projects); everything beside it lies on the page, and rows inside are parted by a hairline, never boxed as tiles.
-- **New features join what is there**: a week opens in `useWeekDialog` from the Calendar, Log and Dump; questions use the Log's search field (a text ending with `?`); Dump has one line for looking back (the finished week, or else this day a month or a year ago). Prefer that to new pages, cards or navigation items.
+- **New features join what is there**: a week opens in `useWeekDialog` from the Calendar, Log and Dump, a year in `useYearDialog` from the Log and Dump; questions use the Log's search field (a text ending with `?`); Dump has one line for looking back (notes left on an earlier day, or else the year at its end, the finished week, or this day a month or a year ago). Prefer that to new pages, cards or navigation items.
 - **A phone shows one quiet layer**: `frontend/src/phone.css` (loaded last, ≤ 860px) takes the tiles, shadows and repeated numbers off the page styles: rows parted by a hairline, one frame at most, pillar weights only in Settings (`.pillar-weight`), secondary details marked `phone-hide`. Calendar cells there show only the day and its points; the title is in the day sheet. Put phone-only looks in this file.

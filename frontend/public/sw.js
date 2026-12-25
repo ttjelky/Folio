@@ -64,3 +64,26 @@ self.addEventListener('fetch', (event) => {
     )
   }
 })
+
+/* The evening reminder. The message is empty, so nothing about the user passes the push service. */
+self.addEventListener('push', (event) => {
+  event.waitUntil(
+    self.registration.showNotification('What did you do today?', {
+      body: 'A few rough lines are enough.',
+      icon: '/icon-192.png',
+      tag: 'evening-reminder',
+    }),
+  )
+})
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window' }).then(async (windows) => {
+      const open = windows.find((client) => new URL(client.url).pathname.startsWith('/app'))
+      // An open page may hold unsaved text, so it is only brought to the front.
+      if (open) await open.focus()
+      else await self.clients.openWindow('/app')
+    }),
+  )
+})

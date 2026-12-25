@@ -12,11 +12,19 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
-from journal.models import ChangelogPhoto, Project
-from journal.serializers import DailyLogSerializer, ProjectSerializer, PublicProjectSerializer
-from journal.services.archive import ask_archive, build_export, find_memory
+from journal.models import ChangelogPhoto, DayNote, Project
+from journal.serializers import (
+    ArchiveLogSerializer,
+    DayNoteSerializer,
+    ProjectSerializer,
+    PublicProjectSerializer,
+)
+from journal.services.archive import ask_archive, find_memory
+from journal.services.backup import MAX_FILE_BYTES, BackupError, build_export, read_backup
+from journal.services.github import GitHubError, new_commits
 from journal.services.providers import ProviderError
 from journal.services.weeks import describe_week, finished_week, write_week_text
+from journal.services.years import describe_year, finished_year, write_year_text
 from journal.views import _parse_iso_date
 
 
@@ -34,15 +42,57 @@ def week_view(request, iso_date: str):
     return Response({**describe_week(request.user, day), "notice": notice})
 
 
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+def year_view(request, year: int):
+    """The year as a whole. POST also asks the AI for its text."""
+    if not 2000 <= year <= 2200:
+        raise Http404
+    notice = ""
+    if request.method == "POST" and describe_year(request.user, year)["needs_text"]:
+        try:
+            write_year_text(request.user, year)
+        except ProviderError as exc:
+            notice = str(exc)
+    return Response({**describe_year(request.user, year), "notice": notice})
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+def day_notes_view(request):
+    """Quick lines kept during the day. Nothing reads them until the user makes an entry of them."""
+    if request.method == "GET":
+        day = _parse_iso_date(request.query_params.get("date"))
+        notes = DayNote.objects.filter(user=request.user, date=day)
+        return Response({"notes": DayNoteSerializer(notes, many=True).data})
+    text = str(request.data.get("text", "")).strip()
+    if not text:
+        return Response({"detail": "Write something first."}, status=status.HTTP_400_BAD_REQUEST)
+    note = DayNote.objects.create(user=request.user, date=_parse_iso_date(request.data.get("date")), text=text)
+    return Response(DayNoteSerializer(note).data, status=status.HTTP_201_CREATED)
+
+
+@api_view(["DELETE"])
+@permission_classes([IsAuthenticated])
+def day_note_view(request, pk: int):
+    get_object_or_404(DayNote, pk=pk, user=request.user).delete()
+    return Response(status=status.HTTP_204_NO_CONTENT)
+
+
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def look_back_view(request):
     """What the Dump page offers to look back at today."""
+    today = timezone.localdate()
     monday = finished_week(request.user)
+    left = DayNote.objects.filter(user=request.user, date__lt=today).order_by("-date").first()
     return Response(
         {
+            # Quick notes of an earlier day that never became an entry.
+            "notes_date": left.date.isoformat() if left else None,
+            "year": finished_year(request.user),
             "week_start": monday.isoformat() if monday else None,
-            "memory": find_memory(request.user, timezone.localdate()),
+            "memory": find_memory(request.user, today),
         }
     )
 
@@ -54,7 +104,7 @@ def ask_view(request):
     if not question:
         return Response({"detail": "Write a question first."}, status=status.HTTP_400_BAD_REQUEST)
     result = ask_archive(request.user, question, timezone.localdate())
-    return Response({**result, "logs": DailyLogSerializer(result["logs"], many=True).data})
+    return Response({**result, "logs": ArchiveLogSerializer(result["logs"], many=True).data})
 
 
 @api_view(["GET"])
@@ -64,6 +114,33 @@ def export_view(request):
     response["Content-Disposition"] = f'attachment; filename="folio-{timezone.localdate().isoformat()}.zip"'
     response["Cache-Control"] = "no-store"
     return response
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def import_view(request):
+    """Adds what a downloaded copy holds and the account does not. Nothing here is ever replaced."""
+    upload = request.FILES.get("file")
+    if not upload or upload.size > MAX_FILE_BYTES:
+        return Response(
+            {"detail": "Choose the zip file that Folio gave you."}, status=status.HTTP_400_BAD_REQUEST
+        )
+    try:
+        return Response(read_backup(request.user, upload))
+    except BackupError as exc:
+        return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def project_commits_view(request, pk: int):
+    project = get_object_or_404(Project.objects.select_related("user"), pk=pk, user=request.user)
+    if not project.github_repo:
+        return Response({"detail": "Add a GitHub repository to this project first."}, status=status.HTTP_409_CONFLICT)
+    try:
+        return Response(new_commits(project))
+    except GitHubError as exc:
+        return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
 
 @api_view(["POST", "DELETE"])

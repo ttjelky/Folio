@@ -17,7 +17,7 @@ from rest_framework.response import Response
 
 from accounts import google
 from accounts.serializers import UserSerializer
-from journal.models import ChecklistItem, DailyLog, Pillar, Project, ProjectChangelog, item_points
+from journal.models import ChecklistItem, DailyLog, DayNote, Pillar, Project, ProjectChangelog, item_points
 from journal.serializers import (
     ChecklistItemSerializer,
     DailyLogSerializer,
@@ -26,6 +26,7 @@ from journal.serializers import (
     ProjectSerializer,
     SettingsUpdateSerializer,
 )
+from journal.services.archive import archive_page
 from journal.services.demo import remove_sample_notebook, seed_sample_notebook
 from journal.services.gcal import delete_event, sync_daily_log, sync_outdated_events
 from journal.services.llm import (
@@ -36,6 +37,7 @@ from journal.services.llm import (
 )
 from journal.services.photos import read_photos, save_photos
 from journal.services.project_items import mark_told
+from journal.services.regenerate import forget_day, remember_day, restore_day
 from journal.services.scoring import (
     BASELINE_DAYS,
     blocks_to_markdown,
@@ -93,17 +95,26 @@ def _find_project(user, raw: Any) -> Project | None:
     return Project.objects.filter(user=user, pk=int(raw)).first() if str(raw or "").isdigit() else None
 
 
-def _replace_log_items(user, daily_log: DailyLog, raw_items: list[dict[str, Any]]) -> None:
+def _replace_log_items(
+    user, daily_log: DailyLog, raw_items: list[dict[str, Any]], *, by_user: bool = True, keep_edited: bool = False
+) -> None:
+    """
+    The day has exactly these items afterwards. `by_user` tells whether a person or Folio chose them;
+    with `keep_edited` the items the user has added or changed stay where they are on the list.
+    """
+    kept = [item for item in daily_log.items.all() if item.is_edited] if keep_edited else []
+    kept_titles = {name.casefold() for item in kept for name in (item.title, item.found_title) if name}
     # An item that stays keeps its project and does not come up for a project update again.
     known = {item.title.casefold(): item for item in daily_log.items.all()}
     pillars_by_id = {p.id: p for p in Pillar.objects.filter(user=user)}
     default_pillar = next((p for p in pillars_by_id.values() if p.is_active), None)
-    ChecklistItem.objects.filter(daily_log=daily_log).delete()
-    for idx, spec in enumerate(raw_items):
+    ChecklistItem.objects.filter(daily_log=daily_log).exclude(pk__in=[item.pk for item in kept]).delete()
+    items: list[ChecklistItem] = []
+    for spec in raw_items:
         if not isinstance(spec, dict):
             continue
         title = str(spec.get("title", "")).strip()
-        if not title:
+        if not title or title[:240].casefold() in kept_titles:
             continue
         raw_pid = str(spec.get("pillar_id") or "")
         pillar = pillars_by_id.get(int(raw_pid)) if raw_pid.isdigit() else None
@@ -116,7 +127,7 @@ def _replace_log_items(user, daily_log: DailyLog, raw_items: list[dict[str, Any]
         if "project_id" in spec:
             project = _find_project(user, spec["project_id"])
             project_id = project.id if project else None
-        ChecklistItem.objects.create(
+        item = ChecklistItem(
             daily_log=daily_log,
             pillar=pillar,
             title=title[:240],
@@ -125,8 +136,28 @@ def _replace_log_items(user, daily_log: DailyLog, raw_items: list[dict[str, Any]
             is_completed=is_completed,
             project_id=project_id,
             changelog_id=before.changelog_id if before and before.project_id == project_id else None,
-            sort_order=idx,
         )
+        if by_user:
+            same = before and all(getattr(before, f) == getattr(item, f) for f in EDITABLE_FIELDS)
+            item.is_edited = before.is_edited if same else True
+            item.found_title = before.found_title if before else ""
+        else:
+            item.found_title = item.title
+        items.append(item)
+    for item in kept:
+        items.insert(item.sort_order, item)
+    for order, item in enumerate(items):
+        item.sort_order = order
+        item.save()
+
+
+EDITABLE_FIELDS = ("pillar_id", "effort", "duration_mins", "is_completed", "project_id")
+
+
+def _find_notes(user, day: date, raw_ids: Any):
+    """The quick notes an entry takes in; they are deleted together with saving it."""
+    ids = [i for i in raw_ids if isinstance(i, int)] if isinstance(raw_ids, list) else []
+    return DayNote.objects.filter(user=user, date=day, id__in=ids)
 
 
 # ==============================================================================
@@ -320,9 +351,11 @@ def parse_daily_dump_view(request):
                 "synthesis_source": synthesized["source"],
                 "is_sample": False,
                 "is_published": True,
+                "before_regenerate": None,
             },
         )
-        _replace_log_items(request.user, daily_log, synthesized["items"])
+        _replace_log_items(request.user, daily_log, synthesized["items"], by_user=False)
+        _find_notes(request.user, target_date, request.data.get("note_ids")).delete()
         recalculate_user_logs(request.user)
         daily_log.refresh_from_db()
 
@@ -457,6 +490,7 @@ def logs_list_create_view(request):
                     "article_blocks": article_blocks,
                     "is_published": is_published,
                     "is_sample": False,
+                    "before_regenerate": None,
                 },
             )
             if isinstance(request.data.get("items"), list):
@@ -480,10 +514,39 @@ def logs_list_create_view(request):
             status=status.HTTP_201_CREATED,
         )
 
-    # GET archive + trajectory
+    # Search & Pillar filter for feed
+    query = (request.query_params.get("q") or "").strip()
+    pillar_filter = (request.query_params.get("pillar") or "").strip()
+
+    filtered_qs = DailyLog.objects.filter(user=request.user)
+    if query:
+        filtered_qs = filtered_qs.filter(
+            Q(day_title__icontains=query)
+            | Q(lead_subtitle__icontains=query)
+            | Q(article_markdown__icontains=query)
+            | Q(raw_brain_dump__icontains=query)
+            | Q(items__title__icontains=query)
+        ).distinct()
+    if pillar_filter and pillar_filter.lower() != "all":
+        if pillar_filter.isdigit():
+            filtered_qs = filtered_qs.filter(items__pillar_id=int(pillar_filter)).distinct()
+        else:
+            filtered_qs = filtered_qs.filter(items__pillar__slug=pillar_filter).distinct()
+
+    before, through = (request.query_params.get(name) for name in ("before", "through"))
+    page = archive_page(
+        filtered_qs,
+        before=_parse_iso_date(before) if before else None,
+        through=_parse_iso_date(through) if through else None,
+    )
+    if before:
+        # Earlier days of a list that is already on the page.
+        return Response(page)
+
+    # The numbers and the chart need every day, but only its scores.
     all_logs = list(
         DailyLog.objects.filter(user=request.user)
-        .prefetch_related("items__pillar", "items__project")
+        .defer("raw_brain_dump", "article_markdown", "article_blocks", "before_regenerate")
         .order_by("-date", "-id")
     )
 
@@ -522,30 +585,6 @@ def logs_list_create_view(request):
         for lg in chart_source
     ]
 
-    # Search & Pillar filter for feed
-    query = (request.query_params.get("q") or "").strip()
-    pillar_filter = (request.query_params.get("pillar") or "").strip()
-
-    filtered_qs = DailyLog.objects.filter(user=request.user).prefetch_related("items__pillar", "items__project").order_by("-date", "-id")
-    if query:
-        filtered_qs = filtered_qs.filter(
-            Q(day_title__icontains=query)
-            | Q(lead_subtitle__icontains=query)
-            | Q(article_markdown__icontains=query)
-            | Q(raw_brain_dump__icontains=query)
-            | Q(items__title__icontains=query)
-        ).distinct()
-    if pillar_filter and pillar_filter.lower() != "all":
-        if pillar_filter.isdigit():
-            filtered_qs = filtered_qs.filter(items__pillar_id=int(pillar_filter)).distinct()
-        else:
-            filtered_qs = filtered_qs.filter(items__pillar__slug=pillar_filter).distinct()
-
-    serialized_logs = DailyLogSerializer(
-        filtered_qs,
-        many=True,
-    ).data
-
     first_date = chronological[0].date if chronological else None
     last_date = chronological[-1].date if chronological else None
 
@@ -560,7 +599,7 @@ def logs_list_create_view(request):
                 "last_log_date": last_date.isoformat() if last_date else None,
             },
             "chart_points": chart_points,
-            "logs": serialized_logs,
+            **page,
         }
     )
 
@@ -643,6 +682,7 @@ def log_detail_view(request, pk: int):
             daily_log.article_markdown = str(request.data["article_markdown"])
             daily_log.article_blocks = markdown_to_blocks(daily_log.article_markdown)
 
+        daily_log.before_regenerate = None
         daily_log.save()
 
         if isinstance(request.data.get("items"), list):
@@ -665,9 +705,11 @@ def regenerate_log_view(request, pk: int):
     pillars = list(
         Pillar.objects.filter(user=request.user, is_active=True).order_by("sort_order", "id")
     ) or ensure_default_pillars(request.user)
-    synthesized = synthesize_daily_dump(request.user, source_text, pillars)
+    listed = list(daily_log.items.filter(is_edited=True).values_list("title", flat=True))
+    synthesized = synthesize_daily_dump(request.user, source_text, pillars, listed)
 
     with transaction.atomic():
+        daily_log.before_regenerate = remember_day(daily_log)
         daily_log.raw_brain_dump = source_text
         daily_log.day_title = synthesized["day_title"]
         daily_log.lead_subtitle = synthesized["lead_subtitle"]
@@ -676,7 +718,7 @@ def regenerate_log_view(request, pk: int):
         daily_log.synthesis_source = synthesized["source"]
         daily_log.authoring_mode = DailyLog.AuthoringMode.AI_DUMP
         daily_log.save()
-        _replace_log_items(request.user, daily_log, synthesized["items"])
+        _replace_log_items(request.user, daily_log, synthesized["items"], by_user=False, keep_edited=True)
         recalculate_user_logs(request.user)
         daily_log.refresh_from_db()
 
@@ -686,6 +728,23 @@ def regenerate_log_view(request, pk: int):
             "notice": synthesized["notice"],
         }
     )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def restore_log_view(request, pk: int):
+    """POST /api/logs/<id>/restore/ — Undoes the last Regenerate, as long as nothing was edited since."""
+    daily_log = get_object_or_404(DailyLog, pk=pk, user=request.user)
+    if not daily_log.before_regenerate:
+        return Response(
+            {"detail": "This entry has changed since, so it cannot be put back."},
+            status=status.HTTP_409_CONFLICT,
+        )
+    with transaction.atomic():
+        restore_day(daily_log)
+        recalculate_user_logs(request.user)
+        daily_log.refresh_from_db()
+    return Response(DailyLogSerializer(daily_log, context={"include_neighbors": True}).data)
 
 
 @api_view(["POST"])
@@ -731,10 +790,12 @@ def append_to_log_view(request, pk: int):
             ]
             daily_log.article_blocks = blocks
             daily_log.article_markdown = blocks_to_markdown(blocks)
+        daily_log.before_regenerate = None
         daily_log.save()
+        _find_notes(request.user, daily_log.date, request.data.get("note_ids")).delete()
 
         existing = list(daily_log.items.all())
-        known_titles = {item.title.casefold() for item in existing}
+        known_titles = {name.casefold() for item in existing for name in (item.title, item.found_title)}
         next_order = max((item.sort_order for item in existing), default=-1) + 1
         pillars_by_id = {p.id: p for p in pillars}
         for spec in added["items"]:
@@ -749,6 +810,7 @@ def append_to_log_view(request, pk: int):
                 effort=spec["effort"],
                 duration_mins=spec.get("duration_mins"),
                 project_id=spec.get("project_id"),
+                found_title=title,
                 sort_order=next_order,
             )
             next_order += 1
@@ -807,8 +869,10 @@ def log_items_create_view(request, pk: int):
         duration_mins=duration_mins,
         project=_find_project(request.user, request.data.get("project_id")),
         is_completed=True,
+        is_edited=True,
         sort_order=daily_log.items.count(),
     )
+    forget_day(daily_log)
     recalculate_user_logs(request.user)
     daily_log.refresh_from_db()
     return Response(
@@ -823,6 +887,7 @@ def log_item_detail_view(request, pk: int, item_id: int):
     daily_log = get_object_or_404(DailyLog, pk=pk, user=request.user)
     item = get_object_or_404(ChecklistItem, pk=item_id, daily_log=daily_log)
 
+    forget_day(daily_log)
     if request.method == "DELETE":
         item.delete()
         recalculate_user_logs(request.user)
@@ -832,6 +897,7 @@ def log_item_detail_view(request, pk: int, item_id: int):
     if "title" in request.data:
         cleaned = str(request.data["title"]).strip()
         if cleaned:
+            item.found_title = item.found_title or item.title
             item.title = cleaned[:240]
     if "effort" in request.data:
         item.effort = _parse_effort(request.data["effort"])
@@ -846,6 +912,7 @@ def log_item_detail_view(request, pk: int, item_id: int):
         if (project.id if project else None) != item.project_id:
             item.project, item.changelog = project, None
 
+    item.is_edited = True
     item.save()
     recalculate_user_logs(request.user)
     daily_log.refresh_from_db()
@@ -1071,6 +1138,7 @@ def project_changelogs_view(request, pk: int):
     is_draft = bool(request.data.get("is_draft", False))
     published_at = _parse_iso_date(request.data.get("published_at"))
     photos = read_photos(request.data.get("photos"))
+    sha = str(request.data.get("github_sha", ""))
 
     notice = source = ""
     if mode == ProjectChangelog.AuthoringMode.AI_DUMP:
@@ -1114,6 +1182,7 @@ def project_changelogs_view(request, pk: int):
             authoring_mode=mode,
             synthesis_source=source,
             is_draft=is_draft,
+            github_sha=sha if re.fullmatch(r"[0-9a-f]{40,64}", sha) else "",
             published_at=published_at,
         )
         save_photos(changelog, photos)
@@ -1201,6 +1270,8 @@ def settings_view(request):
             "llm_model",
             "article_tone",
             "auto_sync_calendar",
+            "reminder_by_email",
+            "github_token",
             "onboarding_completed",
         ):
             if field in v:

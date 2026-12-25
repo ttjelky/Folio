@@ -8,7 +8,8 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from accounts.middleware import is_valid_timezone
-from journal.models import ChecklistItem, DailyLog, Pillar, Project, ProjectChangelog
+from journal.models import ChecklistItem, DailyLog, DayNote, Pillar, Project, ProjectChangelog
+from journal.services.github import read_repo
 from journal.services.providers import LABELS
 from journal.services.project_items import waiting_items
 from journal.services.scoring import classify_pace, day_comparison, markdown_to_blocks
@@ -233,6 +234,24 @@ class DailyLogSerializer(serializers.ModelSerializer):
         }
 
 
+HEAVY_FIELDS = {"raw_brain_dump", "article_markdown", "article_blocks", "blocks", "prev_entry", "next_entry"}
+
+
+class ArchiveLogSerializer(DailyLogSerializer):
+    """A row of the Log: without the texts, which may carry whole photos."""
+
+    class Meta(DailyLogSerializer.Meta):
+        fields = [name for name in DailyLogSerializer.Meta.fields if name not in HEAVY_FIELDS]
+
+
+class DayNoteSerializer(serializers.ModelSerializer):
+    created_at = serializers.DateTimeField(format="%H:%M", read_only=True)
+
+    class Meta:
+        model = DayNote
+        fields = ["id", "date", "text", "created_at"]
+
+
 class ProjectChangelogSerializer(serializers.ModelSerializer):
     authoring_badge = serializers.SerializerMethodField()
     photos = serializers.SerializerMethodField()
@@ -314,6 +333,7 @@ class ProjectSerializer(serializers.ModelSerializer):
             "latest_version",
             "next_version_suggestion",
             "started_on",
+            "github_repo",
             "is_sample",
             "share_token",
             "waiting_items",
@@ -338,6 +358,9 @@ class ProjectSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+
+    def validate_github_repo(self, value: str) -> str:
+        return read_repo(value)
 
     def get_changelogs(self, obj: Project) -> list[dict]:
         qs = obj.changelogs.all().order_by("-published_at", "-id")
@@ -386,6 +409,8 @@ class SettingsUpdateSerializer(serializers.Serializer):
     clear_api_key = serializers.BooleanField(required=False, default=False)
     article_tone = serializers.ChoiceField(choices=User.ArticleTone.choices, required=False)
     auto_sync_calendar = serializers.BooleanField(required=False)
+    reminder_by_email = serializers.BooleanField(required=False)
+    github_token = serializers.CharField(max_length=255, required=False, allow_blank=True)
     onboarding_completed = serializers.BooleanField(required=False)
     reminder_time = serializers.TimeField(required=False, allow_null=True)
 

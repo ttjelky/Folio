@@ -43,11 +43,12 @@ Folio uses an LLM to parse your text into a structured daily checklist, shows ho
 ### 1. `Dump` (Daily Brain-Dump & AI Synthesis)
 * **Purpose:** Primary daily capture and synthesis workspace.
 * **Input:** Large free-form text area where the user dumps everything they did and how their day went without worrying about structure.
+* **Notes during the day:** `Keep` saves a quick line without AI; the lines wait above the text and become one entry in the evening.
 * **AI Processing:** LLM transforms the raw dump into three synchronized outputs:
   1. **Day Title (`day_title`)** — a short, memorable title summarizing the day (e.g., *"Exams Sprint Day"*), used as the headline in `Calendar`, `Log`, and the article view.
   2. **Structured Article (`article_markdown`)** — a clean, readable, editorial narrative of the day.
   3. **Extracted Accomplishments** — structured list of concrete completed items (with pillar, effort score, optional duration).
-* **Post-Submit View:** Displays the AI-generated day title and article alongside the extracted items, with editing controls, daily score (`% vs the previous scored day`), and a one-click action to **sync/push to Google Calendar**.
+* **Post-Submit View:** Displays the AI-generated day title and article alongside the extracted items, with editing controls, daily score (`% vs the previous scored day`), and a one-click action to **sync/push to Google Calendar**. Regenerating keeps the items the user changed and can be undone.
 
 ### 2. `Calendar` (Google-Synced Progress Calendar)
 * **Purpose:** Visual time-based overview of execution and momentum.
@@ -59,6 +60,7 @@ Folio uses an LLM to parse your text into a structured daily checklist, shows ho
 ### 3. `Log` (History & Progress Archive)
 * **Purpose:** Chronological repository of all past dumps and long-term user progress.
 * **Capabilities:** Browse, search, and revisit past days, inspect historical articles/checklists, and follow daily scores and compare this week with the last.
+* **Year review:** The fullest day of each month, where the effort went and what became of the projects, without points or comparisons.
 
 ### 4. `Projects` (Project Lifecycle & Devlog Changelogs)
 * **Purpose:** Track the ongoing life and evolution of personal/work projects over time.
@@ -66,6 +68,7 @@ Folio uses an LLM to parse your text into a structured daily checklist, shows ho
 * **Changelog Articles:** Within each project, users publish **changelog-style articles** (similar to game-dev patch notes / update logs after each milestone or update).
 * **Dual Authoring Modes:**
   * **AI-Assisted Dump:** Dump raw notes/thoughts and let the LLM format them into a structured changelog article.
+  * **From GitHub:** Commits since the last update can be put into the notes with one button.
   * **Manual Structured Writing:** Write directly with headings, bullet lists, and formatted sections (Markdown / rich editor).
 
 ### 5. `Settings` (Profile, App & AI Configuration)
@@ -74,7 +77,9 @@ Folio uses an LLM to parse your text into a structured daily checklist, shows ho
   * **Profile:** User identity and account details.
   * **Site Preferences:** Theme, UI/editor preferences, Focus Pillars (names, weights, stickers).
   * **AI / Models:** LLM provider/model selection and formatting/tone preferences.
-  * **Integrations:** Google OAuth & Google Calendar sync configuration.
+  * **Integrations:** Google OAuth & Google Calendar sync configuration, a GitHub token for private repositories.
+  * **Reminders:** By email and as a notification on each device.
+  * **Data:** Download everything, bring a downloaded copy back, delete the account.
 
 ---
 
@@ -86,13 +91,21 @@ Folio uses an LLM to parse your text into a structured daily checklist, shows ho
   * `Pillar` (`user`, `name`, `weight`, `sticker_slug`)
   * `DailyLog` (`user`, `date`, `raw_brain_dump`, `day_title`, `article_markdown`, `total_score`, `previous_score`, `delta_percent`, `baseline_score`, `google_event_id`)
   * `ChecklistItem` (`daily_log`, `pillar`, `title`, `effort`, `duration_mins`, `is_completed`)
+  * `DayNote` (`user`, `date`, `text`), `WeekReview` and `YearReview` (the AI's text about a finished week or year)
+  * `PushDevice` (`user`, `endpoint`)
   * `Project` (`user`, `name`, `slug`, `description`, `status`, `created_at`, `updated_at`)
   * `ProjectChangelog` (`project`, `title`, `version_or_tag`, `raw_input`, `content_markdown`, `authoring_mode` [`ai_dump` | `manual`], `published_at`)
 * **Core Endpoints:**
   * `POST /api/google/init-calendar/` — Creates/connects the dedicated secondary Google Calendar.
   * `POST /api/logs/parse/` — Processes raw brain-dump into a short `day_title`, polished `article_markdown`, draft `ChecklistItems`, and preliminary `delta_percent`.
+  * `POST /api/logs/{id}/regenerate/` & `POST /api/logs/{id}/restore/` — Writes the day anew from its notes, and undoes that.
+  * `GET/POST /api/notes/` & `DELETE /api/notes/{id}/` — Quick notes of a day.
+  * `GET/POST /api/weeks/{date}/` & `GET/POST /api/years/{year}/` — Reviews; `POST` also asks the AI for their text.
   * `POST /api/logs/{id}/sync/` — Saves edits and creates/updates the formatted event in Google Calendar.
   * `GET /api/logs/` & `GET /api/logs/{id}/` — Lists and retrieves past dumps/articles for `Log` and `Calendar`.
   * `GET /api/calendar/` — Returns calendar range data with daily dumps, accomplishments, daily scores, and weekly rollups.
   * `GET/POST /api/projects/` & `GET/POST /api/projects/{id}/changelogs/` — CRUD for projects and changelog entries (with optional AI structuring endpoint for raw dumps).
+  * `GET /api/projects/{id}/commits/` — Commits no update tells about yet.
+  * `GET /api/settings/export/` & `POST /api/settings/import/` — A copy of everything, and bringing it back.
+  * `POST /api/auth/delete/` & `POST/DELETE /api/auth/push/` — Deletes the account; turns notifications of a device on and off.
   * `GET/PATCH /api/settings/` — Reads and updates user profile, site settings, model selection, and pillars.

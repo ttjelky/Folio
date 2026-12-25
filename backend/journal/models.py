@@ -133,6 +133,9 @@ class DailyLog(models.Model):
 
     is_published = models.BooleanField(default=True)
     is_sample = models.BooleanField(default=False, help_text="Created by the sample notebook, not by the user.")
+    before_regenerate = models.JSONField(
+        null=True, blank=True, help_text="The article and items as they were, for Undo; gone with the next edit."
+    )
     google_event_id = models.CharField(max_length=255, blank=True, default="")
     synced_at = models.DateTimeField(null=True, blank=True)
 
@@ -211,6 +214,12 @@ class ChecklistItem(models.Model):
     duration_mins = models.PositiveIntegerField(null=True, blank=True)
     is_completed = models.BooleanField(default=True)
     sort_order = models.PositiveSmallIntegerField(default=0)
+    is_edited = models.BooleanField(
+        default=False, help_text="Added or changed by the user, so rebuilding the day must keep it."
+    )
+    found_title = models.CharField(
+        max_length=240, blank=True, default="", help_text="How Folio called the item before the user renamed it."
+    )
 
     class Meta:
         ordering = ["sort_order", "id"]
@@ -254,6 +263,7 @@ class Project(models.Model):
     )
     latest_version = models.CharField(max_length=32, blank=True, default="v0.1.0")
     started_on = models.DateField(default=timezone.localdate)
+    github_repo = models.CharField(max_length=140, blank=True, default="", help_text="owner/name")
     share_token = models.CharField(
         max_length=32,
         null=True,
@@ -322,6 +332,9 @@ class ProjectChangelog(models.Model):
         help_text="What structured the text: an LLM provider, 'builtin' (rules, no AI), or blank for manual.",
     )
     is_draft = models.BooleanField(default=False)
+    github_sha = models.CharField(
+        max_length=64, blank=True, default="", help_text="The newest commit this update tells about."
+    )
     published_at = models.DateField(default=timezone.localdate)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -361,3 +374,28 @@ class WeekReview(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["user", "week_start"], name="unique_user_week_review"),
         ]
+
+
+class YearReview(models.Model):
+    """The AI's short text about one finished year, kept until its days change."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="year_reviews")
+    year = models.PositiveSmallIntegerField()
+    text = models.TextField()
+    facts = models.CharField(max_length=64)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "year"], name="unique_user_year_review")]
+
+
+class DayNote(models.Model):
+    """A quick line kept during the day. It is deleted once an entry has taken it in."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="day_notes")
+    date = models.DateField(default=timezone.localdate)
+    text = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        indexes = [models.Index(fields=["user", "date"])]

@@ -96,6 +96,27 @@ export interface DailyLog {
   updated_at: string
 }
 
+/** A row of the Log: the texts themselves stay on the server. */
+export type ArchiveLog = Omit<
+  DailyLog,
+  'raw_brain_dump' | 'article_markdown' | 'article_blocks' | 'blocks' | 'prev_entry' | 'next_entry'
+>
+
+export interface ArchivePage {
+  logs: ArchiveLog[]
+  /** Ask for the days before this date to get the rest; null at the end. */
+  next_before: string | null
+}
+
+/** A quick line kept during the day, until an entry takes it in. */
+export interface DayNote {
+  id: number
+  date: string
+  text: string
+  /** "14:05" in the user's time zone. */
+  created_at: string
+}
+
 export interface CalendarDayCell {
   date: string
   day: number
@@ -149,7 +170,7 @@ export interface CalendarMonthResponse {
   weeks: CalendarWeekRow[]
 }
 
-export interface LogsArchiveResponse {
+export interface LogsArchiveResponse extends ArchivePage {
   summary: {
     total_dumps: number
     calibration_days: number
@@ -170,7 +191,6 @@ export interface LogsArchiveResponse {
     comparison: DayComparison | null
     pace_state: PaceInfo['state']
   }>
-  logs: DailyLog[]
 }
 
 export interface PatchNoteSection {
@@ -208,6 +228,8 @@ export interface Project {
   latest_version: string
   next_version_suggestion: string
   started_on: string
+  /** "owner/name", or empty. */
+  github_repo: string
   is_sample: boolean
   /** The secret part of the public address; null while the project is private. */
   share_token: string | null
@@ -252,7 +274,27 @@ export interface WeekReview extends WeekRollup {
   notice: string
 }
 
+/** A year to read back, without scores and comparisons. */
+export interface YearReview {
+  year: number
+  /** Years with entries, the newest first. */
+  years: number[]
+  logged_days: number
+  items_done: number
+  /** The fullest day of every month. */
+  months: Array<{ id: number; date: string; day_title: string; days: number }>
+  effort: Array<{ name: string; theme: PillarTheme; share: number }>
+  projects: Array<{ name: string; updates: number; first_version: string; last_version: string }>
+  text: string
+  needs_text: boolean
+  notice: string
+}
+
 export interface LookBack {
+  /** An earlier day with quick notes that never became an entry. */
+  notes_date: string | null
+  /** A year that has just ended. */
+  year: number | null
   /** Monday of a week that has just ended. */
   week_start: string | null
   memory: { id: number; label: string; day_title: string } | null
@@ -329,7 +371,8 @@ async function apiRequest<T>(
   if (method !== 'GET') {
     headers['X-CSRFToken'] = await ensureCsrf()
   }
-  if (options.body !== undefined) {
+  const form = options.body instanceof FormData ? options.body : null
+  if (options.body !== undefined && !form) {
     headers['Content-Type'] = 'application/json'
   }
   let res: Response
@@ -338,7 +381,7 @@ async function apiRequest<T>(
       method,
       credentials: 'same-origin',
       headers,
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      body: form ?? (options.body !== undefined ? JSON.stringify(options.body) : undefined),
       signal: options.signal,
     })
   } catch (err) {
@@ -429,6 +472,8 @@ export async function parseBrainDump(input: {
   day_type?: DayType
   /** Replaces an article the user wrote by hand; without it the server answers 409. */
   overwrite?: boolean
+  /** Quick notes that are in the text now and can go. */
+  note_ids?: number[]
 }): Promise<{ log: DailyLog; notice: string }> {
   return apiRequest('/api/logs/parse/', { method: 'POST', body: input })
 }
@@ -512,12 +557,30 @@ export async function regenerateDailyLog(
   })
 }
 
+/** Puts the day back as it was before Regenerate. */
+export async function restoreDailyLog(id: number): Promise<DailyLog> {
+  return apiRequest(`/api/logs/${id}/restore/`, { method: 'POST' })
+}
+
+export async function fetchDayNotes(date: string, signal?: AbortSignal): Promise<DayNote[]> {
+  return (await apiRequest<{ notes: DayNote[] }>(`/api/notes/?date=${date}`, { signal })).notes
+}
+
+export async function keepDayNote(date: string, text: string): Promise<DayNote> {
+  return apiRequest('/api/notes/', { method: 'POST', body: { date, text } })
+}
+
+export async function deleteDayNote(id: number): Promise<void> {
+  return apiRequest(`/api/notes/${id}/`, { method: 'DELETE' })
+}
+
 /** Adds a late note to a logged day; existing checklist items keep their edits. */
 export async function appendToDailyLog(
   id: number,
   text: string,
+  noteIds: number[] = [],
 ): Promise<DailyLog & { notice: string }> {
-  return apiRequest(`/api/logs/${id}/append/`, { method: 'POST', body: { text } })
+  return apiRequest(`/api/logs/${id}/append/`, { method: 'POST', body: { text, note_ids: noteIds } })
 }
 
 export async function syncLogToCalendar(id: number): Promise<{ log: DailyLog; user: FolioUser }> {
@@ -574,21 +637,38 @@ export async function polishManualArticle(text: string): Promise<{
 }
 
 export async function fetchLogsArchive(
-  params: { q?: string; pillar?: string; range?: '30d' | '90d' | 'all' } = {},
+  params: {
+    q?: string
+    pillar?: string
+    range?: '30d' | '90d' | 'all'
+    /** Reaches back to the month of this date, however many days that is. */
+    through?: string
+  } = {},
   signal?: AbortSignal,
 ): Promise<LogsArchiveResponse> {
+  return apiRequest(`/api/logs/${archiveQuery(params)}`, { signal })
+}
+
+/** The months before a date, for a list that is already on the page. */
+export async function fetchEarlierLogs(
+  params: { q?: string; pillar?: string; before: string },
+  signal?: AbortSignal,
+): Promise<ArchivePage> {
+  return apiRequest(`/api/logs/${archiveQuery(params)}`, { signal })
+}
+
+function archiveQuery(params: Record<string, string | undefined>): string {
   const qs = new URLSearchParams()
-  if (params.q) qs.set('q', params.q)
-  if (params.pillar && params.pillar !== 'all') qs.set('pillar', params.pillar)
-  if (params.range) qs.set('range', params.range)
-  const suffix = qs.toString() ? `?${qs.toString()}` : ''
-  return apiRequest(`/api/logs/${suffix}`, { signal })
+  for (const [name, value] of Object.entries(params)) {
+    if (value && !(name === 'pillar' && value === 'all')) qs.set(name, value)
+  }
+  return qs.size ? `?${qs}` : ''
 }
 
 export async function askArchive(
   question: string,
   signal?: AbortSignal,
-): Promise<{ answer: string; notice: string; logs: DailyLog[] }> {
+): Promise<{ answer: string; notice: string; logs: ArchiveLog[] }> {
   return apiRequest('/api/logs/ask/', { method: 'POST', body: { question }, signal })
 }
 
@@ -603,6 +683,14 @@ export async function fetchWeek(date: string, signal?: AbortSignal): Promise<Wee
 /** Asks the AI for the text about the week; the answer is the whole week again. */
 export async function writeWeekText(date: string, signal?: AbortSignal): Promise<WeekReview> {
   return apiRequest(`/api/weeks/${date}/`, { method: 'POST', signal })
+}
+
+export async function fetchYear(year: number, signal?: AbortSignal): Promise<YearReview> {
+  return apiRequest(`/api/years/${year}/`, { signal })
+}
+
+export async function writeYearText(year: number, signal?: AbortSignal): Promise<YearReview> {
+  return apiRequest(`/api/years/${year}/`, { method: 'POST', signal })
 }
 
 export async function fetchCalendarMonth(
@@ -628,19 +716,25 @@ export async function createProject(input: {
   latest_version?: string
   color_theme?: string
   monogram?: string
+  github_repo?: string
 }): Promise<Project> {
   return apiRequest('/api/projects/', { method: 'POST', body: input })
 }
 
 export async function updateProject(
   id: number,
-  input: Partial<Pick<Project, 'name' | 'description' | 'status' | 'latest_version' | 'color_theme'>>,
+  input: Partial<Pick<Project, 'name' | 'description' | 'status' | 'latest_version' | 'color_theme' | 'github_repo'>>,
 ): Promise<Project> {
   return apiRequest(`/api/projects/${id}/`, { method: 'PATCH', body: input })
 }
 
 export async function deleteProject(id: number): Promise<void> {
   return apiRequest(`/api/projects/${id}/`, { method: 'DELETE' })
+}
+
+/** Commits no update tells about yet, oldest first; `sha` marks the newest of them. */
+export async function fetchProjectCommits(id: number): Promise<{ commits: string[]; sha: string }> {
+  return apiRequest(`/api/projects/${id}/commits/`)
 }
 
 export async function setProjectShared(id: number, shared: boolean): Promise<Project> {
@@ -688,6 +782,8 @@ export async function createProjectChangelog(
     photos?: string[]
     /** The done items this update tells about. */
     item_ids?: number[]
+    /** The newest commit this update tells about. */
+    github_sha?: string
   },
 ): Promise<{ changelog: ProjectChangelog; project: Project; notice: string }> {
   return apiRequest(`/api/projects/${projectId}/changelogs/`, {
@@ -712,6 +808,8 @@ export async function updateSettings(input: {
   article_tone?: 'editorial' | 'concise' | 'reflective'
   auto_sync_calendar?: boolean
   reminder_time?: string | null
+  reminder_by_email?: boolean
+  github_token?: string
 }): Promise<SettingsResponse> {
   return apiRequest('/api/settings/', { method: 'PATCH', body: input })
 }
@@ -730,4 +828,22 @@ export async function removeSampleNotebook(): Promise<{
   projects_removed: number
 }> {
   return apiRequest('/api/settings/load-demo/', { method: 'DELETE' })
+}
+
+/** Adds what a downloaded copy holds; days that are already here stay as they are. */
+export async function importNotebook(
+  file: File,
+): Promise<{ days: number; skipped_days: number; projects: number; updates: number }> {
+  const body = new FormData()
+  body.append('file', file)
+  return apiRequest('/api/settings/import/', { method: 'POST', body })
+}
+
+/** `confirm` is the password, or the email of an account without one. */
+export async function deleteAccount(confirm: string): Promise<void> {
+  await apiRequest('/api/auth/delete/', { method: 'POST', body: { confirm } })
+}
+
+export async function savePushDevice(endpoint: string, on: boolean): Promise<void> {
+  return apiRequest('/api/auth/push/', { method: on ? 'POST' : 'DELETE', body: { endpoint } })
 }

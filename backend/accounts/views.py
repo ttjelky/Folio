@@ -14,7 +14,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from journal.services.gcal import create_calendar
@@ -22,6 +22,8 @@ from journal.services.gcal import create_calendar
 from . import google
 from .attempts import Attempts
 from .middleware import is_valid_timezone
+from .models import PushDevice
+from .push import is_push_address
 from .serializers import LoginSerializer, RegisterSerializer, UserSerializer, build_unique_username
 
 User = get_user_model()
@@ -95,6 +97,47 @@ def logout_view(request):
     """Terminate the current session."""
     logout(request)
     return Response({"authenticated": False, "user": None})
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def delete_account_view(request):
+    """Deletes the account with everything in it. Asks for the password, or else for the email."""
+    user = request.user
+    attempts = Attempts("delete", request, user.email, per_address=5, per_email=10)
+    attempts.check()
+    answer = str(request.data.get("confirm", ""))
+    if user.has_usable_password():
+        is_right, detail = user.check_password(answer), "This is not your password."
+    else:
+        is_right = bool(user.email) and answer.strip().lower() == user.email.lower()
+        detail = "This is not the email of your account."
+    if not is_right:
+        attempts.add()
+        return Response({"detail": detail}, status=status.HTTP_400_BAD_REQUEST)
+    google.revoke(user)
+    user_id = user.pk
+    logout(request)
+    User.objects.get(pk=user_id).delete()
+    return Response({"authenticated": False, "user": None})
+
+
+@api_view(["POST", "DELETE"])
+@permission_classes([IsAuthenticated])
+def push_device_view(request):
+    """Turns the evening notification of this browser on or off."""
+    endpoint = str(request.data.get("endpoint", ""))
+    if request.method == "DELETE":
+        PushDevice.objects.filter(user=request.user, endpoint=endpoint).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+    if len(endpoint) > 1000 or not is_push_address(endpoint):
+        return Response(
+            {"detail": "This browser uses a notification service that Folio does not know."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    # A browser belongs to whoever is signed in there now.
+    PushDevice.objects.update_or_create(endpoint=endpoint, defaults={"user": request.user})
+    return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 @api_view(["POST"])

@@ -55,6 +55,10 @@ class User(AbstractUser):
         help_text="When to send the evening email, in the user's time zone; empty means never.",
     )
     reminded_on = models.DateField(null=True, blank=True)
+    reminder_by_email = models.BooleanField(default=True)
+    github_token = EncryptedTextField(
+        blank=True, default="", help_text="Only needed to read commits of private repositories."
+    )
     google_calendar_id = models.CharField(
         max_length=255,
         blank=True,
@@ -86,3 +90,11 @@ class User(AbstractUser):
     @property
     def google_calendar_connected(self) -> bool:
         return bool(self.google_calendar_id and self.google_refresh_token)
+
+
+class PushDevice(models.Model):
+    """A browser that gets the evening reminder as a notification."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="push_devices")
+    endpoint = models.CharField(max_length=1000, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)

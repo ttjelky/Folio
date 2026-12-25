@@ -14,7 +14,7 @@ import iconAdd from '../assets/figma/icon-add.svg'
 import iconParseSubmit from '../assets/figma/icon-parse-submit.svg'
 import iconPillars from '../assets/figma/icon-pillars.svg'
 import iconVoice from '../assets/figma/icon-voice.svg'
-import type { Pillar } from '../lib/folioApi'
+import type { DayNote, Pillar } from '../lib/folioApi'
 import { PillarChip } from './WorkspaceNav'
 
 interface DumpComposerProps {
@@ -38,6 +38,12 @@ interface DumpComposerProps {
   onBigChange: (big: boolean) => void
   /** The bar is small again as soon as the notes are sent. */
   shrinksWhenSent?: boolean
+  /** Lines kept earlier today. They lie above the text and are sent together with it. */
+  notes: DayNote[]
+  /** Keeps the text as such a line, without the AI. */
+  onKeep: () => void
+  keeping: boolean
+  onRemoveNote: (note: DayNote) => void
   /** Extra actions on the left side of the toolbar. */
   children?: ReactNode
 }
@@ -62,6 +68,10 @@ export function DumpComposer({
   onNavigate,
   onBigChange,
   shrinksWhenSent = false,
+  notes,
+  onKeep,
+  keeping,
+  onRemoveNote,
   children,
 }: DumpComposerProps) {
   const cardRef = useRef<HTMLFormElement | null>(null)
@@ -74,7 +84,7 @@ export function DumpComposer({
     setLong((now) => lines > (now ? most - 1 : most))
   }, [])
 
-  useSmoothHeight(cardRef, value, big)
+  useSmoothHeight(cardRef, `${notes.length} ${value}`, big)
 
   useLayoutEffect(() => {
     onBigChange(big)
@@ -110,6 +120,11 @@ export function DumpComposer({
       e.preventDefault()
       onSubmit()
     }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+      // Always: nobody means to save the page as a file here.
+      e.preventDefault()
+      onKeep()
+    }
   }
 
   return (
@@ -123,7 +138,7 @@ export function DumpComposer({
       <PromptField
         id={id}
         label={label}
-        placeholder={placeholder}
+        placeholder={notes.length > 0 ? 'Anything else?' : placeholder}
         rows={rows}
         value={value}
         readOnly={busy}
@@ -131,7 +146,26 @@ export function DumpComposer({
         onKeyDown={handleKeyDown}
         big={big}
         onLines={handleLines}
-      />
+      >
+        {notes.length > 0 && (
+          <ul className="day-notes" aria-label="Kept notes">
+            {notes.map((note) => (
+              <li key={note.id}>
+                <time>{note.created_at}</time>
+                <span>{note.text}</span>
+                <button
+                  type="button"
+                  aria-label={`Remove the note from ${note.created_at}`}
+                  disabled={busy}
+                  onClick={() => onRemoveNote(note)}
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </PromptField>
 
       <div className="dump-composer-toolbar" data-node-id="4:32">
         <div className="dump-composer-left" data-node-id="4:33">
@@ -195,6 +229,18 @@ export function DumpComposer({
             {wordCount} {wordCount === 1 ? 'word' : 'words'}
           </span>
 
+          {wordCount > 0 && (
+            <button
+              type="button"
+              className="dump-keep-btn"
+              title="Keep it as a note for the evening (Ctrl/Cmd + S)"
+              disabled={busy || keeping}
+              onClick={onKeep}
+            >
+              Keep
+            </button>
+          )}
+
           <button
             type="button"
             className={`dump-icon-btn ${listening ? 'is-listening' : ''}`}
@@ -212,7 +258,7 @@ export function DumpComposer({
           <button
             type="submit"
             className="dump-parse-submit-btn"
-            disabled={busy || wordCount === 0}
+            disabled={busy || keeping || (wordCount === 0 && notes.length === 0)}
             aria-label={submitLabel}
             title={`${submitLabel} (Ctrl/Cmd + Enter)`}
             data-node-id="4:46"
@@ -284,6 +330,8 @@ interface PromptFieldProps {
   big: boolean
   /** How many lines the text takes now. */
   onLines: (lines: number) => void
+  /** What lies above the text. */
+  children?: ReactNode
 }
 
 /**
@@ -301,6 +349,7 @@ function PromptField({
   onKeyDown,
   big,
   onLines,
+  children,
 }: PromptFieldProps) {
   const fieldRef = useRef<HTMLTextAreaElement | null>(null)
   const caretRef = useRef<HTMLSpanElement | null>(null)
@@ -363,25 +412,28 @@ function PromptField({
 
   return (
     <div className="dump-composer-input-row" data-node-id="4:29">
+      {children}
       <label className="visually-hidden" htmlFor={id}>
         {label}
       </label>
-      <textarea
-        ref={fieldRef}
-        id={id}
-        name="raw_brain_dump"
-        className="dump-composer-textarea"
-        rows={rows}
-        placeholder={placeholder}
-        value={value}
-        readOnly={readOnly}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={onKeyDown}
-        autoFocus
-        data-node-id="4:31"
-      />
-      <span ref={caretRef} className="dump-composer-caret" aria-hidden="true" data-node-id="4:30" />
-      <div ref={mirrorRef} className="caret-mirror" aria-hidden="true" />
+      <div className="dump-composer-field">
+        <textarea
+          ref={fieldRef}
+          id={id}
+          name="raw_brain_dump"
+          className="dump-composer-textarea"
+          rows={rows}
+          placeholder={placeholder}
+          value={value}
+          readOnly={readOnly}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={onKeyDown}
+          autoFocus
+          data-node-id="4:31"
+        />
+        <span ref={caretRef} className="dump-composer-caret" aria-hidden="true" data-node-id="4:30" />
+        <div ref={mirrorRef} className="caret-mirror" aria-hidden="true" />
+      </div>
     </div>
   )
 }
