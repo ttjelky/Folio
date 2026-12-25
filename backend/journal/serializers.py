@@ -10,7 +10,7 @@ from rest_framework import serializers
 from accounts.middleware import is_valid_timezone
 from journal.models import ChecklistItem, DailyLog, Pillar, Project, ProjectChangelog
 from journal.services.providers import LABELS
-from journal.services.scoring import classify_pace, markdown_to_blocks
+from journal.services.scoring import classify_pace, day_comparison, markdown_to_blocks
 
 User = get_user_model()
 
@@ -88,6 +88,7 @@ class DailyLogSerializer(serializers.ModelSerializer):
     word_count = serializers.ReadOnlyField()
     read_time_mins = serializers.ReadOnlyField()
     total_duration_mins = serializers.SerializerMethodField()
+    comparison = serializers.SerializerMethodField()
     pace = serializers.SerializerMethodField()
     excerpt = serializers.SerializerMethodField()
     blocks = serializers.SerializerMethodField()
@@ -117,7 +118,9 @@ class DailyLogSerializer(serializers.ModelSerializer):
             "total_duration_mins",
             "total_score",
             "baseline_score",
-            "delta_percent",
+            "previous_score",
+            "previous_date",
+            "comparison",
             "pace",
             "is_published",
             "is_sample",
@@ -136,7 +139,8 @@ class DailyLogSerializer(serializers.ModelSerializer):
             "entry_number",
             "total_score",
             "baseline_score",
-            "delta_percent",
+            "previous_score",
+            "previous_date",
             "is_sample",
             "google_event_id",
             "synced_at",
@@ -144,27 +148,14 @@ class DailyLogSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
 
-    def _normal_days_count(self, obj: DailyLog) -> int:
-        cached = self.context.get("normal_days_count")
-        if cached is not None:
-            return int(cached)
-        return DailyLog.objects.filter(
-            user=obj.user,
-            day_type=DailyLog.DayType.NORMAL,
-            is_published=True,
-        ).count()
-
     def get_total_duration_mins(self, obj: DailyLog) -> int:
         return sum((it.duration_mins or 0) for it in obj.items.all() if it.is_completed)
 
+    def get_comparison(self, obj: DailyLog) -> dict | None:
+        return day_comparison(obj)
+
     def get_pace(self, obj: DailyLog) -> dict:
-        return classify_pace(
-            obj.total_score,
-            obj.baseline_score,
-            obj.delta_percent,
-            obj.day_type,
-            self._normal_days_count(obj),
-        )
+        return classify_pace(obj)
 
     def get_blocks(self, obj: DailyLog) -> list[dict]:
         if obj.article_blocks:

@@ -17,7 +17,7 @@ from rest_framework.response import Response
 
 from accounts import google
 from accounts.serializers import UserSerializer
-from journal.models import ChecklistItem, DailyLog, Pillar, Project, ProjectChangelog
+from journal.models import ChecklistItem, DailyLog, Pillar, Project, ProjectChangelog, item_points
 from journal.serializers import (
     ChecklistItemSerializer,
     DailyLogSerializer,
@@ -27,7 +27,7 @@ from journal.serializers import (
     SettingsUpdateSerializer,
 )
 from journal.services.demo import remove_sample_notebook, seed_sample_notebook
-from journal.services.gcal import delete_event, sync_daily_log
+from journal.services.gcal import delete_event, sync_daily_log, sync_outdated_events
 from journal.services.llm import (
     BUILTIN,
     sections_to_markdown,
@@ -38,9 +38,14 @@ from journal.services.scoring import (
     BASELINE_DAYS,
     blocks_to_markdown,
     classify_pace,
+    context_for_date,
+    day_comparison,
     ensure_default_pillars,
+    is_scored,
     markdown_to_blocks,
     recalculate_user_logs,
+    retire_pillars,
+    week_rollup,
 )
 
 
@@ -84,7 +89,7 @@ def _find_pillar(user, raw: Any) -> Pillar | None:
 
 def _replace_log_items(user, daily_log: DailyLog, raw_items: list[dict[str, Any]]) -> None:
     pillars_by_id = {p.id: p for p in Pillar.objects.filter(user=user)}
-    default_pillar = next(iter(pillars_by_id.values()), None)
+    default_pillar = next((p for p in pillars_by_id.values() if p.is_active), None)
     ChecklistItem.objects.filter(daily_log=daily_log).delete()
     for idx, spec in enumerate(raw_items):
         if not isinstance(spec, dict):
@@ -185,7 +190,7 @@ def pillars_bulk_update_view(request):
                 )
                 kept_ids.add(created.id)
 
-        Pillar.objects.filter(user=request.user).exclude(id__in=kept_ids).delete()
+        retire_pillars(Pillar.objects.filter(user=request.user).exclude(id__in=kept_ids))
         recalculate_user_logs(request.user)
 
     updated = Pillar.objects.filter(user=request.user, is_active=True).order_by("sort_order", "id")
@@ -202,7 +207,7 @@ def pillar_detail_view(request, pk: int):
                 {"detail": "Keep at least one active Focus Pillar."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        pillar.delete()
+        retire_pillars(Pillar.objects.filter(pk=pillar.pk))
         recalculate_user_logs(request.user)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -253,7 +258,7 @@ def parse_daily_dump_view(request):
     """
     POST /api/logs/parse/
     Transforms raw_brain_dump into day_title, article_markdown, article_blocks,
-    extracted ChecklistItems, and deterministic rolling baseline score.
+    extracted ChecklistItems, and the deterministic day score.
     """
     raw_dump = str(request.data.get("raw_brain_dump", "")).strip()
     if not raw_dump:
@@ -347,7 +352,7 @@ def extract_items_preview_view(request):
                 "duration_mins": item.get("duration_mins"),
                 "is_completed": True,
                 "sort_order": idx,
-                "points": round(effort * weight, 1),
+                "points": item_points(effort, item.get("duration_mins"), weight),
             }
         )
     return Response(
@@ -391,7 +396,7 @@ def polish_manual_article_view(request):
 @permission_classes([IsAuthenticated])
 def logs_list_create_view(request):
     """
-    GET /api/logs/ — Historical archive feed, KPI summary, and compounding trajectory series.
+    GET /api/logs/ — Historical archive feed, KPI summary with this week, and the daily score series.
     POST /api/logs/ — Create/upsert a DailyLog (used by Manual Rich Editor).
     """
     ensure_default_pillars(request.user)
@@ -448,6 +453,7 @@ def logs_list_create_view(request):
         if sync_requested and is_published:
             try:
                 sync_daily_log(daily_log)
+                sync_outdated_events(request.user)
             except google.GoogleError as exc:
                 sync_error = str(exc)
         return Response(
@@ -464,15 +470,18 @@ def logs_list_create_view(request):
         .prefetch_related("items__pillar")
         .order_by("-date", "-id")
     )
-    normal_logs = [lg for lg in all_logs if lg.day_type == DailyLog.DayType.NORMAL and lg.is_published]
-    normal_days_count = len(normal_logs)
-    recent = [lg.total_score for lg in normal_logs[:BASELINE_DAYS]]
-    baseline_7d = round(sum(recent) / len(recent), 1) if recent else 0.0
 
     # Timeframe filter for chart
     timeframe = (request.query_params.get("range") or "30d").lower()
     today = timezone.localdate()
     chronological = list(reversed(all_logs))
+    context = context_for_date(request.user, today)
+    scored_today = any(lg.date == today and is_scored(lg) for lg in all_logs)
+    monday = today - timedelta(days=today.weekday())
+    this_week = week_rollup(
+        [lg for lg in all_logs if monday <= lg.date <= today],
+        [lg for lg in all_logs if monday - timedelta(days=7) <= lg.date < monday],
+    )
     if timeframe == "30d":
         cutoff = today - timedelta(days=30)
         chart_source = [lg for lg in chronological if lg.date >= cutoff]
@@ -481,14 +490,6 @@ def logs_list_create_view(request):
         chart_source = [lg for lg in chronological if lg.date >= cutoff]
     else:
         chart_source = chronological
-
-    # Where +1% a day would lead, starting from the first baseline inside the chosen range.
-    anchor = next((lg for lg in chart_source if lg.baseline_score > 0), None)
-
-    def compound_target(day: date) -> float | None:
-        if not anchor or day < anchor.date:
-            return None
-        return round(anchor.baseline_score * 1.01 ** (day - anchor.date).days, 1)
 
     chart_points = [
         {
@@ -499,8 +500,8 @@ def logs_list_create_view(request):
             "day_type": lg.day_type,
             "total_score": round(lg.total_score, 1),
             "baseline_score": round(lg.baseline_score, 1),
-            "delta_percent": round(lg.delta_percent, 1),
-            "compound_target": compound_target(lg.date),
+            "comparison": day_comparison(lg),
+            "pace_state": classify_pace(lg)["state"],
         }
         for lg in chart_source
     ]
@@ -527,7 +528,6 @@ def logs_list_create_view(request):
     serialized_logs = DailyLogSerializer(
         filtered_qs,
         many=True,
-        context={"normal_days_count": normal_days_count},
     ).data
 
     first_date = chronological[0].date if chronological else None
@@ -537,10 +537,9 @@ def logs_list_create_view(request):
         {
             "summary": {
                 "total_dumps": len(all_logs),
-                "normal_days_count": normal_days_count,
-                "is_calibrating": normal_days_count < BASELINE_DAYS,
-                "calibration_days": min(normal_days_count, BASELINE_DAYS),
-                "baseline_7d": baseline_7d,
+                "calibration_days": min(context["baseline_days"] + scored_today, BASELINE_DAYS),
+                "baseline_score": context["baseline_score"],
+                "this_week": this_week,
                 "first_log_date": first_date.isoformat() if first_date else None,
                 "last_log_date": last_date.isoformat() if last_date else None,
             },
@@ -560,11 +559,19 @@ def log_by_date_view(request, iso_date: str):
         .first()
     )
     if not log:
-        return Response({"exists": False, "date": target.isoformat(), "log": None})
+        return Response(
+            {
+                "exists": False,
+                "date": target.isoformat(),
+                "previous": context_for_date(request.user, target),
+                "log": None,
+            }
+        )
     return Response(
         {
             "exists": True,
             "date": target.isoformat(),
+            "previous": context_for_date(request.user, target),
             "log": DailyLogSerializer(log, context={"include_neighbors": True}).data,
         }
     )
@@ -590,6 +597,9 @@ def log_detail_view(request, pk: int):
             delete_event(request.user, event_id)
         except google.GoogleError as exc:
             sync_error = f"{exc} Its event is still in Google Calendar."
+        else:
+            if request.user.auto_sync_calendar:
+                sync_outdated_events(request.user)
         return Response({"sync_error": sync_error})
 
     with transaction.atomic():
@@ -751,6 +761,7 @@ def sync_log_to_calendar_view(request, pk: int):
         sync_daily_log(daily_log)
     except google.GoogleError as exc:
         return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+    sync_outdated_events(daily_log.user)
     return Response(
         {
             "log": DailyLogSerializer(daily_log, context={"include_neighbors": True}).data,
@@ -824,24 +835,14 @@ def log_item_detail_view(request, pk: int, item_id: int):
 # ==============================================================================
 
 
-def _heatmap_level(log: DailyLog | None) -> str:
-    if not log:
-        return "empty"
-    if log.day_type in (DailyLog.DayType.REST, DailyLog.DayType.SICK):
-        return "rest"
-    if log.baseline_score > 0:
-        if log.delta_percent >= 8.0:
-            return "high"
-        if log.delta_percent >= -2.0:
-            return "med"
-        if log.delta_percent >= -12.0:
-            return "soft"
-        return "lighter"
-    if log.total_score >= 15.0:
-        return "high"
-    if log.total_score >= 10.0:
-        return "med"
-    return "soft"
+HEATMAP_BY_PACE = {
+    "above": "high",
+    "steady": "med",
+    "calibrating": "med",
+    "lighter": "soft",
+    "rest": "rest",
+    "sick": "rest",
+}
 
 
 @api_view(["GET"])
@@ -866,36 +867,21 @@ def calendar_month_view(request):
     grid_end = month_weeks[-1][-1]
 
     logs_in_range = (
-        DailyLog.objects.filter(user=request.user, date__gte=grid_start, date__lte=grid_end)
+        DailyLog.objects.filter(
+            # One week more, to compare the first row with.
+            user=request.user, date__gte=grid_start - timedelta(days=7), date__lte=grid_end
+        )
         .prefetch_related("items__pillar")
     )
     logs_by_date: dict[date, DailyLog] = {lg.date: lg for lg in logs_in_range}
-
-    normal_logs = list(
-        DailyLog.objects.filter(
-            user=request.user,
-            day_type=DailyLog.DayType.NORMAL,
-            is_published=True,
-        )
-        .order_by("-date")
-        .values_list("total_score", flat=True)[:BASELINE_DAYS]
-    )
-    normal_days_count = DailyLog.objects.filter(
-        user=request.user,
-        day_type=DailyLog.DayType.NORMAL,
-        is_published=True,
-    ).count()
-    baseline_7d = round(sum(normal_logs) / len(normal_logs), 1) if normal_logs else 0.0
 
     weeks_payload: list[dict[str, Any]] = []
     for week_dates in month_weeks:
         iso_week = week_dates[3].isocalendar()[1]  # Thursday anchors ISO week number
         week_logs = [logs_by_date[d] for d in week_dates if d in logs_by_date]
-        scored_logs = [lg for lg in week_logs if lg.total_score > 0]
-        total_week_pts = round(sum(lg.total_score for lg in scored_logs), 1)
-        avg_week_pts = round(total_week_pts / len(scored_logs), 1) if scored_logs else 0.0
-
-        max_bar_score = max([lg.total_score for lg in week_logs] + [baseline_7d or 16.0, 1.0])
+        week_before = [d - timedelta(days=7) for d in week_dates]
+        rollup = week_rollup(week_logs, [logs_by_date[d] for d in week_before if d in logs_by_date])
+        max_bar_score = max([lg.total_score for lg in week_logs] + [1.0])
         sparkline = []
         days_payload = []
 
@@ -914,17 +900,8 @@ def calendar_month_view(request):
 
             log_data = None
             if lg:
-                pace = classify_pace(
-                    lg.total_score,
-                    lg.baseline_score,
-                    lg.delta_percent,
-                    lg.day_type,
-                    normal_days_count,
-                )
-                serialized = DailyLogSerializer(
-                    lg,
-                    context={"normal_days_count": normal_days_count},
-                ).data
+                pace = classify_pace(lg)
+                serialized = DailyLogSerializer(lg).data
                 log_data = {
                     "id": lg.id,
                     "entry_number": lg.entry_number,
@@ -932,7 +909,7 @@ def calendar_month_view(request):
                     "day_type": lg.day_type,
                     "total_score": round(lg.total_score, 1),
                     "baseline_score": round(lg.baseline_score, 1),
-                    "delta_percent": round(lg.delta_percent, 1),
+                    "comparison": day_comparison(lg),
                     "pace": pace,
                     "excerpt": serialized["excerpt"],
                     "google_event_id": lg.google_event_id,
@@ -947,7 +924,7 @@ def calendar_month_view(request):
                     "in_month": d.month == month,
                     "is_today": d == today,
                     "is_future": d > today,
-                    "heatmap": _heatmap_level(lg),
+                    "heatmap": HEATMAP_BY_PACE[log_data["pace"]["state"]] if log_data else "empty",
                     "log": log_data,
                 }
             )
@@ -964,9 +941,7 @@ def calendar_month_view(request):
                 "week_label": f"W{iso_week:02d}",
                 "date_range_label": range_label,
                 "logged_days": len(week_logs),
-                "total_pts": total_week_pts,
-                "avg_pts_per_day": avg_week_pts,
-                "baseline_7d": baseline_7d,
+                **rollup,
                 "sparkline": sparkline,
                 "days": days_payload,
             }
@@ -978,8 +953,6 @@ def calendar_month_view(request):
             "month": month,
             "month_name": date(year, month, 1).strftime("%B %Y"),
             "today": today.isoformat(),
-            "baseline_7d": baseline_7d,
-            "normal_days_count": normal_days_count,
             "weeks": weeks_payload,
         }
     )

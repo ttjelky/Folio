@@ -12,6 +12,7 @@ import { PillarChip, WorkspaceNav } from '../components/WorkspaceNav'
 import { formatDate, formatShortDate } from '../lib/dates'
 import { confirmDeleteEntry, describeSource } from '../lib/entries'
 import { fetchLogDetail, type DailyLog } from '../lib/folioApi'
+import { dayShort } from '../lib/score'
 
 interface ArticleReadPageProps {
   logId: number
@@ -35,9 +36,6 @@ function formatHeroEyebrow(isoDate: string, entryNumber: number, readMins: numbe
   return `${full} · ENTRY #${String(entryNumber).padStart(3, '0')} · ${readMins} MIN READ`
 }
 
-function formatDelta(percent: number): string {
-  return `${percent >= 0 ? '+' : ''}${percent.toFixed(1)}%`
-}
 
 export default function ArticleReadPage({
   logId,
@@ -159,7 +157,7 @@ export default function ArticleReadPage({
 
         {log && (
           <div className="reader-topbar__right" data-node-id="55:105">
-            {log.day_type === 'normal' && log.baseline_score > 0 ? (
+            {log.comparison ? (
               <span className="reader-score-pill" data-node-id="55:106">
                 <span className="asset-box asset-box--6" aria-hidden="true">
                   <img src={dotSync6} alt="" />
@@ -168,7 +166,7 @@ export default function ArticleReadPage({
                   {log.total_score.toFixed(1)} pts
                   <span className="reader-score-pill__delta">
                     {' '}
-                    · {formatDelta(log.delta_percent)}
+                    · {dayShort(log.comparison, log.date)}
                   </span>
                 </span>
               </span>
@@ -239,9 +237,11 @@ export default function ArticleReadPage({
             <div className="reader-toc__stats" data-node-id="55:129">
               <p>{log.total_score.toFixed(1)} pts earned</p>
               <p>
-                {log.baseline_score > 0
-                  ? `${log.baseline_score.toFixed(1)} pts 7-day baseline`
-                  : 'Still learning your pace'}
+                {log.day_type !== 'normal'
+                  ? `${log.pace.label}, not compared`
+                  : log.baseline_score > 0
+                    ? `${log.baseline_score.toFixed(1)} pts is your usual`
+                    : 'Still learning your pace'}
               </p>
               <p>{describeSource(log)}</p>
               <p>{log.google_event_id ? 'Synced to Google Calendar' : 'Saved in Folio'}</p>
@@ -296,13 +296,7 @@ export default function ArticleReadPage({
                 </h2>
                 <span className="reader-accomplished-card__score">
                   {log.total_score.toFixed(1)} pts
-                  {log.baseline_score > 0
-                    ? ` / ${log.baseline_score.toFixed(1)} baseline (${
-                        log.delta_percent >= 0
-                          ? `+${log.delta_percent.toFixed(1)}%`
-                          : `${log.delta_percent.toFixed(1)}%`
-                      })`
-                    : ''}
+                  {log.comparison && ` · ${dayShort(log.comparison, log.date)}`}
                 </span>
               </div>
 

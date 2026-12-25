@@ -3,7 +3,7 @@
 ## 1. Overview & Core Idea
 **Folio** is a retrospective execution log and personal progress tracker—the inverse of a traditional to-do list. Instead of listing what you *plan* to do, you write a natural-language evening "brain-dump" of what you actually accomplished.
 
-Folio uses an LLM to parse your text into a structured daily checklist, calculates your exact percentage growth against your 7-day rolling baseline (the "1% better every day" philosophy), and automatically syncs the completed checklist into a dedicated Google Calendar (which natively mirrors to Apple Calendar on iOS/macOS).
+Folio uses an LLM to parse your text into a structured daily checklist, shows how much stronger or weaker the day was than the previous one, and the week than the last, and automatically syncs the completed checklist into a dedicated Google Calendar (which natively mirrors to Apple Calendar on iOS/macOS).
 
 ---
 
@@ -12,7 +12,7 @@ Folio uses an LLM to parse your text into a structured daily checklist, calculat
 * **Positioning:** A tactile, warm, anti-hustle daily notebook backed by transparent progress math.
 * **Visual Direction:** Playful modern minimalist / digital notebook.
   * Soft, light surfaces with pill-shaped floating inputs and subtle drop shadows.
-  * Tactile 3D/clay stickers assigned to user focus pillars (e.g., pixel cursor for coding, pink eraser for studying) and special milestone stickers unlocked when beating your daily baseline.
+  * Tactile 3D/clay stickers assigned to user focus pillars (e.g., pixel cursor for coding, pink eraser for studying) and special milestone stickers unlocked when a day beats the previous one.
   * *(Typography & Color Palette: TBD)*
 
 ---
@@ -29,10 +29,12 @@ Folio uses an LLM to parse your text into a structured daily checklist, calculat
 
 ## 4. Core Mechanics & Math
 1. **Focus Pillars:** Users define 3–4 core categories (e.g., *Engineering*, *Study*, *Health*) with custom weight multipliers (`1.0x` – `2.5x`) and an assigned 3D sticker.
-2. **AI Task Extraction:** Each parsed task receives an effort score (`1` = light task to `5` = deep work) and optional duration.
-3. **Deterministic Growth Formula:**
-   $$\text{Daily Growth (\%)} = \left( \frac{\text{Today's Weighted Score} - \text{7-Day Rolling Baseline}}{\text{7-Day Rolling Baseline}} \right) \times 100$$
-4. **Compounding Visualization:** Tracks cumulative progress over time against the theoretical $+1\%$/day compounding curve ($1.01^n$).
+2. **AI Task Extraction:** Each parsed task receives an effort score (`1` = under 15 minutes to `5` = 2 hours or more) and optional duration. Efforts `1`–`5` give `1, 2, 3, 5, 8` points, plus `1` for every 30 minutes past the second hour, times the pillar weight.
+3. **Deterministic Comparison:** `Change (%) = (Current - Previous) / Previous × 100`.
+   * **Day:** against the previous scored day.
+   * **Week:** average points per scored day against the week before, once both have 3 scored days.
+   * Rest, sick and empty days are left out. There is no monthly comparison.
+4. **Usual Level:** The average of the last 7 scored days, shown in words (above / steady / lighter) and as calendar colours.
 
 ---
 
@@ -45,7 +47,7 @@ Folio uses an LLM to parse your text into a structured daily checklist, calculat
   1. **Day Title (`day_title`)** — a short, memorable title summarizing the day (e.g., *"Exams Sprint Day"*), used as the headline in `Calendar`, `Log`, and the article view.
   2. **Structured Article (`article_markdown`)** — a clean, readable, editorial narrative of the day.
   3. **Extracted Accomplishments** — structured list of concrete completed items (with pillar, effort score, optional duration).
-* **Post-Submit View:** Displays the AI-generated day title and article alongside the extracted items, with editing controls, daily score (`% vs 7-day rolling baseline`), and a one-click action to **sync/push to Google Calendar**.
+* **Post-Submit View:** Displays the AI-generated day title and article alongside the extracted items, with editing controls, daily score (`% vs the previous scored day`), and a one-click action to **sync/push to Google Calendar**.
 
 ### 2. `Calendar` (Google-Synced Progress Calendar)
 * **Purpose:** Visual time-based overview of execution and momentum.
@@ -56,7 +58,7 @@ Folio uses an LLM to parse your text into a structured daily checklist, calculat
 
 ### 3. `Log` (History & Progress Archive)
 * **Purpose:** Chronological repository of all past dumps and long-term user progress.
-* **Capabilities:** Browse, search, and revisit past days, inspect historical articles/checklists, and track cumulative progress over time (including compounding trajectory vs. the $+1\%$/day benchmark).
+* **Capabilities:** Browse, search, and revisit past days, inspect historical articles/checklists, and follow daily scores and compare this week with the last.
 
 ### 4. `Projects` (Project Lifecycle & Devlog Changelogs)
 * **Purpose:** Track the ongoing life and evolution of personal/work projects over time.
@@ -82,7 +84,7 @@ Folio uses an LLM to parse your text into a structured daily checklist, calculat
 * **Models:**
   * `User` (profile, site/AI preferences, `llm_model`, `google_calendar_id` for the dedicated *"Folio — Daily Log"* calendar)
   * `Pillar` (`user`, `name`, `weight`, `sticker_slug`)
-  * `DailyLog` (`user`, `date`, `raw_brain_dump`, `day_title`, `article_markdown`, `total_score`, `baseline_score`, `delta_percent`, `google_event_id`)
+  * `DailyLog` (`user`, `date`, `raw_brain_dump`, `day_title`, `article_markdown`, `total_score`, `previous_score`, `delta_percent`, `baseline_score`, `google_event_id`)
   * `ChecklistItem` (`daily_log`, `pillar`, `title`, `effort`, `duration_mins`, `is_completed`)
   * `Project` (`user`, `name`, `slug`, `description`, `status`, `created_at`, `updated_at`)
   * `ProjectChangelog` (`project`, `title`, `version_or_tag`, `raw_input`, `content_markdown`, `authoring_mode` [`ai_dump` | `manual`], `published_at`)

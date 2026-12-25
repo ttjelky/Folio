@@ -38,7 +38,9 @@ class Pillar(models.Model):
         default="pixel-cursor",
     )
     sort_order = models.PositiveSmallIntegerField(default=0)
-    is_active = models.BooleanField(default=True)
+    is_active = models.BooleanField(
+        default=True, help_text="Off for a removed pillar that past items still use."
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -117,8 +119,15 @@ class DailyLog(models.Model):
     article_blocks = models.JSONField(default=list, blank=True)
 
     total_score = models.FloatField(default=0.0)
-    baseline_score = models.FloatField(default=0.0)
-    delta_percent = models.FloatField(default=0.0)
+    baseline_score = models.FloatField(
+        default=0.0, help_text="Usual level: the average of the 7 scored days before; 0 while there are fewer."
+    )
+    baseline_days = models.PositiveSmallIntegerField(default=0)
+    previous_score = models.FloatField(null=True, blank=True)
+    previous_date = models.DateField(null=True, blank=True)
+    delta_percent = models.FloatField(
+        null=True, blank=True, help_text="Change against the previous scored day; empty when there is none."
+    )
 
     is_published = models.BooleanField(default=True)
     is_sample = models.BooleanField(default=False, help_text="Created by the sample notebook, not by the user.")
@@ -148,6 +157,18 @@ class DailyLog(models.Model):
 
     def __str__(self) -> str:
         return f"{self.user_id} · {self.date} · {self.day_title or 'Untitled'}"
+
+
+# Harder work is worth more than the same number of small errands.
+EFFORT_POINTS = {1: 1, 2: 2, 3: 3, 4: 5, 5: 8}
+LONG_TASK_MINS = 120
+EXTRA_POINT_MINS = 30
+
+
+def item_points(effort: int, duration_mins: int | None, weight: float) -> float:
+    """Points of one item. `frontend/src/lib/score.ts` repeats this for live previews."""
+    extra = max(0, (duration_mins or 0) - LONG_TASK_MINS) // EXTRA_POINT_MINS
+    return round((EFFORT_POINTS[effort] + extra) * weight, 1)
 
 
 class ChecklistItem(models.Model):
@@ -185,7 +206,7 @@ class ChecklistItem(models.Model):
     def points(self) -> float:
         if not self.is_completed:
             return 0.0
-        return round(float(self.effort) * self.pillar_weight, 1)
+        return item_points(self.effort, self.duration_mins, self.pillar_weight)
 
     def __str__(self) -> str:
         return f"{self.title} ({self.points:.1f} pts)"

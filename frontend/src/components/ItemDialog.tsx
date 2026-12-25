@@ -1,6 +1,7 @@
 import { useState } from 'react'
 
 import type { Pillar } from '../lib/folioApi'
+import { basePoints, itemPoints } from '../lib/score'
 import { Modal } from './Modal'
 
 export interface ItemDraft {
@@ -12,15 +13,21 @@ export interface ItemDraft {
 
 interface ItemDialogProps {
   open: boolean
-  /** The item being edited; null adds a new one. */
-  item: ItemDraft | null
+  /** The item being edited; null adds a new one. Its pillar may have been removed since. */
+  item: (ItemDraft & { pillar_name: string; pillar_weight: number }) | null
   pillars: Pillar[]
   onClose: () => void
   /** The dialog stays open with the text in it when this rejects. */
   onSave: (draft: ItemDraft) => Promise<void> | void
 }
 
-const EFFORT_HINTS = ['Quick', 'Light', 'Solid', 'Hard', 'All-in']
+const EFFORT_HINTS = [
+  'Quick, under 15 min',
+  'Light, 15–30 min',
+  'Solid, 30–75 min',
+  'Hard, 75–120 min',
+  'All-in, 2 hours or more',
+]
 
 /** Adds or edits one accomplished item. */
 export function ItemDialog({ open, item, pillars, onClose, onSave }: ItemDialogProps) {
@@ -41,7 +48,13 @@ export function ItemDialog({ open, item, pillars, onClose, onSave }: ItemDialogP
     }
   }
 
-  const weight = pillars.find((p) => p.id === pillarId)?.weight ?? 1
+  const removedPillar =
+    item?.pillar_id && !pillars.some((p) => p.id === item.pillar_id)
+      ? { id: item.pillar_id, name: item.pillar_name, weight: item.pillar_weight }
+      : null
+  const choices = removedPillar ? [removedPillar, ...pillars] : pillars
+  const weight = choices.find((p) => p.id === pillarId)?.weight ?? 1
+  const duration = Number(minutes) > 0 ? Number(minutes) : null
 
   const handleSubmit = async () => {
     if (!title.trim() || saving) return
@@ -51,7 +64,7 @@ export function ItemDialog({ open, item, pillars, onClose, onSave }: ItemDialogP
         title: title.trim(),
         pillar_id: pillarId,
         effort,
-        duration_mins: Number(minutes) > 0 ? Number(minutes) : null,
+        duration_mins: duration,
       })
       onClose()
     } catch {
@@ -72,7 +85,8 @@ export function ItemDialog({ open, item, pillars, onClose, onSave }: ItemDialogP
       actions={
         <>
           <span className="item-dialog__score">
-            {(effort * weight).toFixed(1)} pts = effort {effort} × {weight.toFixed(1)}
+            {itemPoints(effort, duration, weight).toFixed(1)} pts = {basePoints(effort, duration)} ×{' '}
+            {weight.toFixed(1)}
           </span>
           <button type="button" className="btn-secondary-outline" onClick={onClose}>
             Cancel
@@ -112,7 +126,7 @@ export function ItemDialog({ open, item, pillars, onClose, onSave }: ItemDialogP
             onChange={(e) => setPillarId(e.target.value ? Number(e.target.value) : null)}
           >
             {pillarId === null && <option value="">No pillar (1.0x)</option>}
-            {pillars.map((p) => (
+            {choices.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name} ({p.weight.toFixed(1)}x)
               </option>

@@ -12,6 +12,8 @@ from accounts import google
 from journal.models import DailyLog
 
 CALENDAR_SUMMARY = "Folio — Daily Log"
+# Outdated events updated in one go, so a request never waits for the whole history.
+SYNC_BATCH = 10
 API = "https://www.googleapis.com/calendar/v3/calendars"
 
 
@@ -42,8 +44,9 @@ def _events_url(user, event_id: str = "") -> str:
 def _build_event(daily_log: DailyLog) -> dict[str, Any]:
     title = daily_log.day_title or "Evening Log"
     lines = [f"{daily_log.total_score:.1f} pts"]
-    if daily_log.baseline_score > 0:
-        lines[0] += f" (7-day baseline {daily_log.baseline_score:.1f}, {daily_log.delta_percent:+.1f}%)"
+    if daily_log.delta_percent is not None:
+        before = daily_log.previous_date
+        lines[0] += f" ({daily_log.delta_percent:+.1f}% vs {before.strftime('%b')} {before.day})"
     lines.append("")
     for item in daily_log.items.select_related("pillar"):
         if item.is_completed:
@@ -88,6 +91,21 @@ def sync_daily_log(daily_log: DailyLog) -> None:
     daily_log.google_event_id = data["id"]
     daily_log.synced_at = timezone.now()
     daily_log.save(update_fields=["google_event_id", "synced_at"])
+
+
+def sync_outdated_events(user) -> None:
+    """
+    Updates events of other days whose scores changed since their last sync: editing one day also
+    changes the comparison of the next. What Google refuses stays outdated until the next sync.
+    """
+    if not user.google_calendar_connected:
+        return
+    outdated = DailyLog.objects.filter(user=user, synced_at=None).exclude(google_event_id="")
+    for daily_log in outdated.order_by("-date")[:SYNC_BATCH]:
+        try:
+            sync_daily_log(daily_log)
+        except google.GoogleError:
+            return
 
 
 def delete_event(user, event_id: str) -> None:

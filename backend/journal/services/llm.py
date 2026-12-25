@@ -222,6 +222,12 @@ def _object(properties: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+EFFORT_GUIDE = (
+    "1 = under 15 minutes; 2 = 15-30 minutes; 3 = 30-75 minutes; 4 = 75-120 minutes; 5 = 2 hours or more. "
+    "If the text gives a time, follow it. If not, judge the usual time such a task takes, and use 3 when "
+    "unsure. Go one step up only when the text says the task was unusually hard."
+)
+
 DAILY_SCHEMA = _object(
     {
         "day_title": {"type": "string", "description": "2-5 memorable words that sum up the day"},
@@ -242,7 +248,7 @@ DAILY_SCHEMA = _object(
                 {
                     "title": {"type": "string"},
                     "pillar_id": {"type": "integer"},
-                    "effort": {"type": "integer", "description": "1 (light) to 5 (deep work)"},
+                    "effort": {"type": "integer", "description": EFFORT_GUIDE},
                     "duration_mins": {
                         "type": "integer",
                         "description": "Minutes if the text states or clearly implies them, otherwise 0",

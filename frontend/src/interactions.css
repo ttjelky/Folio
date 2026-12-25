@@ -952,18 +952,11 @@ label.checklist-task-card__row .checklist-task-card__title {
   stroke-dasharray: 3 3;
 }
 
-.score-chart__target,
 .score-chart__scores,
 .score-chart__baseline {
   fill: none;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-
-.score-chart__target {
-  stroke: #b98a00;
-  stroke-width: 1.8;
-  stroke-dasharray: 2 5;
 }
 
 .score-chart__scores {
@@ -1028,12 +1021,6 @@ label.checklist-task-card__row .checklist-task-card__title {
 
 .score-chart__axis {
   padding-left: 24px;
-}
-
-.trajectory-legend__line--target {
-  height: 0;
-  border-radius: 0;
-  border-top: 2px dotted #b98a00;
 }
 
 /* ---------- Small pieces ---------- */
@@ -1420,7 +1407,7 @@ button.onb-option:active:not(:disabled) {
 
   .progress-kpi-card {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 

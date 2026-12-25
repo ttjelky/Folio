@@ -25,7 +25,6 @@ import {
   extractItemsPreview,
   fetchLogByDate,
   fetchLogDetail,
-  fetchLogsArchive,
   fetchPillars,
   polishManualArticle,
   saveManualLog,
@@ -38,6 +37,7 @@ import {
   type PillarTheme,
 } from '../lib/folioApi'
 import { PHOTO_GALLERY, readPhoto, resolvePhotoSrc } from '../lib/photos'
+import { compareDay, dayShort, itemPoints } from '../lib/score'
 
 interface ManualEditorPageProps {
   user: FolioUser
@@ -123,7 +123,10 @@ export default function ManualEditorPage({
 }: ManualEditorPageProps) {
   const [savedLog, setSavedLog] = useState<DailyLog | null>(null)
   const entryDate = savedLog?.date ?? targetDate ?? todayIso()
-  const [baselineScore, setBaselineScore] = useState(0)
+  const [previous, setPrevious] = useState<{ score: number | null; date: string | null }>({
+    score: null,
+    date: null,
+  })
   const [pillars, setPillars] = useState<Pillar[]>([])
 
   const [dayTitle, setDayTitle] = useState('')
@@ -163,15 +166,17 @@ export default function ManualEditorPage({
     setLoadError(null)
 
     const loadData = async () => {
-      const [loadedPillars, archive, entry] = await Promise.all([
+      const [loadedPillars, { entry, before }] = await Promise.all([
         fetchPillars(signal),
-        fetchLogsArchive({ range: '30d' }, signal),
         logId
-          ? fetchLogDetail(logId, signal)
-          : fetchLogByDate(targetDate ?? todayIso(), signal).then((res) => res.log),
+          ? fetchLogDetail(logId, signal).then((log) => ({ entry: log, before: log }))
+          : fetchLogByDate(targetDate ?? todayIso(), signal).then((res) => ({
+              entry: res.log,
+              before: res.previous,
+            })),
       ])
       setPillars(loadedPillars)
-      setBaselineScore(entry?.baseline_score || archive.summary.baseline_7d)
+      setPrevious({ score: before.previous_score, date: before.previous_date })
       if (!entry) return
       setSavedLog(entry)
       setDayTitle(entry.day_title)
@@ -396,11 +401,13 @@ export default function ManualEditorPage({
 
   const handleSaveItem = (draft: ItemDraft) => {
     const pillar = pillars.find((p) => p.id === draft.pillar_id)
+    // An item may keep a pillar that has been removed since; then only the draft changes.
+    const keepsPillar = !pillar && editedItem !== null && editedItem.pillar_id === draft.pillar_id
     const details = {
       ...draft,
-      pillar_name: pillar?.name ?? 'General',
-      pillar_theme: pillar?.theme ?? ('eng' as const),
-      pillar_weight: pillar?.weight ?? 1,
+      pillar_name: pillar?.name ?? (keepsPillar ? editedItem.pillar_name : 'General'),
+      pillar_theme: pillar?.theme ?? (keepsPillar ? editedItem.pillar_theme : ('eng' as const)),
+      pillar_weight: pillar?.weight ?? (keepsPillar ? editedItem.pillar_weight : 1),
     }
     setItems((prev) =>
       editedItem
@@ -478,12 +485,15 @@ export default function ManualEditorPage({
     }
   }
 
+  const pointsOf = (item: EditableItem) =>
+    itemPoints(item.effort, item.duration_mins, item.pillar_weight)
   const totalPoints = items.reduce(
-    (sum, item) => (item.is_completed ? sum + item.effort * item.pillar_weight : sum),
+    (sum, item) => (item.is_completed ? sum + pointsOf(item) : sum),
     0,
   )
-  const deltaPercent =
-    baselineScore > 0 ? ((totalPoints - baselineScore) / baselineScore) * 100 : 0
+  const dayType = savedLog?.day_type ?? 'normal'
+  const comparison =
+    dayType === 'normal' ? compareDay(totalPoints, previous.score, previous.date) : null
 
   const status = saving
     ? 'Saving…'
@@ -895,14 +905,11 @@ export default function ManualEditorPage({
                     <AnimatedNumber value={totalPoints} /> pts
                   </span>
                   <span className="live-score-card__pts">
-                    {baselineScore > 0 ? (
-                      <>
-                        <AnimatedNumber value={deltaPercent} signed />% vs{' '}
-                        {baselineScore.toFixed(1)}
-                      </>
-                    ) : (
-                      'No baseline yet'
-                    )}
+                    {comparison
+                      ? dayShort(comparison, entryDate)
+                      : dayType === 'normal'
+                        ? 'Nothing to compare yet'
+                        : 'Not compared'}
                   </span>
                 </div>
               </section>
@@ -951,7 +958,7 @@ export default function ManualEditorPage({
                           <span className="done-text">{item.title}</span>
                         </span>
                         <span className="checklist-task-card__pts">
-                          {(item.effort * item.pillar_weight).toFixed(1)} pts
+                          {pointsOf(item).toFixed(1)} pts
                         </span>
                       </label>
                       <div className="checklist-task-card__meta">

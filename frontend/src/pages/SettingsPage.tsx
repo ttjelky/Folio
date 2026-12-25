@@ -634,7 +634,7 @@ function PillarDialog({
         }
       >
         <p className="folio-dialog__copy">
-          Its past items stay in your notebook but lose this pillar, so older scores may change.
+          New items can no longer use it. Past items keep it, so older scores stay the same.
         </p>
       </Modal>
     )

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerE
 
 import { formatDate, formatShortDate, shiftIso, todayIso } from '../lib/dates'
 import type { LogsArchiveResponse } from '../lib/folioApi'
+import { dayShort } from '../lib/score'
 
 type Point = LogsArchiveResponse['chart_points'][number]
 
@@ -10,9 +11,9 @@ interface ScoreChartProps {
   onOpen: (logId: number) => void
 }
 
-const HEIGHT = 168
+const HEIGHT = 240
 const TOP = 14
-const BOTTOM = 150
+const BOTTOM = 222
 const LEFT = 34
 const RIGHT = 14
 const DAY_MS = 86_400_000
@@ -25,7 +26,7 @@ function niceStep(span: number): number {
   return [2, 5, 10, 20, 25, 50, 100, 200, 500].find((step) => span / step <= 4) ?? 1000
 }
 
-/** Daily scores against the 7-day baseline and the +1%-a-day curve. */
+/** Daily scores against the usual level. */
 export function ScoreChart({ points, onOpen }: ScoreChartProps) {
   const boxRef = useRef<HTMLDivElement | null>(null)
   const [width, setWidth] = useState(0)
@@ -44,11 +45,8 @@ export function ScoreChart({ points, onOpen }: ScoreChartProps) {
     const first = dayNumber(points[0].date)
     const days = Math.max(1, dayNumber(points[points.length - 1].date) - first)
     const highest = Math.max(...points.flatMap((p) => [p.total_score, p.baseline_score]), 5)
-    // Compounding outgrows real scores over months; past this limit the curve leaves the chart.
-    const targets = points.map((p) => p.compound_target ?? 0)
-    const wanted = Math.min(Math.max(highest, ...targets), highest * 1.5)
-    const step = niceStep(wanted)
-    const top = Math.ceil((wanted * 1.04) / step) * step
+    const step = niceStep(highest)
+    const top = Math.ceil((highest * 1.04) / step) * step
 
     const toX = (iso: string) =>
       points.length === 1
@@ -69,7 +67,6 @@ export function ScoreChart({ points, onOpen }: ScoreChartProps) {
       dots,
       baseline: line((p) => p.baseline_score),
       scores: line((p) => (p.day_type === 'normal' ? p.total_score : null)),
-      target: line((p) => p.compound_target),
       gridlines: Array.from({ length: top / step + 1 }, (_, i) => ({
         value: i * step,
         y: toY(i * step),
@@ -139,7 +136,6 @@ export function ScoreChart({ points, onOpen }: ScoreChartProps) {
             )}
             {/* The key replays the drawing when another period is chosen. */}
             <g key={`${points[0].date}-${points.length}`} clipPath="url(#score-chart-area)">
-              <path d={chart.target} className="score-chart__target" />
               <path d={chart.scores} pathLength={1} className="score-chart__scores" />
               <path d={chart.baseline} pathLength={1} className="score-chart__baseline" />
               {chart.dots.map((dot, i) => (
@@ -151,7 +147,7 @@ export function ScoreChart({ points, onOpen }: ScoreChartProps) {
                   className={`score-chart__dot ${
                     dot.day_type !== 'normal'
                       ? 'is-rest'
-                      : dot.baseline_score > 0 && dot.total_score >= dot.baseline_score
+                      : dot.pace_state === 'above'
                         ? 'is-above'
                         : ''
                   } ${i === activeIndex ? 'is-active' : ''}`}
@@ -176,11 +172,9 @@ export function ScoreChart({ points, onOpen }: ScoreChartProps) {
             <strong>{active.day_title || 'Evening Entry'}</strong>
             <span>
               {active.total_score.toFixed(1)} pts
-              {active.baseline_score > 0 && ` · baseline ${active.baseline_score.toFixed(1)}`}
+              {active.baseline_score > 0 && ` · usual ${active.baseline_score.toFixed(1)}`}
             </span>
-            {active.compound_target !== null && (
-              <span>+1% a day would be {active.compound_target.toFixed(1)}</span>
-            )}
+            {active.comparison && <span>{dayShort(active.comparison, active.date)}</span>}
           </div>
         )}
         <p className="visually-hidden" aria-live="polite">

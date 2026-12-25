@@ -8,7 +8,7 @@
 Core loop:
 1. User writes a free-form daily brain-dump of what they accomplished and how their day went.
 2. LLM transforms the dump into a **polished article** + **structured accomplishment checklist**.
-3. Deterministic scoring compares today's weighted score against a **7-day rolling baseline** (`+1%/day` compounding philosophy).
+3. Deterministic scoring compares each day with the **previous scored day** and each week with the **week before**.
 4. Entries sync to a dedicated **Google Calendar** and accumulate in a browsable history (`Log`), alongside dedicated **Project** changelogs.
 
 ## 2. Pages & Functional Specification
@@ -17,17 +17,18 @@ Core loop:
 | :--- | :--- | :--- |
 | **`Dump`** | Daily capture & AI synthesis | Large free-form input for unstructured daily thoughts/actions. On submit, LLM generates: (1) a short **Day Title** summarizing the day (e.g., `"Exams Sprint Day"`), (2) a well-structured, readable **article** summarizing the day, and (3) **extracted accomplishment items**. All appear on-page with edit controls, daily score, and a button to **send/sync to Google Calendar**. |
 | **`Calendar`** | Google-synced time view | Synced with Google Calendar. Each day cell displays the AI-generated **Day Title** (e.g., `"Exams Sprint Day"`), accomplished items, and **daily score/rating**, alongside a **weekly score/rating** per week. Clicking any day/entry navigates directly to that day's full **Dump article**. |
-| **`Log`** | Historical archive & progress | Stores all past dumps and long-term user progress. Enables browsing, filtering, and revisiting past days, articles, and progress metrics (including compounding trajectory). |
+| **`Log`** | Historical archive & progress | Stores all past dumps and long-term user progress. Enables browsing, filtering, and revisiting past days, articles, and progress metrics (daily scores, this week against the last). |
 | **`Projects`** | Project lifecycle & devlogs | Users create/manage projects and publish **changelog-style articles** (like game-dev patch notes / update logs) tracking each project's evolution. Supports **two authoring modes**: (1) raw brain-dump → LLM structures into a changelog article, or (2) direct manual writing with headings, lists, and formatting. |
 | **`Settings`** | Account, app & AI config | User profile, site/UI preferences, Focus Pillars (name, weight, colour), **LLM model configuration**, and Google Calendar integration settings. |
 
 ## 3. Core Domain Concepts & Invariants
-- **Daily Dump (`DailyLog`)**: Holds `raw_brain_dump` (immutable/editable source), `day_title` (short AI-generated title for the day, e.g. `"Exams Sprint Day"`, shown in Calendar & Log), `article_markdown` (LLM-organized narrative), extracted `ChecklistItem[]`, deterministic score metrics (`total_score`, `baseline_score`, `delta_percent`), and `google_event_id`.
+- **Daily Dump (`DailyLog`)**: Holds `raw_brain_dump` (immutable/editable source), `day_title` (short AI-generated title for the day, e.g. `"Exams Sprint Day"`, shown in Calendar & Log), `article_markdown` (LLM-organized narrative), extracted `ChecklistItem[]`, deterministic score metrics (`total_score`, `previous_score`, `delta_percent`, `baseline_score`), and `google_event_id`.
 - **Scoring Math**:
   - Focus Pillars carry user-defined weights (`1.0x`–`2.5x`).
-  - Each extracted task has an effort score (`1`–`5`) and optional duration.
-  - `Daily Growth (%) = ((Today's Weighted Score - 7-Day Rolling Baseline) / 7-Day Rolling Baseline) * 100`.
-  - Weekly score aggregates daily performance for calendar week rollups.
+  - Effort `1`–`5` gives `1, 2, 3, 5, 8` points; a task longer than 2 hours gets `+1` per extra 30 minutes. Item points = that × pillar weight.
+  - A **scored day** is a published normal day with points. Rest, sick, draft and empty days are left out of every comparison and average.
+  - Percentages always mean *change against the previous period*: a day vs the previous scored day, a week's average per scored day vs the week before (both need 3 scored days). There is no monthly comparison.
+  - The **usual level** (`baseline_score`, average of the 7 scored days before, `0` until there are 7) is shown in words only (`above` / `steady` / `lighter`, ±10%) and colours the calendar.
 - **Projects (`Project` → `ProjectChangelog`)**:
   - Independent from daily dumps, focused on per-project chronological narrative ("life of the project").
   - Changelog entries must support both AI-generated drafts from raw dumps and direct structured editing (headings, bullet lists, Markdown).
@@ -39,7 +40,8 @@ Core loop:
 - **Database**: PostgreSQL 18.
 - **Secrets at rest**: AI keys and Google tokens use `accounts.fields.EncryptedTextField` (`FIELD_ENCRYPTION_KEYS`).
 - **"Today"**: always `timezone.localdate()`; `UserTimezoneMiddleware` activates the user's timezone. The frontend uses `todayIso()` from `lib/dates.ts`.
-- **Baseline**: the last 7 *normal* days everywhere (`BASELINE_DAYS`); rest and sick days are skipped.
+- **Scores**: all score maths lives in `journal/services/scoring.py` (and `item_points` in `journal/models.py`); pages only print what the API returns. `frontend/src/lib/score.ts` holds the wording and repeats the points formula for previews before saving: change both together.
+- **Removed pillars** that past items use are only hidden (`is_active=False`), so old points never change.
 - **Integrations**: Google OAuth2 & Calendar API (isolated secondary calendar), configurable LLM API with Structured Outputs.
 
 ## 5. Development Commands

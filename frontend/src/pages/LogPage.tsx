@@ -19,6 +19,7 @@ import {
   type LogsArchiveResponse,
   type Pillar,
 } from '../lib/folioApi'
+import { dayShort, weekShort } from '../lib/score'
 
 interface LogPageProps {
   onUserUpdated: (user: FolioUser) => void
@@ -209,22 +210,17 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
         <section className="log-overview-row" data-node-id="31:119">
           <div className="trajectory-card" data-node-id="31:120">
             <div className="trajectory-card__header" data-node-id="31:121">
-              <h2 className="trajectory-card__title">Daily Score &amp; Baseline</h2>
+              <h2 className="trajectory-card__title">Daily Score</h2>
 
               <div className="trajectory-card__controls" data-node-id="31:125">
                 <span className="trajectory-legend trajectory-legend--baseline">
                   <span className="trajectory-legend__line trajectory-legend__line--green" />
-                  <span>7-day baseline</span>
+                  <span>Your usual</span>
                 </span>
 
                 <span className="trajectory-legend">
                   <span className="trajectory-legend__line trajectory-legend__line--ink" />
                   <span>Daily score</span>
-                </span>
-
-                <span className="trajectory-legend">
-                  <span className="trajectory-legend__line trajectory-legend__line--target" />
-                  <span>+1% a day</span>
                 </span>
 
                 <Segmented
@@ -255,9 +251,9 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
 
           {/* Calibration progress (Figma 47:125), then the baseline (Figma 47:92) */}
           <div className="progress-kpi-card" data-node-id="31:156">
-            {summary.is_calibrating ? (
+            {summary.baseline_score <= 0 ? (
               <div className="kpi-black-tile kpi-black-tile--calibrating" data-node-id="47:125">
-                <span className="kpi-black-tile__eyebrow">CALIBRATING BASELINE</span>
+                <span className="kpi-black-tile__eyebrow">LEARNING YOUR PACE</span>
                 <span className="kpi-black-tile__value">
                   {summary.calibration_days} / 7 days
                 </span>
@@ -270,21 +266,34 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                   />
                 </div>
                 <p className="kpi-black-tile__sub">
-                  Pace appears after 7 normal days
+                  Your usual level appears after 7 scored days
                 </p>
               </div>
             ) : (
               <div className="kpi-black-tile" data-node-id="47:92">
-                <span className="kpi-black-tile__eyebrow">7-DAY BASELINE</span>
+                <span className="kpi-black-tile__eyebrow">YOUR USUAL</span>
                 <div className="kpi-black-tile__row">
                   <span className="kpi-black-tile__value">
-                    {summary.baseline_7d.toFixed(1)}
+                    {summary.baseline_score.toFixed(1)}
                   </span>
                   <span className="kpi-black-tile__unit">pts/day</span>
                 </div>
-                <p className="kpi-black-tile__sub">Average of your last 7 normal days</p>
+                <p className="kpi-black-tile__sub">Average of 7 scored days before today</p>
               </div>
             )}
+
+            <div className="kpi-light-tile">
+              <span className="kpi-light-tile__eyebrow">THIS WEEK</span>
+              <span className="kpi-light-tile__value">
+                {summary.this_week.avg_pts_per_day.toFixed(1)}
+                <span className="kpi-light-tile__unit"> pts/day</span>
+              </span>
+              <p className="kpi-light-tile__sub">
+                {summary.this_week.comparison
+                  ? weekShort(summary.this_week.comparison, true)
+                  : 'Compared after 3 scored days in both weeks'}
+              </p>
+            </div>
 
             <div className="kpi-light-tile" data-node-id="47:98">
               <span className="kpi-light-tile__eyebrow">DAYS LOGGED</span>
@@ -367,7 +376,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
 
               <div className="log-feed-list">
                 {group.items.map((entry) => {
-                  const isAbove = entry.pace.state === 'above'
+                  const isStronger = (entry.comparison?.points ?? 0) > 0
                   return (
                     <article
                       key={entry.id}
@@ -377,7 +386,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                     >
                       <div
                         className={`archive-score-box ${
-                          isAbove ? 'archive-score-box--above' : 'archive-score-box--neutral'
+                          isStronger ? 'archive-score-box--above' : 'archive-score-box--neutral'
                         }`}
                         data-node-id="31:180"
                       >
@@ -388,7 +397,11 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                           {entry.total_score.toFixed(1)} pts
                         </span>
                         <span className="archive-score-box__pace">
-                          {entry.pace.short_label}
+                          {entry.comparison
+                            ? dayShort(entry.comparison, entry.date)
+                            : entry.day_type === 'normal'
+                              ? 'No comparison'
+                              : entry.pace.short_label}
                         </span>
                       </div>
 

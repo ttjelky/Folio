@@ -273,8 +273,8 @@ export default function LandingPage({ user, onNavigate }: LandingPageProps) {
               article and a structured accomplishment checklist.
             </p>
             <p className="hero-lead-col">
-              Weighted Focus Pillars compare today against your own last 7 normal days — no streak
-              guilt, and every day can go to Google Calendar.
+              Weighted points show whether today was stronger than yesterday and this week stronger
+              than the last. No streak guilt, and every day can go to Google Calendar.
             </p>
             <div className="hero-cta-col" data-node-id="62:115">
               <a
@@ -336,7 +336,7 @@ export default function LandingPage({ user, onNavigate }: LandingPageProps) {
                     <span className="asset-box asset-box--6" aria-hidden="true">
                       <img src={dotGrowth} alt="" />
                     </span>
-                    <span>Above usual · 15.5 pts</span>
+                    <span>17.5 pts · +16.7% vs yesterday</span>
                   </span>
                 </div>
 
@@ -354,7 +354,7 @@ export default function LandingPage({ user, onNavigate }: LandingPageProps) {
                         </span>
                         <span>Engineering 2.0x</span>
                       </span>
-                      <span className="task-pts">8.0 pts</span>
+                      <span className="task-pts">10.0 pts</span>
                     </div>
                   </div>
 
@@ -440,12 +440,12 @@ export default function LandingPage({ user, onNavigate }: LandingPageProps) {
             <article className="how-card reveal-stagger-3" data-node-id="62:172">
               <div className="how-card-top">
                 <span className="how-step-num">03</span>
-                <span className="meta-mono">COMPOUND</span>
+                <span className="meta-mono">COMPARE</span>
               </div>
               <h3 className="how-card-title">Score &amp; stamp to Calendar</h3>
               <p className="how-card-copy">
-                Deterministic math scores your day against your rolling baseline, then syncs the
-                title and summary cleanly to a dedicated Google Calendar.
+                Folio scores your day, shows how it compares with yesterday, then syncs the title
+                and summary to a dedicated Google Calendar.
               </p>
             </article>
           </div>
@@ -516,11 +516,11 @@ export default function LandingPage({ user, onNavigate }: LandingPageProps) {
                   <p className="bento-eyebrow bento-eyebrow--growth">
                     NO GUILT · NO STREAK ANXIETY
                   </p>
-                  <h3 className="stage-card-title">Calm states instead of loud percentages.</h3>
+                  <h3 className="stage-card-title">Compared only with yourself.</h3>
                   <p className="stage-card-copy">
-                    Your first 7 days show only weighted points while Folio learns your rhythm. After
-                    that your baseline skips rest and sick days, so recovery never wrecks your
-                    trajectory.
+                    Each day is compared with the one before it, each week with the week before. After
+                    7 days Folio also knows your usual level. Rest and sick days are skipped, so
+                    recovery never counts against you.
                   </p>
                 </div>
 
@@ -541,12 +541,12 @@ export default function LandingPage({ user, onNavigate }: LandingPageProps) {
 
                 <div className="pace-spec-strip">
                   <div className="spec-item">
-                    <span className="spec-label">WARM-UP</span>
-                    <span className="spec-value">7 days of points only</span>
+                    <span className="spec-label">DAY</span>
+                    <span className="spec-value">Against your previous day</span>
                   </div>
                   <div className="spec-item">
-                    <span className="spec-label">BASELINE</span>
-                    <span className="spec-value">Rolling normal days</span>
+                    <span className="spec-label">WEEK</span>
+                    <span className="spec-value">Average per day vs last week</span>
                   </div>
                   <div className="spec-item">
                     <span className="spec-label">PROTECTION</span>
@@ -562,7 +562,7 @@ export default function LandingPage({ user, onNavigate }: LandingPageProps) {
                     <span className="asset-box asset-box--6" aria-hidden="true">
                       <img src={dotGrowth} alt="" />
                     </span>
-                    <span>15.5 pts · +12%</span>
+                    <span>17.5 pts · +16.7%</span>
                   </span>
                 </div>
 
@@ -574,8 +574,8 @@ export default function LandingPage({ user, onNavigate }: LandingPageProps) {
                       </span>
                       <span>Engineering</span>
                     </span>
-                    <span className="pillar-weight-calc">effort 4 × 2.0x</span>
-                    <span className="task-pts">8.0 pts</span>
+                    <span className="pillar-weight-calc">5 × 2.0x</span>
+                    <span className="task-pts">10.0 pts</span>
                   </div>
 
                   <div className="pillar-weight-row">
@@ -585,7 +585,7 @@ export default function LandingPage({ user, onNavigate }: LandingPageProps) {
                       </span>
                       <span>Study</span>
                     </span>
-                    <span className="pillar-weight-calc">effort 3 × 1.5x</span>
+                    <span className="pillar-weight-calc">3 × 1.5x</span>
                     <span className="task-pts">4.5 pts</span>
                   </div>
 
@@ -596,14 +596,14 @@ export default function LandingPage({ user, onNavigate }: LandingPageProps) {
                       </span>
                       <span>Health</span>
                     </span>
-                    <span className="pillar-weight-calc">effort 3 × 1.0x</span>
+                    <span className="pillar-weight-calc">3 × 1.0x</span>
                     <span className="task-pts">3.0 pts</span>
                   </div>
                 </div>
 
                 <div className="pace-formula-bar">
-                  <span className="meta-mono">Baseline: your last 7 normal days</span>
-                  <span className="pace-formula-value">13.8 pts avg → Above usual</span>
+                  <span className="meta-mono">Yesterday: 15.0 pts</span>
+                  <span className="pace-formula-value">+2.5 pts → Stronger day</span>
                 </div>
               </aside>
             </div>
@@ -738,7 +738,7 @@ export default function LandingPage({ user, onNavigate }: LandingPageProps) {
                     <span className="asset-box asset-box--6" aria-hidden="true">
                       <img src={dotGrowth} alt="" />
                     </span>
-                    <span>78.4 pts · Above usual</span>
+                    <span>15.4 pts/day · +10.0% vs last week</span>
                   </span>
                 </div>
               </div>
@@ -747,7 +747,7 @@ export default function LandingPage({ user, onNavigate }: LandingPageProps) {
                 <div className="cal-day-card cal-day-card--high">
                   <div className="cal-day-top">
                     <span className="cal-day-num">8</span>
-                    <span className="cal-day-pts">16.8 pts</span>
+                    <span className="cal-day-pts">21.0 pts</span>
                   </div>
                   <p className="cal-day-title">LLM Parser Deep Dive</p>
                 </div>
@@ -755,7 +755,7 @@ export default function LandingPage({ user, onNavigate }: LandingPageProps) {
                 <div className="cal-day-card cal-day-card--light">
                   <div className="cal-day-top">
                     <span className="cal-day-num">9</span>
-                    <span className="cal-day-pts">11.4 pts</span>
+                    <span className="cal-day-pts">8.0 pts</span>
                   </div>
                   <p className="cal-day-title">Quiet Reading &amp; Walk</p>
                 </div>
@@ -763,7 +763,7 @@ export default function LandingPage({ user, onNavigate }: LandingPageProps) {
                 <div className="cal-day-card cal-day-card--med">
                   <div className="cal-day-top">
                     <span className="cal-day-num">10</span>
-                    <span className="cal-day-pts">16.2 pts</span>
+                    <span className="cal-day-pts">15.0 pts</span>
                   </div>
                   <p className="cal-day-title">Strict JSON Output</p>
                 </div>
@@ -771,7 +771,7 @@ export default function LandingPage({ user, onNavigate }: LandingPageProps) {
                 <div className="cal-day-card cal-day-card--med cal-day-card--selected">
                   <div className="cal-day-top">
                     <span className="cal-day-num">11</span>
-                    <span className="cal-day-pts">15.5 pts</span>
+                    <span className="cal-day-pts">17.5 pts</span>
                   </div>
                   <p className="cal-day-title">Tests Before Rain</p>
                 </div>

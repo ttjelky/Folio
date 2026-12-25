@@ -40,6 +40,7 @@ import {
 } from '../lib/folioApi'
 import { goToGoogle } from '../lib/google'
 import { resolvePhotoSrc } from '../lib/photos'
+import { dayLong } from '../lib/score'
 import { useDictation } from '../lib/useDictation'
 
 // The physics engine is only needed on this page, so it stays out of the main bundle.
@@ -107,6 +108,7 @@ export default function DumpPage({
   const [parsing, setParsing] = useState(false)
   const [playing, setPlaying] = useState(false)
   const [writingBig, setWritingBig] = useState(false)
+  const editSyncRef = useRef<number | undefined>(undefined)
   const [countedScore, setCountedScore] = useState<number | null>(null)
   const [regenerating, setRegenerating] = useState(false)
   const [syncing, setSyncing] = useState(false)
@@ -210,6 +212,28 @@ export default function DumpPage({
     if (user.google_calendar_connected && user.auto_sync_calendar) void syncEntry(logId)
   }
 
+  /** Small edits reach Google quietly, together, once the user pauses. */
+  const syncEditsSoon = (logId: number) => {
+    if (!user.google_calendar_connected || !user.auto_sync_calendar) return
+    window.clearTimeout(editSyncRef.current)
+    editSyncRef.current = window.setTimeout(() => {
+      syncLogToCalendar(logId)
+        .then(({ log: synced }) =>
+          setLog((current) =>
+            current?.id === logId
+              ? { ...current, google_event_id: synced.google_event_id, synced_at: synced.synced_at }
+              : current,
+          ),
+        )
+        .catch((err: unknown) => {
+          // The entry may have been deleted in the meantime.
+          if (!(err instanceof ApiError && err.status === 404)) {
+            toastError(err, 'Unable to update Google Calendar.')
+          }
+        })
+    }, 1500)
+  }
+
   const handleParseSubmit = async (overwrite = false) => {
     if (!draftText.trim() || parsing) return
     const words = draftText.trim()
@@ -288,6 +312,7 @@ export default function DumpPage({
     setLog({ ...log, day_type: nextType })
     try {
       setLog(await updateDailyLog(log.id, { day_type: nextType }))
+      syncEditsSoon(log.id)
     } catch (err) {
       setLog(previous)
       toastError(err, 'Unable to update the day type.')
@@ -313,6 +338,7 @@ export default function DumpPage({
       setArticleTab('article')
       if (updated.notice) showNotice(updated.notice)
       else toast('Article and checklist rebuilt from your notes.')
+      syncEditsSoon(log.id)
     } catch (err) {
       toastError(err, 'Unable to regenerate this entry.')
     } finally {
@@ -331,6 +357,7 @@ export default function DumpPage({
     setLog((current) => flip(current, !item.is_completed))
     try {
       setLog(await updateChecklistItem(log.id, item.id, { is_completed: !item.is_completed }))
+      syncEditsSoon(log.id)
     } catch (err) {
       setLog((current) => flip(current, item.is_completed))
       toastError(err, 'Unable to update this item.')
@@ -345,6 +372,7 @@ export default function DumpPage({
           ? await updateChecklistItem(log.id, editedItem.id, draft)
           : await addChecklistItem(log.id, draft),
       )
+      syncEditsSoon(log.id)
     } catch (err) {
       toastError(err, 'Unable to save this item.')
       throw err
@@ -356,6 +384,7 @@ export default function DumpPage({
     const logId = log.id
     try {
       setLog(await deleteChecklistItem(logId, item.id))
+      syncEditsSoon(logId)
     } catch (err) {
       toastError(err, 'Unable to remove this item.')
       return
@@ -369,6 +398,7 @@ export default function DumpPage({
             ? await updateChecklistItem(logId, restored.id, { is_completed: false })
             : updated,
         )
+        syncEditsSoon(logId)
       } catch (err) {
         toastError(err, 'Unable to restore this item.')
       }
@@ -787,17 +817,21 @@ export default function DumpPage({
 
                 {log.day_type !== 'normal' ? (
                   <p className="daily-score-card__baseline" data-node-id="45:108">
-                    Not counted in your baseline
-                  </p>
-                ) : log.baseline_score > 0 ? (
-                  <p className="daily-score-card__baseline" data-node-id="45:108">
-                    7-day baseline: {log.baseline_score.toFixed(1)} pts ·{' '}
-                    <AnimatedNumber value={log.delta_percent} signed />%
+                    Not compared with other days
                   </p>
                 ) : (
-                  <p className="daily-score-card__baseline" data-node-id="45:108">
-                    Learning your pace: {log.pace.calibration_days} of 7 normal days logged
-                  </p>
+                  <>
+                    <p className="daily-score-card__change">
+                      {log.comparison
+                        ? dayLong(log.comparison, log.date)
+                        : 'No earlier day to compare with yet'}
+                    </p>
+                    <p className="daily-score-card__baseline" data-node-id="45:108">
+                      {log.baseline_score > 0
+                        ? `Your usual: ${log.baseline_score.toFixed(1)} pts`
+                        : `Your usual level appears after 7 scored days (${log.pace.calibration_days} so far)`}
+                    </p>
+                  </>
                 )}
               </section>
 

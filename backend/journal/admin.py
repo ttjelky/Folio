@@ -16,7 +16,7 @@ class PillarAdmin(admin.ModelAdmin):
 
 @admin.register(DailyLog)
 class DailyLogAdmin(admin.ModelAdmin):
-    list_display = ("date", "user", "entry_number", "day_title", "day_type", "total_score", "baseline_score", "delta_percent")
+    list_display = ("date", "user", "entry_number", "day_title", "day_type", "total_score", "previous_score", "delta_percent", "baseline_score")
     list_filter = ("day_type", "authoring_mode")
     inlines = [ChecklistItemInline]
 

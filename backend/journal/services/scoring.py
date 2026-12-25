@@ -2,12 +2,17 @@ from __future__ import annotations
 
 import re
 from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from journal.models import DailyLog, Pillar
 
-# Normal days in the rolling baseline; rest and sick days are skipped.
+# Scored days in the usual level; rest and sick days are skipped.
 BASELINE_DAYS = 7
+# A day this far (in percent) from the usual level is no longer "steady".
+STEADY_RANGE = 10.0
+# A week with fewer scored days says too little to be compared.
+MIN_WEEK_DAYS = 3
 
 DEFAULT_PILLARS: list[dict[str, Any]] = [
     {
@@ -44,145 +49,164 @@ def ensure_default_pillars(user) -> list[Pillar]:
     """Ensure every user has at least the default 3 Focus Pillars so scoring works immediately."""
     existing = list(Pillar.objects.filter(user=user).order_by("sort_order", "id"))
     if existing:
-        return existing
+        return [p for p in existing if p.is_active] or existing
     created: list[Pillar] = []
     for spec in DEFAULT_PILLARS:
         created.append(Pillar.objects.create(user=user, **spec))
     return created
 
 
-def compute_rolling_baseline(user, target_date: date, window_days: int = BASELINE_DAYS) -> float:
-    """
-    Compute rolling average score across up to `window_days` preceding NORMAL days strictly before target_date.
-    Rest and sick days are excluded so taking recovery days never penalizes the user's baseline.
-    """
-    preceding_scores = list(
-        DailyLog.objects.filter(
-            user=user,
-            day_type=DailyLog.DayType.NORMAL,
-            date__lt=target_date,
-            is_published=True,
-        )
-        .order_by("-date")
-        .values_list("total_score", flat=True)[:window_days]
-    )
-    if not preceding_scores:
-        return 0.0
-    return round(sum(float(s) for s in preceding_scores) / len(preceding_scores), 1)
+def retire_pillars(pillars) -> None:
+    """Remove pillars from use. One that scored past items is only hidden, so old points stay as they were."""
+    pillars.filter(checklist_items__isnull=True).delete()
+    pillars.update(is_active=False)
 
 
-def compute_growth_delta(today_score: float, baseline_score: float, day_type: str = "normal") -> float:
-    """
-    Deterministic growth formula:
-    Daily Growth (%) = ((Today's Weighted Score - Rolling Baseline) / Rolling Baseline) * 100
-    """
-    if day_type != DailyLog.DayType.NORMAL or baseline_score <= 0:
-        return 0.0
-    return round(((float(today_score) - float(baseline_score)) / float(baseline_score)) * 100.0, 1)
+def is_scored(log: DailyLog) -> bool:
+    """Whether a day takes part in comparisons: rest, sick, draft and empty days do not."""
+    return log.day_type == DailyLog.DayType.NORMAL and log.is_published and log.total_score > 0
 
 
-def classify_pace(
-    today_score: float,
-    baseline_score: float,
-    delta_percent: float,
-    day_type: str,
-    normal_days_count: int,
-) -> dict[str, Any]:
-    """Return calm pace badge metadata matching Figma UI States (Above usual / Steady pace / Lighter / Rest / Calibrating)."""
-    if day_type == DailyLog.DayType.REST:
-        return {
-            "state": "rest",
-            "label": "Rest day",
-            "short_label": "Rest",
-            "is_calibrating": normal_days_count < BASELINE_DAYS,
-            "calibration_days": min(normal_days_count, BASELINE_DAYS),
-        }
-    if day_type == DailyLog.DayType.SICK:
-        return {
-            "state": "sick",
-            "label": "Sick day",
-            "short_label": "Sick",
-            "is_calibrating": normal_days_count < BASELINE_DAYS,
-            "calibration_days": min(normal_days_count, BASELINE_DAYS),
-        }
+def round1(value: float) -> float:
+    """One decimal, halves away from zero, exactly like the live preview in the browser."""
+    return float(Decimal(value).quantize(Decimal("0.1"), ROUND_HALF_UP))
 
-    is_calibrating = normal_days_count < BASELINE_DAYS
-    if baseline_score <= 0:
-        return {
-            "state": "calibrating",
-            "label": f"Calibrating · {min(normal_days_count, BASELINE_DAYS)}/{BASELINE_DAYS}d",
-            "short_label": "Baseline",
-            "is_calibrating": True,
-            "calibration_days": min(normal_days_count, BASELINE_DAYS),
-        }
 
-    if delta_percent >= 3.0:
-        return {
-            "state": "above",
-            "label": "Above your usual",
-            "short_label": "Above",
-            "is_calibrating": is_calibrating,
-            "calibration_days": min(normal_days_count, BASELINE_DAYS),
-        }
-    if delta_percent <= -8.0:
-        return {
-            "state": "lighter",
-            "label": "Lighter day",
-            "short_label": "Lighter",
-            "is_calibrating": is_calibrating,
-            "calibration_days": min(normal_days_count, BASELINE_DAYS),
+def average(scores: list[float]) -> float:
+    return round1(sum(scores) / len(scores)) if scores else 0.0
+
+
+def percent_change(current: float, previous: float | None) -> float | None:
+    """The only percentage in Folio: how much stronger or weaker than the previous day or week."""
+    if not previous:
+        return None
+    return round1((current - previous) / previous * 100)
+
+
+def recent_context(logs) -> dict[str, Any]:
+    """What a new day is measured against. `logs` are the days before it, oldest first."""
+    scored = [log for log in logs if is_scored(log)]
+    window = [log.total_score for log in scored[-BASELINE_DAYS:]]
+    last = scored[-1] if scored else None
+    return {
+        "baseline_score": average(window) if len(window) == BASELINE_DAYS else 0.0,
+        "baseline_days": len(window),
+        "previous_score": last.total_score if last else None,
+        "previous_date": last.date if last else None,
+    }
+
+
+def context_for_date(user, day: date) -> dict[str, Any]:
+    recent = DailyLog.objects.filter(
+        user=user,
+        date__lt=day,
+        day_type=DailyLog.DayType.NORMAL,
+        is_published=True,
+        total_score__gt=0,
+    ).order_by("-date")[:BASELINE_DAYS]
+    return recent_context(list(reversed(recent)))
+
+
+def day_comparison(log: DailyLog) -> dict[str, Any] | None:
+    """The day against the previous scored day."""
+    if log.delta_percent is None:
+        return None
+    return {
+        "previous_score": log.previous_score,
+        "previous_date": log.previous_date.isoformat(),
+        "points": round(log.total_score - log.previous_score, 1),
+        "percent": log.delta_percent,
+    }
+
+
+def week_rollup(logs, previous_logs) -> dict[str, Any]:
+    """Average per scored day, so missed days cost nothing, and its change since the week before."""
+    scores = [log.total_score for log in logs if is_scored(log)]
+    before = [log.total_score for log in previous_logs if is_scored(log)]
+    avg, previous_avg = average(scores), average(before)
+    comparison = None
+    if min(len(scores), len(before)) >= MIN_WEEK_DAYS:
+        comparison = {
+            "previous_score": previous_avg,
+            "points": round(avg - previous_avg, 1),
+            "percent": percent_change(avg, previous_avg),
         }
     return {
-        "state": "steady",
-        "label": "Steady pace",
-        "short_label": "Steady",
-        "is_calibrating": is_calibrating,
-        "calibration_days": min(normal_days_count, BASELINE_DAYS),
+        "scored_days": len(scores),
+        "total_pts": round(sum(scores), 1),
+        "avg_pts_per_day": avg,
+        "comparison": comparison,
     }
+
+
+PACE_LABELS = {
+    "rest": ("Rest day", "Rest"),
+    "sick": ("Sick day", "Sick"),
+    "above": ("Above your usual", "Above"),
+    "steady": ("Steady pace", "Steady"),
+    "lighter": ("Lighter day", "Lighter"),
+}
+
+
+def classify_pace(log: DailyLog) -> dict[str, Any]:
+    """The day against the usual level, in words only. Also decides the colour of the calendar cell."""
+    days = min(log.baseline_days + is_scored(log), BASELINE_DAYS)
+    if log.day_type != DailyLog.DayType.NORMAL:
+        state = log.day_type
+    elif log.baseline_score <= 0:
+        state = "calibrating"
+    else:
+        change = percent_change(log.total_score, log.baseline_score)
+        state = "above" if change >= STEADY_RANGE else "lighter" if change <= -STEADY_RANGE else "steady"
+    label, short_label = PACE_LABELS.get(
+        state, (f"Learning your pace · {days}/{BASELINE_DAYS}", "Learning")
+    )
+    return {"state": state, "label": label, "short_label": short_label, "calibration_days": days}
+
+
+SCORE_FIELDS = (
+    "total_score",
+    "baseline_score",
+    "baseline_days",
+    "previous_score",
+    "previous_date",
+    "delta_percent",
+)
 
 
 def recalculate_user_logs(user) -> None:
     """
-    Recompute sequential entry_number, total_score, rolling baseline_score, and delta_percent
-    across a user's chronological DailyLogs whenever an entry or checklist changes.
+    Recompute entry numbers and every stored score of a user's days, oldest first, whenever an entry
+    or checklist changes. A day whose numbers changed no longer matches its Google Calendar event,
+    so its `synced_at` is cleared.
     """
     logs = list(
         DailyLog.objects.filter(user=user)
         .prefetch_related("items__pillar")
         .order_by("date", "id")
     )
-    normal_history: list[float] = []
+    recent: list[DailyLog] = []
     to_update: list[DailyLog] = []
 
     for idx, log in enumerate(logs, start=1):
-        items = list(log.items.all())
-        total = round(sum(item.points for item in items if item.is_completed), 1)
+        before = [getattr(log, field) for field in SCORE_FIELDS]
+        old_number, log.entry_number = log.entry_number, idx
+        log.total_score = round(sum(item.points for item in log.items.all()), 1)
+        for field, value in recent_context(recent).items():
+            setattr(log, field, value)
+        scored = is_scored(log)
+        log.delta_percent = percent_change(log.total_score, log.previous_score) if scored else None
 
-        window = normal_history[-BASELINE_DAYS:]
-        baseline = round(sum(window) / len(window), 1) if window else 0.0
-        delta = compute_growth_delta(total, baseline, log.day_type)
-
-        changed = (
-            log.entry_number != idx
-            or round(log.total_score, 1) != total
-            or round(log.baseline_score, 1) != baseline
-            or round(log.delta_percent, 1) != delta
-        )
-        log.entry_number = idx
-        log.total_score = total
-        log.baseline_score = baseline
-        log.delta_percent = delta
-        if changed:
+        rescored = before != [getattr(log, field) for field in SCORE_FIELDS]
+        if rescored:
+            log.synced_at = None
+        if rescored or old_number != idx:
             to_update.append(log)
-
-        if log.day_type == DailyLog.DayType.NORMAL and log.is_published:
-            normal_history.append(total)
+        if scored:
+            recent = [*recent, log][-BASELINE_DAYS:]
 
     if to_update:
-        DailyLog.objects.bulk_update(
-            to_update,
-            ["entry_number", "total_score", "baseline_score", "delta_percent"],
-        )
+        DailyLog.objects.bulk_update(to_update, ["entry_number", "synced_at", *SCORE_FIELDS])
 
 
 def blocks_to_markdown(blocks: list[dict[str, Any]]) -> str:

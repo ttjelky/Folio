@@ -9,7 +9,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from accounts.google import GoogleError
-from journal.models import ChecklistItem, DailyLog, Pillar, Project
+from journal.models import ChecklistItem, DailyLog, Pillar, Project, item_points
 
 User = get_user_model()
 
@@ -62,23 +62,23 @@ class FolioJournalApiTests(TestCase):
         self.assertEqual(updated[1]["name"], "Creative")
 
     def test_parse_brain_dump_baseline_math_and_calendar_sync(self):
-        # Seed two earlier normal days to establish a deterministic rolling baseline
+        # Two earlier normal days: enough for a comparison, too few for a usual level
         self.client.get("/api/pillars/")
         eng = Pillar.objects.get(user=self.user, slug="engineering")
         study = Pillar.objects.get(user=self.user, slug="study")
 
         d1 = DailyLog.objects.create(user=self.user, date=date(2026, 12, 9), day_title="Day 1")
-        ChecklistItem.objects.create(daily_log=d1, pillar=eng, title="API setup", effort=4)  # 8.0 pts
-        ChecklistItem.objects.create(daily_log=d1, pillar=study, title="Algebra", effort=4)  # 6.0 pts -> 14.0
+        ChecklistItem.objects.create(daily_log=d1, pillar=eng, title="API setup", effort=4)  # 10.0 pts
+        ChecklistItem.objects.create(daily_log=d1, pillar=study, title="Algebra", effort=4)  # 7.5 pts -> 17.5
 
-        d2 = DailyLog.objects.create(user=self.user, date=date(2026, 12, 10), day_title="Day 2")
-        ChecklistItem.objects.create(daily_log=d2, pillar=eng, title="Tests", effort=4)  # 8.0 pts
-        ChecklistItem.objects.create(daily_log=d2, pillar=study, title="Calculus", effort=4)  # 6.0 pts -> 14.0
+        d2 = DailyLog.objects.create(user=self.user, date=date(2026, 12, 8), day_title="Day 2")
+        ChecklistItem.objects.create(daily_log=d2, pillar=eng, title="Tests", effort=4)  # 10.0 pts
+        ChecklistItem.objects.create(daily_log=d2, pillar=study, title="Calculus", effort=4)  # 7.5 pts -> 17.5
 
-        # Rest day in between must NOT dilute or penalize the rolling baseline!
+        # A rest day is never the day that others are compared with.
         d_rest = DailyLog.objects.create(
             user=self.user,
-            date=date(2026, 12, 8),
+            date=date(2026, 12, 10),
             day_title="Rest Walk",
             day_type=DailyLog.DayType.REST,
         )
@@ -101,9 +101,13 @@ class FolioJournalApiTests(TestCase):
         self.assertEqual(log["items"][0]["duration_mins"], 90)
         self.assertIsNone(log["items"][1]["duration_mins"])
         self.assertGreaterEqual(len(log["items"]), 3)
-        self.assertEqual(log["baseline_score"], 14.0)
-        self.assertGreater(log["total_score"], 14.0)
-        self.assertGreater(log["delta_percent"], 0.0)
+        self.assertEqual(log["baseline_score"], 0.0)
+        self.assertEqual(log["pace"]["state"], "calibrating")
+        self.assertEqual(log["total_score"], 17.5)
+        self.assertEqual(
+            log["comparison"],
+            {"previous_score": 17.5, "previous_date": "2026-12-09", "points": 0.0, "percent": 0.0},
+        )
 
         # Verify Calendar month endpoint includes the entry & week summary
         cal_res = self.client.get("/api/calendar/?year=2026&month=12")
@@ -213,7 +217,7 @@ class FolioJournalApiTests(TestCase):
         )
         self.assertEqual(create_res.status_code, 201)
         created = create_res.json()
-        self.assertEqual(created["total_score"], 8.0)
+        self.assertEqual(created["total_score"], 10.0)
         # Google is not connected: the entry is saved, but nothing pretends to be synced.
         self.assertEqual(created["google_event_id"], "")
         self.assertIn("not connected", created["sync_error"])
@@ -323,6 +327,99 @@ class FolioJournalApiTests(TestCase):
         self.assertEqual(self.client.get("/api/calendar/?year=0&month=1").status_code, 400)
         self.assertEqual(self.client.get("/api/logs/by-date/garbage/").status_code, 400)
         self.assertEqual(self._patch("/api/settings/", {"timezone_name": "Mars/Base"}).status_code, 400)
+
+    # --- Scores ---------------------------------------------------------------
+
+    def _day(self, day, efforts, day_type="normal"):
+        """Saves a day whose items weigh 1.0x, so its points are the plain effort points."""
+        pillar, _ = Pillar.objects.get_or_create(user=self.user, slug="p", defaults={"name": "P"})
+        items = [{"title": f"t{i}", "pillar_id": pillar.id, "effort": e} for i, e in enumerate(efforts)]
+        res = self.client.post(
+            "/api/logs/",
+            {"date": day.isoformat(), "day_title": "D", "article_markdown": "x", "day_type": day_type, "items": items},
+            content_type="application/json",
+        )
+        return res.json()
+
+    def _week_of(self, day):
+        weeks = self.client.get(f"/api/calendar/?year={day.year}&month={day.month}").json()["weeks"]
+        return next(w for w in weeks if any(d["date"] == day.isoformat() for d in w["days"]))
+
+    def test_item_points_grow_with_effort_and_long_hours(self):
+        self.assertEqual([item_points(e, None, 1.0) for e in range(1, 6)], [1, 2, 3, 5, 8])
+        self.assertEqual(item_points(5, 120, 2.0), 16.0)
+        self.assertEqual(item_points(5, 480, 2.0), 40.0)
+
+    def test_day_is_compared_with_the_previous_scored_day(self):
+        monday = date(2026, 12, 7)
+        self.assertIsNone(self._day(monday, [5, 5])["comparison"])
+        self._day(monday + timedelta(days=1), [1], "rest")
+        self._day(monday + timedelta(days=2), [])
+        log = self._day(monday + timedelta(days=3), [5, 4])
+        self.assertEqual(
+            log["comparison"],
+            {"previous_score": 16.0, "previous_date": "2026-12-07", "points": -3.0, "percent": -18.8},
+        )
+        for day in (1, 2):
+            other = self.client.get(f"/api/logs/by-date/2026-12-{7 + day:02d}/").json()["log"]
+            self.assertIsNone(other["comparison"])
+
+    def test_week_average_ignores_rest_and_is_compared_with_the_week_before(self):
+        monday = date(2026, 11, 30)  # its week before starts outside the December grid
+        for i in range(3):
+            self._day(monday - timedelta(days=7 - i), [5])
+            self._day(monday + timedelta(days=i), [5, 2])
+        self._day(monday + timedelta(days=3), [1], "rest")
+        week = self._week_of(date(2026, 12, 1))
+        self.assertEqual((week["logged_days"], week["scored_days"]), (4, 3))
+        self.assertEqual((week["total_pts"], week["avg_pts_per_day"]), (30.0, 10.0))
+        self.assertEqual(week["comparison"], {"previous_score": 8.0, "points": 2.0, "percent": 25.0})
+        self._day(monday + timedelta(days=7), [5])  # one day is too little to judge a week
+        self.assertIsNone(self._week_of(monday + timedelta(days=7))["comparison"])
+
+    def test_every_page_shows_the_same_numbers(self):
+        today = timezone.localdate()
+        for i in range(8, 0, -1):
+            self._day(today - timedelta(days=i), [5] if i % 2 else [5, 1])
+        log = self._day(today, [5, 5])
+        archive = self.client.get("/api/logs/").json()
+        week = self._week_of(today)
+        cell = next(d for d in week["days"] if d["date"] == today.isoformat())
+        by_date = self.client.get(f"/api/logs/by-date/{today.isoformat()}/").json()
+        for other in (archive["logs"][0], archive["chart_points"][-1], cell["log"], by_date["log"]):
+            for field in ("total_score", "baseline_score", "comparison"):
+                self.assertEqual(other[field], log[field])
+        self.assertEqual(archive["summary"]["baseline_score"], log["baseline_score"])
+        self.assertEqual(by_date["previous"]["previous_score"], log["comparison"]["previous_score"])
+        self.assertEqual((log["pace"]["state"], cell["heatmap"]), ("above", "high"))
+        for field, value in archive["summary"]["this_week"].items():
+            self.assertEqual(week[field], value)
+
+    def test_removed_pillar_keeps_past_points(self):
+        self.client.get("/api/pillars/")
+        eng, study = Pillar.objects.filter(user=self.user, slug__in=["engineering", "study"])
+        log = DailyLog.objects.create(user=self.user, date=date(2026, 12, 11))
+        ChecklistItem.objects.create(daily_log=log, pillar=eng, title="t", effort=5)
+        self.client.delete(f"/api/pillars/{eng.id}/")
+        self.client.delete(f"/api/pillars/{study.id}/")
+        log.refresh_from_db()
+        self.assertEqual(log.total_score, 16.0)
+        self.assertEqual([p["slug"] for p in self.client.get("/api/pillars/").json()["pillars"]], ["health"])
+        self.assertFalse(Pillar.objects.filter(pk=study.pk).exists())
+        added = self.client.post(f"/api/logs/{log.id}/items/", {"title": "New"}, content_type="application/json")
+        self.assertEqual(added.json()["items"][-1]["pillar_name"], "Health")
+
+    def test_editing_a_day_also_updates_the_event_of_the_next_one(self):
+        self._connect_google()
+        first, second = self._day(date(2026, 12, 7), [5]), self._day(date(2026, 12, 8), [4])
+        with patch("accounts.google._send", side_effect=[{"id": "a"}, {"id": "b"}]):
+            for log in (first, second):
+                self.client.post(f"/api/logs/{log['id']}/sync/")
+        self._day(date(2026, 12, 7), [4])
+        with patch("accounts.google._send", return_value={"id": "x"}) as send:
+            self.client.post(f"/api/logs/{first['id']}/sync/")
+        events = [json.loads(call[0][0].data)["description"].splitlines()[0] for call in send.call_args_list]
+        self.assertEqual(events, ["5.0 pts", "5.0 pts (+0.0% vs Dec 7)"])
 
     def test_baseline_uses_seven_normal_days(self):
         pillar = Pillar.objects.create(user=self.user, name="P", weight=1.0)

@@ -21,6 +21,7 @@ import {
   type ChecklistItem,
 } from '../lib/folioApi'
 import { goToGoogle } from '../lib/google'
+import { dayLong, signed, weekLong } from '../lib/score'
 
 interface CalendarPageProps {
   user: FolioUser
@@ -203,31 +204,30 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
   const week = selectedContext.week
   const selectedLog = cell?.log ?? null
 
-  const renderBadge = () => {
-    if (!selectedLog) return null
-    if (selectedLog.day_type !== 'normal') {
-      return selectedLog.day_type === 'rest' ? 'Rest day' : 'Sick day'
-    }
-    if (selectedLog.baseline_score <= 0) {
-      return `${selectedLog.total_score.toFixed(1)} pts`
-    }
-    const sign = selectedLog.delta_percent >= 0 ? '+' : ''
-    const prefix =
-      selectedLog.pace.state === 'above'
-        ? 'Above usual'
-        : selectedLog.pace.state === 'lighter'
-          ? 'Lighter'
-          : 'Steady pace'
-    return (
-      <>
-        <span>{prefix}</span>
-        <span>
-          {sign}
-          {selectedLog.delta_percent.toFixed(1)}%
+  const dayChange = selectedLog?.comparison && (
+    <p className="cal-day-change">{dayLong(selectedLog.comparison, cell?.date ?? data?.today ?? todayIso())}</p>
+  )
+  const isThisWeek = Boolean(week?.days.some((d) => d.is_today))
+  const weekBox = week && (
+    <div className="cal-week-box" data-node-id="21:483">
+      <div className="cal-week-box__top">
+        <span className="cal-week-box__title">
+          Week {week.week_number} ({week.date_range_label})
         </span>
-      </>
-    )
-  }
+        <span className="cal-week-box__avg">
+          {week.scored_days > 0 ? `${week.avg_pts_per_day.toFixed(1)} pts/day` : '—'}
+        </span>
+      </div>
+      {week.comparison && (
+        <p className="cal-week-box__change">{weekLong(week.comparison, isThisWeek)}</p>
+      )}
+      <p className="cal-week-box__sub">
+        {week.total_pts.toFixed(1)} pts in {week.scored_days} scored{' '}
+        {week.scored_days === 1 ? 'day' : 'days'}
+        {!week.comparison && week.scored_days > 0 && ' · compared after 3 scored days in both weeks'}
+      </p>
+    </div>
+  )
 
   return (
     <div className="ws-page ws-page--calendar" data-node-id="21:90">
@@ -437,8 +437,13 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                           <>
                             <span className="cal-week-summary__label">{wk.week_label}</span>
                             <span className="cal-week-summary__avg">
-                              {wk.avg_pts_per_day.toFixed(1)} pts/d
+                              {wk.scored_days > 0 ? `${wk.avg_pts_per_day.toFixed(1)} pts/d` : 'Rest'}
                             </span>
+                            {wk.comparison && (
+                              <span className="cal-week-summary__change">
+                                {signed(wk.comparison.percent)}%
+                              </span>
+                            )}
                             <div
                               className="cal-sparkline"
                               aria-hidden="true"
@@ -474,7 +479,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                         className={`cal-growth-badge cal-growth-badge--${selectedLog.pace.state}`}
                         data-node-id="21:432"
                       >
-                        {renderBadge()}
+                        {selectedLog.pace.label}
                       </span>
                     </div>
 
@@ -501,33 +506,15 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                       <div className="cal-inspector-items__head" data-node-id="21:444">
                         <span className="cal-inspector-items__label">Accomplished</span>
                         <span className="cal-inspector-items__pts">
-                          {selectedLog.total_score.toFixed(1)}
-                          {selectedLog.baseline_score > 0
-                            ? ` / ${selectedLog.baseline_score.toFixed(1)} pts`
-                            : ' pts'}
+                          {selectedLog.total_score.toFixed(1)} pts
                         </span>
                       </div>
+                      {dayChange}
 
                       <DayItems items={selectedLog.items} onShowAll={() => setAllOpen(true)} />
                     </div>
 
-                    {week && (
-                      <div className="cal-week-box" data-node-id="21:483">
-                        <div className="cal-week-box__top">
-                          <span className="cal-week-box__title">
-                            Week {week.week_number} ({week.date_range_label})
-                          </span>
-                          <span className="cal-week-box__avg">
-                            {week.avg_pts_per_day.toFixed(1)} pts/d
-                          </span>
-                        </div>
-                        <p className="cal-week-box__sub">
-                          {week.logged_days} logged {week.logged_days === 1 ? 'day' : 'days'} ·{' '}
-                          {week.total_pts.toFixed(1)} total pts · 7-day baseline{' '}
-                          {data.baseline_7d.toFixed(1)} pts
-                        </p>
-                      </div>
-                    )}
+                    {weekBox}
                   </div>
                 ) : (
                   cell && (
@@ -542,7 +529,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                       <p className="cal-inspector-excerpt">
                         {cell.is_future
                           ? 'Folio never asks you to plan future tasks — come back in the evening to log what you actually did.'
-                          : 'Missed days never break your archive or penalize your 7-day baseline. You can still backfill an evening entry anytime.'}
+                          : 'Missed days never break your archive or lower your week’s average. You can still backfill an evening entry anytime.'}
                       </p>
                       {!cell.is_future && (
                         <button
@@ -553,24 +540,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                           <span>Write evening dump for {formatInspectorDate(cell.date)} →</span>
                         </button>
                       )}
-                      {week && (
-                        <div className="cal-week-box">
-                          <div className="cal-week-box__top">
-                            <span className="cal-week-box__title">
-                              Week {week.week_number} ({week.date_range_label})
-                            </span>
-                            <span className="cal-week-box__avg">
-                              {week.logged_days > 0
-                                ? `${week.avg_pts_per_day.toFixed(1)} pts/d`
-                                : '—'}
-                            </span>
-                          </div>
-                          <p className="cal-week-box__sub">
-                            {week.logged_days} logged {week.logged_days === 1 ? 'day' : 'days'} ·{' '}
-                            {week.total_pts.toFixed(1)} total pts
-                          </p>
-                        </div>
-                      )}
+                      {weekBox}
                     </div>
                   )
                 )}
@@ -597,7 +567,8 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                         }`}
                       >
                         {wk.week_label}
-                        {wk.logged_days > 0 ? ` · ${wk.avg_pts_per_day.toFixed(1)} pts/d` : ''}
+                        {wk.scored_days > 0 ? ` · ${wk.avg_pts_per_day.toFixed(1)} pts/d` : ''}
+                        {wk.comparison && ` · ${signed(wk.comparison.percent)}%`}
                       </span>
                     </div>
                     <div className="cal-mobile-days-row">
@@ -629,7 +600,9 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                   <div className="cal-inspector-top">
                     <span className="cal-inspector-date">{formatInspectorDate(cell.date)}</span>
                     {selectedLog && (
-                      <span className="cal-growth-badge">{renderBadge()}</span>
+                      <span className={`cal-growth-badge cal-growth-badge--${selectedLog.pace.state}`}>
+                        {selectedLog.pace.label}
+                      </span>
                     )}
                   </div>
 
@@ -649,6 +622,8 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                           <img src={iconArrowUpRight} alt="" />
                         </span>
                       </button>
+                      <p className="cal-day-change">{selectedLog.total_score.toFixed(1)} pts</p>
+                      {dayChange}
                       <DayItems items={selectedLog.items} onShowAll={() => setAllOpen(true)} />
                     </>
                   ) : (
@@ -665,6 +640,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                       )}
                     </div>
                   )}
+                  {weekBox}
                 </section>
               )}
             </div>

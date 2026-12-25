@@ -3,6 +3,7 @@ import { useState, type ReactNode, type RefObject } from 'react'
 import iconStampCheck from '../assets/figma/icon-stamp-check.svg'
 import type { ChecklistItem, DailyLog } from '../lib/folioApi'
 import { resolvePhotoSrc } from '../lib/photos'
+import { dayShort } from '../lib/score'
 import { ActionMenu } from './ActionMenu'
 import { AnimatedNumber } from './AnimatedNumber'
 import { Modal } from './Modal'
@@ -166,10 +167,9 @@ export function DumpFilled({
             </h2>
             <span
               className="done-score"
-              title={log.baseline_score > 0 ? 'Score / your 7-day baseline' : 'Score'}
             >
-              <AnimatedNumber value={score} />
-              {log.baseline_score > 0 && ` / ${log.baseline_score.toFixed(1)}`} pts
+              <AnimatedNumber value={score} /> pts
+              {log.comparison && ` · ${dayShort(log.comparison, log.date)}`}
             </span>
           </div>
           {log.items.length > 0 ? (

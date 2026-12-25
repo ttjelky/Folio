@@ -1,5 +1,6 @@
 import type { FolioUser } from './authApi'
 import { browserTimezone } from './dates'
+import type { Comparison, DayComparison } from './score'
 
 export type PillarTheme = 'eng' | 'study' | 'health' | 'lavender' | 'sun'
 export type DayType = 'normal' | 'rest' | 'sick'
@@ -48,7 +49,6 @@ export interface PaceInfo {
   state: 'above' | 'steady' | 'lighter' | 'calibrating' | 'rest' | 'sick'
   label: string
   short_label: string
-  is_calibrating: boolean
   calibration_days: number
 }
 
@@ -76,7 +76,9 @@ export interface DailyLog {
   total_duration_mins: number
   total_score: number
   baseline_score: number
-  delta_percent: number
+  previous_score: number | null
+  previous_date: string | null
+  comparison: DayComparison | null
   pace: PaceInfo
   is_published: boolean
   is_sample: boolean
@@ -107,7 +109,7 @@ export interface CalendarDayCell {
     day_type: DayType
     total_score: number
     baseline_score: number
-    delta_percent: number
+    comparison: DayComparison | null
     pace: PaceInfo
     excerpt: string
     google_event_id: string
@@ -115,14 +117,19 @@ export interface CalendarDayCell {
   } | null
 }
 
-export interface CalendarWeekRow {
+export interface WeekRollup {
+  /** Normal days with points; rest, sick and empty days are left out of the numbers below. */
+  scored_days: number
+  total_pts: number
+  avg_pts_per_day: number
+  comparison: Comparison | null
+}
+
+export interface CalendarWeekRow extends WeekRollup {
   week_number: number
   week_label: string
   date_range_label: string
   logged_days: number
-  total_pts: number
-  avg_pts_per_day: number
-  baseline_7d: number
   sparkline: Array<{
     date: string
     has_log: boolean
@@ -137,18 +144,16 @@ export interface CalendarMonthResponse {
   month: number
   month_name: string
   today: string
-  baseline_7d: number
-  normal_days_count: number
   weeks: CalendarWeekRow[]
 }
 
 export interface LogsArchiveResponse {
   summary: {
     total_dumps: number
-    normal_days_count: number
-    is_calibrating: boolean
     calibration_days: number
-    baseline_7d: number
+    /** The usual level today is measured against; 0 while Folio is still learning it. */
+    baseline_score: number
+    this_week: WeekRollup
     first_log_date: string | null
     last_log_date: string | null
   }
@@ -160,8 +165,8 @@ export interface LogsArchiveResponse {
     day_type: DayType
     total_score: number
     baseline_score: number
-    delta_percent: number
-    compound_target: number | null
+    comparison: DayComparison | null
+    pace_state: PaceInfo['state']
   }>
   logs: DailyLog[]
 }
@@ -384,7 +389,13 @@ export async function parseBrainDump(input: {
 export async function fetchLogByDate(
   isoDate: string,
   signal?: AbortSignal,
-): Promise<{ exists: boolean; date: string; log: DailyLog | null }> {
+): Promise<{
+  exists: boolean
+  date: string
+  /** The last scored day before this date, for a live comparison while writing. */
+  previous: { previous_score: number | null; previous_date: string | null }
+  log: DailyLog | null
+}> {
   return apiRequest(`/api/logs/by-date/${isoDate}/`, { signal })
 }
 
