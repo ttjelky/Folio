@@ -6429,25 +6429,6 @@ button.settings-row:focus-visible {
     color: var(--ink-secondary);
   }
 
-  .cal-mobile-weeks {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .cal-mobile-week {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .cal-mobile-ribbon__text {
-    font-family: var(--font-mono);
-    font-weight: 500;
-    font-size: 12px;
-    color: #69635b;
-  }
-
   .cal-mobile-ribbon__text.has-score {
     font-weight: 700;
     color: var(--accent-growth-ink);
@@ -6456,62 +6437,6 @@ button.settings-row:focus-visible {
   .cal-mobile-days-row {
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: 6px;
-  }
-
-  .cal-mobile-day {
-    height: 50px;
-    border-radius: 12px;
-    border: 1px solid var(--border-subtle);
-    background: var(--bg-surface);
-    font-weight: 600;
-    font-size: 13px;
-    color: var(--ink-primary);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .cal-mobile-day.cal-cell--empty {
-    font-weight: 500;
-    color: var(--ink-secondary);
-  }
-
-  .cal-mobile-day.is-outside {
-    opacity: 0.5;
-  }
-
-  .cal-mobile-day.is-selected {
-    background: var(--ink-primary);
-    border-color: var(--ink-primary);
-    color: #faf9f6;
-    opacity: 1;
-  }
-
-  .cal-bottom-sheet {
-    margin-top: 8px;
-    padding: 12px 20px 28px;
-    border-radius: 28px;
-    border: 1px solid var(--border-subtle);
-    background: var(--bg-surface);
-    box-shadow: var(--shadow-card);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 14px;
-  }
-
-  .cal-bottom-sheet__handle {
-    width: 40px;
-    height: 4px;
-    border-radius: var(--radius-pill);
-    background: var(--border-strong);
-  }
-
-  .cal-bottom-sheet__article {
-    width: 100%;
-    display: flex;
-    flex-direction: column;
     gap: 6px;
   }
 
@@ -6888,15 +6813,6 @@ button.settings-row:focus-visible {
 .today-card__foot,
 .today-card__head {
   flex-shrink: 0;
-}
-
-.cal-bottom-sheet::-webkit-scrollbar {
-  width: 6px;
-}
-
-.cal-bottom-sheet::-webkit-scrollbar-thumb {
-  border-radius: 3px;
-  background: var(--border-strong);
 }
 
 .desk-stage {
@@ -7339,96 +7255,290 @@ button.settings-row:focus-visible {
 
 @media (max-width: 860px) {
   .ws-page--calendar {
-    padding: 14px 16px 82px;
+    padding: 14px 12px 76px;
     gap: 10px;
   }
 
   .cal-mobile-header {
     flex-shrink: 0;
+    padding-inline: 4px;
   }
 
   .cal-mobile-layout {
     flex: 1 1 0;
     min-height: 0;
-    gap: 8px;
-  }
-
-  .cal-mobile-dow,
-  .cal-mobile-weeks {
-    flex-shrink: 0;
-  }
-
-  .cal-mobile-weeks {
     gap: 6px;
   }
 
+  .cal-mobile-dow {
+    flex-shrink: 0;
+    gap: 4px;
+  }
+
+  .cal-mobile-days-row {
+    flex: 1 1 0;
+    min-height: 0;
+    gap: 4px;
+  }
+
+  /* The weeks share the whole screen, and scroll only when the sheet covers some of them. */
+  .cal-mobile-scroll {
+    flex: 1 1 0;
+    min-height: 0;
+    container-type: size;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+
+  .cal-mobile-scroll::-webkit-scrollbar {
+    display: none;
+  }
+
+  .cal-mobile-weeks {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-bottom: 0;
+    transition: padding-bottom 0.34s var(--ease-out);
+  }
+
+  .is-sheet-half .cal-mobile-weeks {
+    padding-bottom: max(0px, calc(var(--peek) - 64px));
+    /* The room has to be there at once: the page scrolls into it. */
+    transition: none;
+  }
+
   .cal-mobile-week {
+    height: max(74px, calc((100cqh - (var(--weeks) - 1) * 6px) / var(--weeks)));
+    flex-shrink: 0;
+    container-type: size;
+    display: flex;
+    flex-direction: column;
     gap: 2px;
   }
 
   .cal-mobile-ribbon__text {
-    display: block;
+    padding-left: 4px;
+    font-family: var(--font-mono);
+    font-weight: 500;
     font-size: 11px;
     line-height: 14px;
+    color: #69635b;
   }
 
   .cal-mobile-day {
-    height: clamp(26px, 4.4dvh, 44px);
-  }
-
-  .cal-bottom-sheet {
-    flex: 1 1 0;
-    min-height: 0;
-    margin-top: 2px;
-    padding: 10px 18px 12px;
-    gap: 9px;
-    overflow-y: auto;
-  }
-
-  .cal-bottom-sheet > * {
-    flex-shrink: 0;
-  }
-
-  .cal-bottom-sheet .cal-inspector-title {
-    font-size: 23px;
-  }
-
-  .cal-bottom-sheet .cal-inspector-excerpt {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
+    min-width: 0;
+    height: 100%;
+    padding: 6px 1px 5px;
+    border-radius: 12px;
+    border: 1px solid var(--border-subtle);
+    font-weight: 600;
+    color: var(--ink-primary);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
     overflow: hidden;
   }
 
-  .cal-bottom-sheet .cal-open-article-btn {
-    height: 40px;
+  .cal-mobile-day.cal-cell--empty {
+    background: var(--bg-surface);
+    font-weight: 500;
+    color: var(--ink-secondary);
   }
 
-  .cal-bottom-sheet :is(.cal-day-change, .cal-week-box) {
+  .cal-mobile-day.is-outside {
+    opacity: 0.5;
+  }
+
+  .cal-mobile-day.is-today {
+    border-color: var(--ink-primary);
+  }
+
+  .cal-mobile-day.is-selected {
+    background: var(--ink-primary);
+    border-color: var(--ink-primary);
+    color: #faf9f6;
+    opacity: 1;
+  }
+
+  .cal-mobile-day__num {
+    font-size: 16px;
+    line-height: 20px;
+  }
+
+  .cal-mobile-day__title {
     width: 100%;
+    margin-block: auto;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+    font-size: 10px;
+    font-weight: 500;
+    line-height: 12px;
+    letter-spacing: -0.02em;
+    text-align: center;
+    hyphens: auto;
+    overflow-wrap: anywhere;
   }
 
-  /* Half a screen is left for the day: one line per item, and the dialog has the rest. */
-  .cal-bottom-sheet .cal-inspector-items__list {
-    gap: 5px;
+  .cal-mobile-day__pts {
+    margin-top: auto;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 14px;
   }
 
-  .cal-bottom-sheet .cal-task-tile {
-    padding: 6px 12px;
+  /* No room for the name: the number and the points stay. */
+  @container (max-height: 98px) {
+    .cal-mobile-day__title {
+      display: none;
+    }
   }
 
-  .cal-bottom-sheet .cal-task-tile .cal-task-tile__title {
-    -webkit-line-clamp: 1;
-    line-clamp: 1;
+  @container (min-width: 600px) {
+    .cal-mobile-day__title {
+      padding-inline: 6px;
+      font-size: 13px;
+      line-height: 16px;
+      letter-spacing: 0;
+    }
   }
 
-  .cal-bottom-sheet .cal-task-tile__meta {
-    display: none;
+  .cal-bottom-sheet {
+    position: fixed;
+    inset: 0;
+    z-index: 55;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--border-strong);
+    border-radius: 26px 26px 0 0;
+    background: var(--bg-surface);
+    box-shadow: 0 -10px 30px rgba(28, 25, 23, 0.12);
+    transition: transform 0.34s var(--ease-out), border-radius 0.34s var(--ease-out),
+      visibility 0s;
   }
 
-  .cal-bottom-sheet .today-list__more {
-    min-height: 32px;
-    padding-block: 5px;
+  .cal-bottom-sheet.is-closed {
+    transform: translateY(100%);
+    visibility: hidden;
+    box-shadow: none;
+    transition-delay: 0s, 0s, 0.34s;
+  }
+
+  .cal-bottom-sheet.is-half {
+    transform: translateY(calc(100% - var(--peek)));
+    touch-action: none;
+  }
+
+  .cal-bottom-sheet.is-full {
+    border-color: transparent;
+    border-radius: 0;
+  }
+
+  .cal-bottom-sheet.is-dragging {
+    border-radius: 26px 26px 0 0;
+    transition: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .cal-bottom-sheet__head {
+    flex-shrink: 0;
+    padding: 0 10px 6px 20px;
+    touch-action: none;
+    cursor: grab;
+  }
+
+  .is-full .cal-bottom-sheet__head {
+    padding-top: env(safe-area-inset-top);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .cal-bottom-sheet__handle {
+    display: block;
+    width: 96px;
+    height: 24px;
+    margin: 0 auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: inherit;
+  }
+
+  .cal-bottom-sheet__handle::before {
+    content: '';
+    display: block;
+    width: 44px;
+    height: 5px;
+    margin: 0 auto;
+    border-radius: var(--radius-pill);
+    background: #bdb7ad;
+    transition: background-color 0.15s ease;
+  }
+
+  .cal-bottom-sheet__handle:hover::before {
+    background: var(--ink-secondary);
+  }
+
+  .cal-bottom-sheet__bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .cal-bottom-sheet__close {
+    width: 40px;
+    height: 40px;
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--ink-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+
+  .cal-bottom-sheet__close:hover {
+    background: var(--bg-subtle);
+    color: var(--ink-primary);
+  }
+
+  /* The nav floats over the sheet, so the last line needs room above it. */
+  .cal-bottom-sheet__body {
+    flex: 1 1 0;
+    min-height: 0;
+    padding: 4px 20px calc(84px + env(safe-area-inset-bottom));
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+
+  .is-full .cal-bottom-sheet__body {
+    padding-top: 16px;
+    overflow-y: auto;
+  }
+
+  .cal-bottom-sheet__content {
+    max-width: 680px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .cal-bottom-sheet__text {
+    padding-block: 10px;
+  }
+
+  .cal-bottom-sheet .cal-day-change {
+    margin-top: -6px;
   }
 }
 

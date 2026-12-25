@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 
 import iconArrowUpRight from '../assets/figma/icon-arrow-up-right.svg'
 import iconCalendarSync from '../assets/figma/icon-calendar-sync.svg'
@@ -7,6 +7,8 @@ import iconNext17 from '../assets/figma/icon-next-17.svg'
 import iconNextMonth from '../assets/figma/icon-next-month.svg'
 import iconPrev17 from '../assets/figma/icon-prev-17.svg'
 import iconPrevMonth from '../assets/figma/icon-prev-month.svg'
+import { ArticleBlocks } from '../components/ArticleBlocks'
+import { DaySheet, type SheetSnap } from '../components/DaySheet'
 import { Modal } from '../components/Modal'
 import { LoadError, PageSkeleton } from '../components/PageState'
 import { PillarChip, WorkspaceNav } from '../components/WorkspaceNav'
@@ -15,6 +17,8 @@ import { formatDate, shiftIso, todayIso } from '../lib/dates'
 import { toastError } from '../lib/feedback'
 import {
   fetchCalendarMonth,
+  fetchLogDetail,
+  type ArticleBlock,
   type CalendarDayCell,
   type CalendarMonthResponse,
   type CalendarWeekRow,
@@ -33,6 +37,13 @@ const MOBILE_DOW = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
 
 function formatInspectorDate(isoDate: string): string {
   return formatDate(isoDate, { weekday: 'short', month: 'short', day: 'numeric' }).toUpperCase()
+}
+
+function dayLabel(day: CalendarDayCell): string {
+  const date = formatDate(day.date, { weekday: 'long', month: 'long', day: 'numeric' })
+  return day.log
+    ? `${date}: ${day.log.day_title}, ${day.log.total_score.toFixed(1)} points`
+    : date
 }
 
 /** With more items than this the last row becomes a button that shows all of them, as on Dump. */
@@ -80,6 +91,36 @@ function DayItems({ items, onShowAll }: { items: ChecklistItem[]; onShowAll: () 
   )
 }
 
+/** The text of the day inside the phone sheet; it is loaded once the sheet opens. */
+function DayArticle({ logId }: { logId: number }) {
+  const [blocks, setBlocks] = useState<ArticleBlock[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchLogDetail(logId, controller.signal)
+      .then((log) => {
+        setBlocks(log.blocks)
+        setError(null)
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return
+        setError(err instanceof Error ? err.message : 'Please try again.')
+      })
+    return () => controller.abort()
+  }, [logId, attempt])
+
+  if (error) return <LoadError message={error} onRetry={() => setAttempt((n) => n + 1)} />
+  if (!blocks) return <p className="cal-inspector-excerpt">Loading the article…</p>
+  if (blocks.length === 0) return null
+  return (
+    <div className="reader-blocks-flow cal-bottom-sheet__text">
+      <ArticleBlocks blocks={blocks} />
+    </div>
+  )
+}
+
 export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
   const [year, setYear] = useState(() => Number(todayIso().slice(0, 4)))
   const [month, setMonth] = useState(() => Number(todayIso().slice(5, 7)))
@@ -91,6 +132,9 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
   const [connectingCal, setConnectingCal] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadCount, setReloadCount] = useState(0)
+  const [sheet, setSheet] = useState<SheetSnap>('closed')
+  const [peek, setPeek] = useState(0)
+  const mobileWeeksRef = useRef<HTMLDivElement | null>(null)
   const weeksRef = useRef<HTMLDivElement | null>(null)
   const focusSelectedRef = useRef(false)
 
@@ -141,6 +185,23 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
     }
   }, [selectedDate, data])
 
+  // The half-open sheet covers the lower weeks: bring the chosen one above it.
+  useEffect(() => {
+    const scroller = mobileWeeksRef.current
+    if (sheet !== 'half' || !scroller || !selectedDate) return
+    const row = scroller
+      .querySelector(`[data-date="${selectedDate}"]`)
+      ?.closest<HTMLElement>('.cal-mobile-week')
+    if (!row) return
+    const view = scroller.getBoundingClientRect()
+    const box = row.getBoundingClientRect()
+    const bottom = Math.min(view.bottom, window.innerHeight - peek) - 8
+    const shift = box.top < view.top ? box.top - view.top : Math.max(0, box.bottom - bottom)
+    if (shift === 0) return
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    scroller.scrollBy({ top: shift, behavior: calm ? 'auto' : 'smooth' })
+  }, [sheet, peek, selectedDate])
+
   const selectedContext = useMemo((): {
     cell: CalendarDayCell | null
     week: CalendarWeekRow | null
@@ -178,6 +239,17 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
   const handleDayClick = (day: CalendarDayCell) => {
     if (day.date === selectedDate) openDay(day)
     else setSelectedDate(day.date)
+  }
+
+  /** On a phone a day opens its sheet, and the same day again puts it away. */
+  const handleMobileDayClick = (day: CalendarDayCell) => {
+    setSheet(day.date === selectedDate && sheet !== 'closed' ? 'closed' : 'half')
+    setSelectedDate(day.date)
+  }
+
+  const turnMobileMonth = (turn: () => void) => {
+    setSheet('closed')
+    turn()
   }
 
   const handleGridKeyDown = (e: KeyboardEvent) => {
@@ -323,7 +395,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
             type="button"
             className="cal-mobile-arrow-btn"
             aria-label="Previous month"
-            onClick={goPrevMonth}
+            onClick={() => turnMobileMonth(goPrevMonth)}
           >
             <span className="asset-box asset-box--17" aria-hidden="true">
               <img src={iconPrev17} alt="" />
@@ -333,7 +405,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
             type="button"
             className="cal-mobile-arrow-btn"
             aria-label="Next month"
-            onClick={goNextMonth}
+            onClick={() => turnMobileMonth(goNextMonth)}
           >
             <span className="asset-box asset-box--17" aria-hidden="true">
               <img src={iconNext17} alt="" />
@@ -383,15 +455,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                             data-date={d.date}
                             tabIndex={isSelected ? 0 : -1}
                             aria-pressed={isSelected}
-                            aria-label={`${formatDate(d.date, {
-                              weekday: 'long',
-                              month: 'long',
-                              day: 'numeric',
-                            })}${
-                              d.log
-                                ? `: ${d.log.day_title}, ${d.log.total_score.toFixed(1)} points`
-                                : ''
-                            }`}
+                            aria-label={dayLabel(d)}
                             title={
                               isSelected && !d.is_future
                                 ? d.log
@@ -555,7 +619,11 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
             </main>
 
             {/* Mobile Calendar Grid & Bottom Sheet (Figma node 23:90) */}
-            <div className="cal-mobile-layout" data-node-id="23:90">
+            <div
+              className={`cal-mobile-layout is-sheet-${sheet}`}
+              style={{ '--peek': `${peek}px`, '--weeks': data.weeks.length } as CSSProperties}
+              data-node-id="23:90"
+            >
               <div className="cal-mobile-dow" data-node-id="23:105">
                 {MOBILE_DOW.map((d, i) => (
                   <span key={i} className="cal-mobile-dow__cell">
@@ -564,10 +632,13 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                 ))}
               </div>
 
-              <div key={`m-${data.year}-${data.month}`} className={`cal-mobile-weeks month-turn month-turn--${direction}`}>
-                {data.weeks.map((wk) => (
-                  <div key={wk.week_label} className="cal-mobile-week">
-                    <div className="cal-mobile-ribbon">
+              <div ref={mobileWeeksRef} className="cal-mobile-scroll">
+                <div
+                  key={`m-${data.year}-${data.month}`}
+                  className={`cal-mobile-weeks month-turn month-turn--${direction}`}
+                >
+                  {data.weeks.map((wk) => (
+                    <div key={wk.week_label} className="cal-mobile-week">
                       <span
                         className={`cal-mobile-ribbon__text ${
                           wk.logged_days > 0 ? 'has-score' : ''
@@ -577,69 +648,97 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                         {wk.scored_days > 0 ? ` · ${wk.avg_pts_per_day.toFixed(1)} pts/d` : ''}
                         {wk.comparison && ` · ${amount(wk.comparison)}`}
                       </span>
+                      <div className="cal-mobile-days-row">
+                        {wk.days.map((d) => {
+                          const isSelected = sheet !== 'closed' && d.date === selectedDate
+                          return (
+                            <button
+                              key={d.date}
+                              type="button"
+                              className={`cal-mobile-day cal-cell--${d.heatmap} ${
+                                isSelected ? 'is-selected' : ''
+                              } ${d.is_today ? 'is-today' : ''} ${!d.in_month ? 'is-outside' : ''}`}
+                              data-date={d.date}
+                              aria-pressed={isSelected}
+                              aria-label={dayLabel(d)}
+                              onClick={() => handleMobileDayClick(d)}
+                            >
+                              <span className="cal-mobile-day__num">{d.day}</span>
+                              {d.log && (
+                                <>
+                                  <span className="cal-mobile-day__title">{d.log.day_title}</span>
+                                  <span className="cal-mobile-day__pts">
+                                    {d.log.total_score.toFixed(1)}
+                                  </span>
+                                </>
+                              )}
+                            </button>
+                          )
+                        })}
+                      </div>
                     </div>
-                    <div className="cal-mobile-days-row">
-                      {wk.days.map((d) => {
-                        const isSelected = d.date === selectedDate
-                        return (
-                          <button
-                            key={d.date}
-                            type="button"
-                            className={`cal-mobile-day cal-cell--${d.heatmap} ${
-                              isSelected ? 'is-selected' : ''
-                            } ${!d.in_month ? 'is-outside' : ''}`}
-                            aria-pressed={isSelected}
-                            aria-label={formatDate(d.date, { month: 'long', day: 'numeric' })}
-                            onClick={() => handleDayClick(d)}
-                          >
-                            {d.day}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
 
               {cell && (
-                <section key={cell.date} className="cal-bottom-sheet panel-swap" data-node-id="23:186">
-                  <span className="cal-bottom-sheet__handle" aria-hidden="true" />
-                  <div className="cal-inspector-top">
-                    <span className="cal-inspector-date">{formatInspectorDate(cell.date)}</span>
-                    {selectedLog && (
-                      <span className={`cal-growth-badge cal-growth-badge--${selectedLog.pace.state}`}>
-                        {selectedLog.pace.label}
-                      </span>
-                    )}
-                  </div>
-
+                <DaySheet
+                  snap={sheet}
+                  onSnap={setSheet}
+                  peek={peek}
+                  onPeek={setPeek}
+                  label={formatInspectorDate(cell.date)}
+                  contentKey={cell.date}
+                  head={
+                    <>
+                      <span className="cal-inspector-date">{formatInspectorDate(cell.date)}</span>
+                      {selectedLog && (
+                        <span
+                          className={`cal-growth-badge cal-growth-badge--${selectedLog.pace.state}`}
+                        >
+                          {selectedLog.pace.label}
+                        </span>
+                      )}
+                    </>
+                  }
+                >
                   {selectedLog ? (
                     <>
-                      <div className="cal-bottom-sheet__article">
-                        <h2 className="cal-inspector-title">{selectedLog.day_title}</h2>
-                        <p className="cal-inspector-excerpt">{selectedLog.excerpt}</p>
-                      </div>
-                      <button
-                        type="button"
-                        className="cal-open-article-btn"
-                        onClick={() => onNavigate(`/app/articles/${selectedLog.id}`)}
-                      >
-                        <span>Open full article</span>
-                        <span className="asset-box asset-box--15" aria-hidden="true">
-                          <img src={iconArrowUpRight} alt="" />
-                        </span>
-                      </button>
+                      <h2 className="cal-inspector-title">{selectedLog.day_title}</h2>
                       <p className="cal-day-change">
                         {selectedLog.total_score.toFixed(1)} pts
                         {selectedLog.comparison &&
                           ` · ${dayShort(selectedLog.comparison, cell.date)}`}
                       </p>
-                      <DayItems items={selectedLog.items} onShowAll={() => setAllOpen(true)} />
+                      {selectedLog.excerpt && (
+                        <p className="cal-inspector-excerpt">{selectedLog.excerpt}</p>
+                      )}
+                      <div className="cal-inspector-items__list">
+                        {selectedLog.items.map((item, idx) => (
+                          <ItemTile key={item.id ?? idx} item={item} />
+                        ))}
+                      </div>
+                      {sheet !== 'closed' && <DayArticle logId={selectedLog.id} />}
+                      {week && week.scored_days > 0 && weekBox}
+                      <button
+                        type="button"
+                        className="cal-open-article-btn"
+                        onClick={() => onNavigate(`/app/articles/${selectedLog.id}`)}
+                      >
+                        <span>Open article page</span>
+                        <span className="asset-box asset-box--15" aria-hidden="true">
+                          <img src={iconArrowUpRight} alt="" />
+                        </span>
+                      </button>
                     </>
                   ) : (
-                    <div className="cal-bottom-sheet__article">
+                    <>
                       <h2 className="cal-inspector-title">No entry logged</h2>
-                      {!cell.is_future && (
+                      {cell.is_future ? (
+                        <p className="cal-inspector-excerpt">
+                          Come back in the evening to log what you actually did.
+                        </p>
+                      ) : (
                         <button
                           type="button"
                           className="cal-open-article-btn"
@@ -648,10 +747,10 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                           <span>Write evening dump →</span>
                         </button>
                       )}
-                    </div>
+                      {week && week.scored_days > 0 && weekBox}
+                    </>
                   )}
-                  {week && week.scored_days > 0 && weekBox}
-                </section>
+                </DaySheet>
               )}
             </div>
           </>
