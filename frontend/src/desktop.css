@@ -1,0 +1,281 @@
+/* ==========================================================================
+   DESKTOP — ONE CARD, THE REST ON THE PAGE
+   A screen has one main card; what stands beside it lies on the page itself.
+   Inside a card there are rows parted by a hairline, never tiles.
+   The phone goes further, see phone.css.
+   ========================================================================== */
+
+@media (min-width: 861px) {
+  :is(.ws-page, .reader-page, .manual-editor-page) {
+    --shadow-card: 0 1px 2px rgba(28, 25, 23, 0.03);
+  }
+
+  /* The Log and Projects lists already show how many there are. */
+  .log-meta-pill,
+  .gcal-event-preview {
+    display: none;
+  }
+
+  /* A pillar is its sign, name and colour; only the ones to press keep a fill. */
+  .ws-pillar-chip:not(.ws-pillar-chip--interactive) {
+    padding: 0;
+    background: none;
+  }
+
+  .reader-pillar-tags {
+    column-gap: 16px;
+  }
+
+  .archive-entry-meta,
+  .reader-accomplished-row__right {
+    column-gap: 12px;
+  }
+
+  /* ---------- Rows instead of tiles ---------- */
+
+  .today-list,
+  .cal-inspector-day .cal-inspector-items__list,
+  .cal-inspector-items__list--all,
+  .reader-accomplished-card__list {
+    gap: 0;
+  }
+
+  .today-list__row,
+  .cal-inspector-items__list .cal-task-tile,
+  .reader-accomplished-row,
+  .checklist-task-card {
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  .today-list__row + .today-list__row,
+  .cal-inspector-items__list .cal-task-tile + .cal-task-tile,
+  .reader-accomplished-row + .reader-accomplished-row,
+  .checklist-task-card + .checklist-task-card {
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .cal-inspector-items__list .cal-task-tile,
+  .reader-accomplished-row,
+  .checklist-task-card {
+    padding-inline: 0;
+  }
+
+  .checklist-task-card .checklist-duration-mono {
+    margin-left: auto;
+  }
+
+  .today-list label {
+    margin-inline: -10px;
+    padding-inline: 10px;
+    border-radius: 10px;
+    background: none;
+  }
+
+  /* ---------- Calendar: the month lies on the page, the day is the card ---------- */
+
+  .cal-grid-card {
+    padding: 6px 0 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .cal-cell {
+    border-color: transparent;
+  }
+
+  .cal-cell--empty:not(.is-selected) {
+    background: rgba(28, 25, 23, 0.022);
+  }
+
+  .cal-week-summary,
+  .cal-week-summary.is-selected {
+    border-color: transparent;
+    background: none;
+  }
+
+  .cal-week-summary__empty-label {
+    display: none;
+  }
+
+  .cal-week-box {
+    padding: 14px 0 0;
+    border-top: 1px solid var(--border-subtle);
+    border-radius: 0;
+    background: none;
+  }
+
+  /* ---------- Log: the chart is the card ---------- */
+
+  .progress-kpi-card {
+    padding: 0 0 0 12px;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    gap: 0;
+  }
+
+  .kpi-black-tile,
+  .kpi-light-tile {
+    padding: 12px 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  .kpi-black-tile {
+    justify-content: center;
+  }
+
+  .kpi-light-tile {
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .kpi-black-tile__value {
+    color: var(--ink-primary);
+  }
+
+  .kpi-black-tile__eyebrow,
+  .kpi-black-tile__unit,
+  .kpi-black-tile__sub {
+    color: var(--ink-secondary);
+  }
+
+  .calibration-track {
+    background: #e4e0d8;
+  }
+
+  .calibration-track__fill {
+    background: var(--accent-growth-ink);
+  }
+
+  .log-feed-list {
+    gap: 0;
+  }
+
+  .archive-row-card {
+    padding: 18px 8px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .archive-row-card + .archive-row-card {
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .archive-row-card:hover {
+    background: var(--bg-subtle);
+  }
+
+  /* The whole row opens the article, so an arrow is enough. */
+  .archive-read-btn {
+    padding: 0;
+    border: 0;
+  }
+
+  .archive-read-btn,
+  .archive-read-btn:hover {
+    background: none;
+  }
+
+  .archive-read-btn > span:first-child {
+    display: none;
+  }
+
+  /* ---------- Article ---------- */
+
+  .reader-accomplished-card {
+    padding: 24px 0 0;
+    border: 0;
+    border-top: 1px solid var(--border-subtle);
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  /* ---------- Editing: the text is the card, the rail lies beside it ---------- */
+
+  .daily-score-card,
+  .checklist-sync-card,
+  .manual-checklist-card,
+  .publish-options-card {
+    padding: 20px 8px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .checklist-sync-card,
+  .publish-options-card {
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .live-score-card,
+  .live-score-card.is-neutral {
+    border-color: transparent;
+  }
+
+  /* ---------- Projects: the new update is the card ---------- */
+
+  .proj-card:not(.is-selected) {
+    border-color: transparent;
+    background: none;
+  }
+
+  .proj-card:not(.is-selected):hover {
+    background: var(--bg-subtle);
+  }
+
+  .proj-hero-card {
+    padding: 8px 24px 4px;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .changelog-card:not(.is-draft) {
+    padding: 26px 24px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .changelog-card:not(.is-draft) + .changelog-card:not(.is-draft) {
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .changelog-mode-badge {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+}
+
+@media (min-width: 1121px) {
+  .log-overview-row {
+    grid-template-columns: minmax(0, 1fr) 280px;
+  }
+}
+
+/* Under the chart the three numbers stand in a row. */
+@media (min-width: 861px) and (max-width: 1120px) {
+  .progress-kpi-card {
+    padding: 0 8px;
+    gap: 24px;
+  }
+
+  .kpi-black-tile,
+  .kpi-light-tile {
+    justify-content: flex-start;
+  }
+
+  .kpi-light-tile {
+    border-top: 0;
+  }
+}
