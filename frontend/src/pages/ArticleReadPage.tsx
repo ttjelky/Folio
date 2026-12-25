@@ -9,10 +9,10 @@ import { ArticleBlocks } from '../components/ArticleBlocks'
 import { LoadError, PageSkeleton } from '../components/PageState'
 import type { WorkspaceTab } from '../components/NavLinks'
 import { PillarChip, WorkspaceNav } from '../components/WorkspaceNav'
-import { formatDate, formatShortDate } from '../lib/dates'
+import { formatDate, formatShortDate, todayIso } from '../lib/dates'
 import { confirmDeleteEntry, describeSource } from '../lib/entries'
 import { fetchLogDetail, type DailyLog } from '../lib/folioApi'
-import { dayShort } from '../lib/score'
+import { amount, changeTone, dayLong, dayShort } from '../lib/score'
 
 interface ArticleReadPageProps {
   logId: number
@@ -158,7 +158,11 @@ export default function ArticleReadPage({
         {log && (
           <div className="reader-topbar__right" data-node-id="55:105">
             {log.comparison ? (
-              <span className="reader-score-pill" data-node-id="55:106">
+              <span
+                className={`reader-score-pill ${changeTone(log.comparison)}`}
+                title={dayLong(log.comparison, log.date)}
+                data-node-id="55:106"
+              >
                 <span className="asset-box asset-box--6" aria-hidden="true">
                   <img src={dotSync6} alt="" />
                 </span>
@@ -166,12 +170,12 @@ export default function ArticleReadPage({
                   {log.total_score.toFixed(1)} pts
                   <span className="reader-score-pill__delta">
                     {' '}
-                    · {dayShort(log.comparison, log.date)}
+                    · {amount(log.comparison)}
                   </span>
                 </span>
               </span>
             ) : (
-              <span className="reader-score-pill">
+              <span className="reader-score-pill is-neutral">
                 <span className="asset-box asset-box--6" aria-hidden="true">
                   <img src={dotSync6} alt="" />
                 </span>
@@ -294,7 +298,7 @@ export default function ArticleReadPage({
                   Accomplished on {formatShortDate(log.date)} · {log.items.length}{' '}
                   {log.items.length === 1 ? 'item' : 'items'}
                 </h2>
-                <span className="reader-accomplished-card__score">
+                <span className={`reader-accomplished-card__score ${changeTone(log.comparison)}`}>
                   {log.total_score.toFixed(1)} pts
                   {log.comparison && ` · ${dayShort(log.comparison, log.date)}`}
                 </span>
@@ -356,7 +360,7 @@ export default function ArticleReadPage({
                   </span>
                   <span className="reader-neighbor-card__title">{log.next_entry.day_title}</span>
                 </button>
-              ) : (
+              ) : log.date === todayIso() ? null : (
                 <button
                   type="button"
                   className="reader-neighbor-card reader-neighbor-card--right"

@@ -41,13 +41,13 @@ export function compareDay(
 }
 
 export function signed(value: number): string {
-  return `${value > 0 ? '+' : ''}${value.toFixed(1)}`
+  return `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(1)}`
 }
 
-/** Large growth reads better as a multiple than as "+215.4%". */
-function times(change: Comparison): string | null {
-  if (change.percent <= 100) return null
-  return `${((change.previous_score + change.points) / change.previous_score).toFixed(1)}×`
+/** "+18.0%", or "×3.2" when that reads better than "+215.4%". */
+export function amount(change: Comparison): string {
+  if (change.percent <= 100) return `${signed(change.percent)}%`
+  return `×${((change.previous_score + change.points) / change.previous_score).toFixed(1)}`
 }
 
 function previousDayName(change: DayComparison, date: string): string {
@@ -57,16 +57,13 @@ function previousDayName(change: DayComparison, date: string): string {
 
 function short(change: Comparison, name: string): string {
   if (change.points === 0) return `Same as ${name}`
-  const multiple = times(change)
-  return multiple ? `${multiple} ${name}` : `${signed(change.percent)}% vs ${name}`
+  return `${amount(change)} vs ${name}`
 }
 
 function long(change: Comparison, name: string, unit: string): string {
   if (change.points === 0) return `Same as ${name}`
-  const multiple = times(change)
-  return `${change.points > 0 ? 'Stronger' : 'Weaker'} than ${name}: ${signed(change.points)} ${unit} (${
-    multiple ? `${multiple} as much` : `${signed(change.percent)}%`
-  })`
+  const verdict = change.points > 0 ? 'Stronger' : 'Weaker'
+  return `${verdict} than ${name}: ${signed(change.points)} ${unit} (${amount(change)})`
 }
 
 /** "+18.0% vs yesterday" */
@@ -77,6 +74,11 @@ export function dayShort(change: DayComparison, date: string): string {
 /** "Stronger than yesterday: +4.5 pts (+18.0%)" */
 export function dayLong(change: DayComparison, date: string): string {
   return long(change, previousDayName(change, date), 'pts')
+}
+
+/** Only a rise is green; a weaker day stays neutral. */
+export function changeTone(change: Comparison | null): string {
+  return change && change.points > 0 ? 'is-stronger' : 'is-neutral'
 }
 
 export function weekShort(change: Comparison, isThisWeek: boolean): string {

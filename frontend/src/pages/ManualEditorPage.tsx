@@ -37,7 +37,7 @@ import {
   type PillarTheme,
 } from '../lib/folioApi'
 import { PHOTO_GALLERY, readPhoto, resolvePhotoSrc } from '../lib/photos'
-import { compareDay, dayShort, itemPoints } from '../lib/score'
+import { changeTone, compareDay, dayShort, itemPoints } from '../lib/score'
 
 interface ManualEditorPageProps {
   user: FolioUser
@@ -300,7 +300,7 @@ export default function ManualEditorPage({
   const applyInlineFormat = (mark: '**' | '*' | '`') => {
     const field = document.activeElement
     const block = blocks.find((b) => field?.id === `block-${b.id}`)
-    if (!(field instanceof HTMLTextAreaElement) || !block) {
+    if (!(field instanceof HTMLTextAreaElement) || !block || block.type === 'h2' || block.type === 'h3') {
       toast('Select some text in a paragraph first.', 'info')
       return
     }
@@ -610,17 +610,20 @@ export default function ManualEditorPage({
       return (
         <div key={block.id} className="manual-heading-row" data-node-id="57:148">
           <span className="manual-heading-tag">{block.type.toUpperCase()}</span>
-          <input
+          <textarea
             id={fieldId}
-            type="text"
+            rows={1}
             className={`manual-heading-input manual-heading-input--${block.type}`}
             aria-label="Heading"
             placeholder="Heading…"
             value={block.text ?? ''}
             onFocus={() => setFocusedBlockId(block.id)}
-            onChange={(e) => updateBlock(block.id, { text: e.target.value })}
+            onChange={(e) => updateBlock(block.id, { text: e.target.value.replace(/\n+/g, ' ') })}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.nativeEvent.isComposing) insertBlock('paragraph')
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+              // A heading wraps on its own; Enter goes on to the text under it.
+              e.preventDefault()
+              insertBlock('paragraph')
             }}
           />
           {renderTools(block, index, 'heading')}
@@ -898,7 +901,7 @@ export default function ManualEditorPage({
             </section>
 
             <aside className="manual-sidebar" data-node-id="57:177">
-              <section className="live-score-card" data-node-id="57:178">
+              <section className={`live-score-card ${changeTone(comparison)}`} data-node-id="57:178">
                 <p className="live-score-card__eyebrow">DAY SCORE · FROM THE ITEMS BELOW</p>
                 <div className="live-score-card__values">
                   <span className="live-score-card__delta">

@@ -21,7 +21,7 @@ import {
   type ChecklistItem,
 } from '../lib/folioApi'
 import { goToGoogle } from '../lib/google'
-import { dayLong, signed, weekLong } from '../lib/score'
+import { amount, dayLong, dayShort, weekLong } from '../lib/score'
 
 interface CalendarPageProps {
   user: FolioUser
@@ -437,11 +437,18 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                           <>
                             <span className="cal-week-summary__label">{wk.week_label}</span>
                             <span className="cal-week-summary__avg">
-                              {wk.scored_days > 0 ? `${wk.avg_pts_per_day.toFixed(1)} pts/d` : 'Rest'}
+                              {wk.scored_days > 0 ? (
+                                <>
+                                  {wk.avg_pts_per_day.toFixed(1)}
+                                  <span className="cal-week-summary__unit"> pts/d</span>
+                                </>
+                              ) : (
+                                '—'
+                              )}
                             </span>
                             {wk.comparison && (
                               <span className="cal-week-summary__change">
-                                {signed(wk.comparison.percent)}%
+                                {amount(wk.comparison)}
                               </span>
                             )}
                             <div
@@ -568,7 +575,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                       >
                         {wk.week_label}
                         {wk.scored_days > 0 ? ` · ${wk.avg_pts_per_day.toFixed(1)} pts/d` : ''}
-                        {wk.comparison && ` · ${signed(wk.comparison.percent)}%`}
+                        {wk.comparison && ` · ${amount(wk.comparison)}`}
                       </span>
                     </div>
                     <div className="cal-mobile-days-row">
@@ -622,8 +629,11 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                           <img src={iconArrowUpRight} alt="" />
                         </span>
                       </button>
-                      <p className="cal-day-change">{selectedLog.total_score.toFixed(1)} pts</p>
-                      {dayChange}
+                      <p className="cal-day-change">
+                        {selectedLog.total_score.toFixed(1)} pts
+                        {selectedLog.comparison &&
+                          ` · ${dayShort(selectedLog.comparison, cell.date)}`}
+                      </p>
                       <DayItems items={selectedLog.items} onShowAll={() => setAllOpen(true)} />
                     </>
                   ) : (
@@ -640,7 +650,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                       )}
                     </div>
                   )}
-                  {weekBox}
+                  {week && week.scored_days > 0 && weekBox}
                 </section>
               )}
             </div>

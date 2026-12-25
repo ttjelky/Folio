@@ -739,7 +739,7 @@ export default function DumpPage({
 
               <footer className="parsed-article-footer" data-node-id="28:134">
                 <span className="parsed-footer-meta" data-node-id="28:136">
-                  {describeSource(log)} · {log.word_count} words
+                  {describeSource(log)} · {log.word_count} {log.word_count === 1 ? 'word' : 'words'}
                 </span>
 
                 <div className="parsed-footer-actions" data-node-id="28:137">

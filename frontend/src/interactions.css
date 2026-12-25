@@ -1090,7 +1090,6 @@ label.checklist-task-card__row .checklist-task-card__title {
 
 .proj-card__identity {
   min-width: 0;
-  max-width: calc(100% - 28px);
 }
 
 .changelog-card.is-draft {
@@ -1297,6 +1296,7 @@ button.onb-option:active:not(:disabled) {
 
 /* ---------- Manual editor ---------- */
 
+.manual-heading-input,
 .manual-para-input,
 .manual-quote-input,
 .manual-sheet__title-input,
@@ -1414,6 +1414,20 @@ button.onb-option:active:not(:disabled) {
 @media (max-width: 860px) {
   .toast-stack {
     bottom: 96px;
+  }
+
+  .progress-kpi-card {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .kpi-black-tile {
+    grid-column: 1 / -1;
+  }
+
+  .kpi-light-tile {
+    justify-content: flex-start;
+    padding: 14px;
   }
 
   .skeleton--split {

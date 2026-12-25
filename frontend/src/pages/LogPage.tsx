@@ -213,10 +213,12 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
               <h2 className="trajectory-card__title">Daily Score</h2>
 
               <div className="trajectory-card__controls" data-node-id="31:125">
-                <span className="trajectory-legend trajectory-legend--baseline">
-                  <span className="trajectory-legend__line trajectory-legend__line--green" />
-                  <span>Your usual</span>
-                </span>
+                {archive.chart_points.some((point) => point.baseline_score > 0) && (
+                  <span className="trajectory-legend trajectory-legend--baseline">
+                    <span className="trajectory-legend__line trajectory-legend__line--green" />
+                    <span>Your usual</span>
+                  </span>
+                )}
 
                 <span className="trajectory-legend">
                   <span className="trajectory-legend__line trajectory-legend__line--ink" />
@@ -261,7 +263,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                   <div
                     className="calibration-track__fill"
                     style={{
-                      width: `${Math.max(6, (summary.calibration_days / 7) * 100)}%`,
+                      width: `${(summary.calibration_days / 7) * 100}%`,
                     }}
                   />
                 </div>
@@ -285,13 +287,17 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
             <div className="kpi-light-tile">
               <span className="kpi-light-tile__eyebrow">THIS WEEK</span>
               <span className="kpi-light-tile__value">
-                {summary.this_week.avg_pts_per_day.toFixed(1)}
+                {summary.this_week.scored_days > 0
+                  ? summary.this_week.avg_pts_per_day.toFixed(1)
+                  : '—'}
                 <span className="kpi-light-tile__unit"> pts/day</span>
               </span>
               <p className="kpi-light-tile__sub">
                 {summary.this_week.comparison
                   ? weekShort(summary.this_week.comparison, true)
-                  : 'Compared after 3 scored days in both weeks'}
+                  : summary.this_week.scored_days > 0
+                    ? 'Compared after 3 scored days in both weeks'
+                    : 'No scored days yet'}
               </p>
             </div>
 
@@ -400,7 +406,9 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                           {entry.comparison
                             ? dayShort(entry.comparison, entry.date)
                             : entry.day_type === 'normal'
-                              ? 'No comparison'
+                              ? entry.total_score > 0
+                                ? 'First day'
+                                : 'No points'
                               : entry.pace.short_label}
                         </span>
                       </div>
