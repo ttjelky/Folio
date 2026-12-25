@@ -342,6 +342,14 @@ def seed_sample_notebook(user) -> dict[str, int]:
         )
         created_projects = 3
 
+        # The last days still wait to be told about in the projects.
+        recent = ChecklistItem.objects.filter(
+            daily_log__user=user, daily_log__is_sample=True, daily_log__date__gt=anchor - timedelta(days=3)
+        )
+        recent.filter(pillar=eng).update(project=p_folio)
+        if study != eng:
+            recent.filter(pillar=study).update(project=p_nmt)
+
     user.onboarding_completed = True
     user.save(update_fields=["onboarding_completed"])
     return {"logs_created": created_logs, "projects_created": created_projects}

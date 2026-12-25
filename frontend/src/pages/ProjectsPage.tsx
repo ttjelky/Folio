@@ -4,7 +4,9 @@ import { ActionMenu } from '../components/ActionMenu'
 import { ChangelogBody } from '../components/ChangelogBody'
 import { Modal } from '../components/Modal'
 import { LoadError, PageSkeleton } from '../components/PageState'
+import { PhotoGrid, PhotoPicker } from '../components/Photos'
 import { Segmented } from '../components/Segmented'
+import { ShareDialog } from '../components/ShareDialog'
 import { WorkspaceNav } from '../components/WorkspaceNav'
 import type { FolioUser } from '../lib/authApi'
 import { formatDate } from '../lib/dates'
@@ -71,6 +73,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
   const [manualTitle, setManualTitle] = useState('')
   const [manualSummary, setManualSummary] = useState('')
   const [manualMarkdown, setManualMarkdown] = useState('')
+  const [photos, setPhotos] = useState<string[]>([])
   const [submittingUpdate, setSubmittingUpdate] = useState(false)
 
   // One dialog creates and edits a project; `editedProject` is null for a new one.
@@ -79,9 +82,18 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
   const [projectDraft, setProjectDraft] = useState(EMPTY_PROJECT)
   const [savingProject, setSavingProject] = useState(false)
 
+  const [sharedProject, setSharedProject] = useState<Project | null>(null)
+  const [shareOpen, setShareOpen] = useState(false)
+
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false)
   const [editedUpdate, setEditedUpdate] = useState<ProjectChangelog | null>(null)
-  const [updateDraft, setUpdateDraft] = useState({ version: '', title: '', summary: '', notes: '' })
+  const [updateDraft, setUpdateDraft] = useState({
+    version: '',
+    title: '',
+    summary: '',
+    notes: '',
+    photos: [] as string[],
+  })
   const [savingUpdate, setSavingUpdate] = useState(false)
 
   useEffect(() => {
@@ -204,6 +216,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
       title: changelog.title,
       summary: changelog.summary,
       notes: editableNotes(changelog),
+      photos: changelog.photos,
     })
     setUpdateDialogOpen(true)
   }
@@ -217,6 +230,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
         title: updateDraft.title.trim(),
         summary: updateDraft.summary.trim(),
         content_markdown: updateDraft.notes.trim(),
+        photos: updateDraft.photos,
       })
       replaceProject(res.project)
       setVersionInput(res.project.next_version_suggestion)
@@ -265,6 +279,18 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
     )
   }
 
+  // An item counts as told once its line is in the text, however it got there.
+  const composerText = authoringMode === 'ai_dump' ? rawDumpNotes : manualMarkdown
+  const waitingItems = activeProject?.waiting_items ?? []
+  const unusedItems = waitingItems.filter((item) => !composerText.includes(item.title))
+
+  const addWaitingItems = () => {
+    const lines = unusedItems.map((item) => `- ${item.title}`).join('\n')
+    const join = (prev: string) => (prev.trim() ? `${prev.trim()}\n${lines}` : lines)
+    if (authoringMode === 'ai_dump') setRawDumpNotes(join)
+    else setManualMarkdown(join)
+  }
+
   const handlePublishChangelog = async (isDraft: boolean) => {
     if (!activeProject || submittingUpdate) return
     setSubmittingUpdate(true)
@@ -278,6 +304,8 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
         summary: authoringMode === 'manual' ? manualSummary.trim() : undefined,
         content_markdown: authoringMode === 'manual' ? manualMarkdown.trim() : undefined,
         is_draft: isDraft,
+        photos,
+        item_ids: waitingItems.filter((item) => !unusedItems.includes(item)).map((item) => item.id),
       })
 
       replaceProject(res.project)
@@ -288,6 +316,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
       setManualTitle('')
       setManualSummary('')
       setManualMarkdown('')
+      setPhotos([])
       if (res.notice) {
         toast(res.notice, 'info', {
           label: 'AI settings',
@@ -394,6 +423,13 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                       onDark={isSelected}
                       actions={[
                         { label: 'Edit project', onSelect: () => openProjectDialog(proj) },
+                        {
+                          label: proj.share_token ? 'Public link' : 'Share project',
+                          onSelect: () => {
+                            setSharedProject(proj)
+                            setShareOpen(true)
+                          },
+                        },
                         proj.status === 'active'
                           ? {
                               label: 'Pause project',
@@ -484,6 +520,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                     <span className="proj-hero-card__meta" data-node-id="30:139">
                       {activeProject.updates_count}{' '}
                       {activeProject.updates_count === 1 ? 'update' : 'updates'}
+                      {activeProject.share_token && ' · public'}
                     </span>
                   </div>
 
@@ -587,11 +624,15 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                   )}
 
                   <div className="proj-composer-actions" data-node-id="30:154">
-                    <span className="proj-composer-hint">
-                      {authoringMode === 'ai_dump'
-                        ? 'Your notes become Added / Improved / Fixed sections'
-                        : '# headings, - lists, **bold** and ADDED / IMPROVED / FIXED / NOTES tags'}
-                    </span>
+                    <div className="proj-composer-extras">
+                      <PhotoPicker photos={photos} onChange={setPhotos} />
+                      {unusedItems.length > 0 && (
+                        <button type="button" className="text-btn" onClick={addWaitingItems}>
+                          + {unusedItems.length} done {unusedItems.length === 1 ? 'item' : 'items'}{' '}
+                          from your days
+                        </button>
+                      )}
+                    </div>
 
                     <div className="proj-composer-btns" data-node-id="30:156">
                       <button
@@ -685,6 +726,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                       </div>
 
                       <ChangelogBody changelog={cl} />
+                      <PhotoGrid photos={cl.photos} title={cl.title} />
                     </article>
                   ))}
                 </div>
@@ -873,7 +915,23 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
             Start a line with ADDED, IMPROVED, FIXED or NOTES to tag it.
           </p>
         </div>
+        <PhotoPicker
+          photos={updateDraft.photos}
+          onChange={(next) => setUpdateDraft((prev) => ({ ...prev, photos: next }))}
+        />
       </Modal>
+
+      {sharedProject && (
+        <ShareDialog
+          open={shareOpen}
+          project={sharedProject}
+          onClose={() => setShareOpen(false)}
+          onChanged={(updated) => {
+            setSharedProject(updated)
+            replaceProject(updated)
+          }}
+        />
+      )}
     </div>
   )
 }

@@ -26,6 +26,7 @@ import {
   fetchLogByDate,
   fetchLogDetail,
   fetchPillars,
+  fetchProjects,
   polishManualArticle,
   saveManualLog,
   syncLogToCalendar,
@@ -35,6 +36,7 @@ import {
   type DailyLog,
   type Pillar,
   type PillarTheme,
+  type Project,
 } from '../lib/folioApi'
 import { PHOTO_GALLERY, readPhoto, resolvePhotoSrc } from '../lib/photos'
 import { changeTone, compareDay, dayShort, itemPoints } from '../lib/score'
@@ -52,6 +54,7 @@ interface EditableItem extends ItemDraft {
   pillar_name: string
   pillar_theme: PillarTheme
   pillar_weight: number
+  project_name: string | null
   is_completed: boolean
 }
 
@@ -86,6 +89,8 @@ function toEditableItem(item: ChecklistItem): EditableItem {
     pillar_name: item.pillar_name,
     pillar_theme: item.pillar_theme,
     pillar_weight: item.pillar_weight,
+    project_id: item.project_id,
+    project_name: item.project_name,
     title: item.title,
     effort: item.effort,
     duration_mins: item.duration_mins,
@@ -149,6 +154,7 @@ export default function ManualEditorPage({
   const [previewing, setPreviewing] = useState(false)
   const [showInsertMenu, setShowInsertMenu] = useState(false)
 
+  const [projects, setProjects] = useState<Project[]>([])
   const [itemDialogOpen, setItemDialogOpen] = useState(false)
   const [editedItem, setEditedItem] = useState<EditableItem | null>(null)
   /** Which photo block the picker changes; "new" inserts one. */
@@ -158,6 +164,16 @@ export default function ManualEditorPage({
   const [focusedBlockId, setFocusedBlockId] = useState('b-init')
   const focusRequestRef = useRef<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchProjects(controller.signal)
+      .then((res) => setProjects(res.projects))
+      .catch(() => {
+        // Only the project field of the item dialog is missing then.
+      })
+    return () => controller.abort()
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -408,6 +424,7 @@ export default function ManualEditorPage({
       pillar_name: pillar?.name ?? (keepsPillar ? editedItem.pillar_name : 'General'),
       pillar_theme: pillar?.theme ?? (keepsPillar ? editedItem.pillar_theme : ('eng' as const)),
       pillar_weight: pillar?.weight ?? (keepsPillar ? editedItem.pillar_weight : 1),
+      project_name: projects.find((p) => p.id === draft.project_id)?.name ?? null,
     }
     setItems((prev) =>
       editedItem
@@ -431,8 +448,9 @@ export default function ManualEditorPage({
         lead_subtitle: leadSubtitle.trim(),
         authoring_mode: 'manual' as const,
         article_blocks: cleanBlocks(blocks),
-        items: items.map(({ pillar_id, title, effort, duration_mins, is_completed }) => ({
+        items: items.map(({ pillar_id, project_id, title, effort, duration_mins, is_completed }) => ({
           pillar_id,
+          project_id,
           title,
           effort,
           duration_mins,
@@ -1041,6 +1059,7 @@ export default function ManualEditorPage({
         open={itemDialogOpen}
         item={editedItem}
         pillars={pillars}
+        projects={projects}
         onClose={() => setItemDialogOpen(false)}
         onSave={handleSaveItem}
       />

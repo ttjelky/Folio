@@ -20,6 +20,8 @@ env = environ.Env(
     GOOGLE_CLIENT_ID=(str, ""),
     GOOGLE_CLIENT_SECRET=(str, ""),
     FRONTEND_URL=(str, "http://localhost:5173"),
+    EMAIL_FROM=(str, "Folio <folio@localhost>"),
+    NUM_PROXIES=(int, 0),
 )
 environ.Env.read_env(BASE_DIR / ".env")
 
@@ -37,6 +39,24 @@ GOOGLE_CLIENT_ID = env("GOOGLE_CLIENT_ID")
 GOOGLE_CLIENT_SECRET = env("GOOGLE_CLIENT_SECRET")
 FRONTEND_URL = env("FRONTEND_URL").rstrip("/")
 GOOGLE_REDIRECT_URI = f"{FRONTEND_URL}/api/auth/google/callback/"
+
+# Reminders and new passwords go by email. In development without EMAIL_URL it is printed to the terminal.
+EMAIL_URL = env.str("EMAIL_URL", default="")
+EMAIL_AVAILABLE = bool(EMAIL_URL) or DEBUG
+DEFAULT_FROM_EMAIL = env("EMAIL_FROM")
+_mail = env.email_url("EMAIL_URL", default="consolemail://" if DEBUG else "dummymail://")
+MAILERS = {"default": {"BACKEND": _mail["EMAIL_BACKEND"]}}
+if _mail["EMAIL_BACKEND"].endswith("smtp.EmailBackend"):
+    MAILERS["default"]["OPTIONS"] = {
+        "host": _mail["EMAIL_HOST"],
+        "port": _mail["EMAIL_PORT"] or 587,
+        "username": _mail["EMAIL_HOST_USER"],
+        "password": _mail["EMAIL_HOST_PASSWORD"],
+        "use_tls": _mail.get("EMAIL_USE_TLS", False),
+        "use_ssl": _mail.get("EMAIL_USE_SSL", False),
+        "timeout": 15,
+    }
+PASSWORD_RESET_TIMEOUT = 60 * 60
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -129,4 +149,6 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
+    # How many proxies in front of Django may be trusted to name the visitor's address.
+    "NUM_PROXIES": env("NUM_PROXIES"),
 }

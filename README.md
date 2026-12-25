@@ -19,6 +19,7 @@ make setup     # venv, pip install, backend/.env, createdb, migrate, npm install
 make backend   # Django + DRF on http://127.0.0.1:8000
 make frontend  # Vite on http://localhost:5173 (proxies /api, /admin, /media, /static)
 make test      # run Django tests
+make e2e       # interface tests in Chromium (once before: cd frontend && npx playwright install chromium)
 make check     # Django checks, migration drift check, oxlint, tsc + vite build
 ```
 
@@ -47,6 +48,17 @@ npm --prefix frontend run dev
 Both are optional. Google sign-in and Calendar sync appear once `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set in
 `backend/.env` (see the comments in `backend/.env.example`). An AI key for Gemini, OpenAI or Claude is added in Settings
 and stored encrypted; without a key, entries are split into items by simple rules and the text stays exactly as written.
+
+### Email, reminders and the phone app
+
+- `EMAIL_URL` in `backend/.env` turns on email for forgotten passwords and evening reminders. In development without it,
+  emails are printed to the backend's terminal.
+- Reminders are sent by `python backend/manage.py send_reminders`. Run it every 10 minutes, for example with cron.
+- Folio can be added to a phone's home screen and opens without a connection when it is built (`npm run build`) and served
+  over HTTPS. Serve `index.html` for every path that is neither a file nor `/api`, `/admin`, `/media` or `/static`.
+- With several server processes, set Django's `CACHES` to a shared cache: sign-in attempts are counted there.
+
+GitHub runs all checks on every push (`.github/workflows/ci.yml`).
 
 ## Documentation
 

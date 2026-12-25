@@ -11,6 +11,7 @@ import { ArticleBlocks } from '../components/ArticleBlocks'
 import { DaySheet, type SheetSnap } from '../components/DaySheet'
 import { Modal } from '../components/Modal'
 import { LoadError, PageSkeleton } from '../components/PageState'
+import { useWeekDialog } from '../components/WeekDialog'
 import { PillarChip, WorkspaceNav } from '../components/WorkspaceNav'
 import type { FolioUser } from '../lib/authApi'
 import { formatDate, shiftIso, todayIso } from '../lib/dates'
@@ -129,6 +130,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [allOpen, setAllOpen] = useState(false)
+  const { openWeek, weekDialog } = useWeekDialog(onNavigate)
   const [connectingCal, setConnectingCal] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadCount, setReloadCount] = useState(0)
@@ -298,6 +300,16 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
         {week.scored_days === 1 ? 'day' : 'days'}
         {!week.comparison && week.scored_days > 0 && ' · compared after 3 scored days in both weeks'}
       </p>
+      {week.scored_days > 0 && (
+        <button
+          type="button"
+          className="text-btn cal-week-box__more"
+          aria-haspopup="dialog"
+          onClick={() => openWeek(week.days[0].date)}
+        >
+          Look back at this week
+        </button>
+      )}
     </div>
   )
 
@@ -764,6 +776,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
           {selectedLog?.items.map((item, idx) => <ItemTile key={item.id ?? idx} item={item} />)}
         </div>
       </Modal>
+      {weekDialog}
     </div>
   )
 }

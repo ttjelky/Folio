@@ -10,6 +10,7 @@ from rest_framework import serializers
 from accounts.middleware import is_valid_timezone
 from journal.models import ChecklistItem, DailyLog, Pillar, Project, ProjectChangelog
 from journal.services.providers import LABELS
+from journal.services.project_items import waiting_items
 from journal.services.scoring import classify_pace, day_comparison, markdown_to_blocks
 
 User = get_user_model()
@@ -52,6 +53,7 @@ class ChecklistItemSerializer(serializers.ModelSerializer):
     pillar_theme = serializers.SerializerMethodField()
     pillar_weight = serializers.SerializerMethodField()
     points = serializers.SerializerMethodField()
+    project_name = serializers.CharField(source="project.name", default=None, read_only=True)
 
     class Meta:
         model = ChecklistItem
@@ -61,6 +63,8 @@ class ChecklistItemSerializer(serializers.ModelSerializer):
             "pillar_name",
             "pillar_theme",
             "pillar_weight",
+            "project_id",
+            "project_name",
             "title",
             "effort",
             "duration_mins",
@@ -68,7 +72,7 @@ class ChecklistItemSerializer(serializers.ModelSerializer):
             "sort_order",
             "points",
         ]
-        read_only_fields = ["id", "pillar_name", "pillar_theme", "pillar_weight", "points"]
+        read_only_fields = ["id", "project_id", "pillar_name", "pillar_theme", "pillar_weight", "points"]
 
     def get_pillar_name(self, obj: ChecklistItem) -> str:
         return obj.pillar.name if obj.pillar else "General"
@@ -231,6 +235,7 @@ class DailyLogSerializer(serializers.ModelSerializer):
 
 class ProjectChangelogSerializer(serializers.ModelSerializer):
     authoring_badge = serializers.SerializerMethodField()
+    photos = serializers.SerializerMethodField()
 
     class Meta:
         model = ProjectChangelog
@@ -246,11 +251,16 @@ class ProjectChangelogSerializer(serializers.ModelSerializer):
             "authoring_mode",
             "authoring_badge",
             "is_draft",
+            "photos",
             "published_at",
             "created_at",
             "updated_at",
         ]
         read_only_fields = ["id", "project", "authoring_badge", "created_at", "updated_at"]
+
+    def get_photos(self, obj: ProjectChangelog) -> list[str]:
+        # Only the ids: the pictures themselves stay in the database until a browser asks for one.
+        return [str(pk) for pk in obj.photos.values_list("id", flat=True)]
 
     def get_authoring_badge(self, obj: ProjectChangelog) -> str:
         if obj.authoring_mode == ProjectChangelog.AuthoringMode.AI_DUMP:
@@ -289,6 +299,7 @@ class ProjectSerializer(serializers.ModelSerializer):
     last_updated_label = serializers.SerializerMethodField()
     days_active = serializers.SerializerMethodField()
     next_version_suggestion = serializers.SerializerMethodField()
+    waiting_items = serializers.SerializerMethodField()
 
     class Meta:
         model = Project
@@ -304,6 +315,8 @@ class ProjectSerializer(serializers.ModelSerializer):
             "next_version_suggestion",
             "started_on",
             "is_sample",
+            "share_token",
+            "waiting_items",
             "days_active",
             "updates_count",
             "last_updated_label",
@@ -315,6 +328,8 @@ class ProjectSerializer(serializers.ModelSerializer):
             "id",
             "slug",
             "is_sample",
+            "share_token",
+            "waiting_items",
             "next_version_suggestion",
             "days_active",
             "updates_count",
@@ -327,6 +342,9 @@ class ProjectSerializer(serializers.ModelSerializer):
     def get_changelogs(self, obj: Project) -> list[dict]:
         qs = obj.changelogs.all().order_by("-published_at", "-id")
         return ProjectChangelogSerializer(qs, many=True).data
+
+    def get_waiting_items(self, obj: Project) -> list[dict]:
+        return list(waiting_items(obj).values("id", "title"))
 
     def get_updates_count(self, obj: Project) -> int:
         return obj.changelogs.filter(is_draft=False).count()
@@ -342,6 +360,21 @@ class ProjectSerializer(serializers.ModelSerializer):
         return bump_patch_version(obj.latest_version)
 
 
+class PublicProjectSerializer(serializers.ModelSerializer):
+    """What anyone with the link sees: no drafts, no raw notes, nothing about the owner."""
+
+    changelogs = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Project
+        fields = ["name", "monogram", "color_theme", "description", "latest_version", "changelogs"]
+
+    def get_changelogs(self, obj: Project) -> list[dict]:
+        shown = ("id", "version_or_tag", "title", "summary", "content_markdown", "sections", "photos", "published_at")
+        updates = ProjectChangelogSerializer(obj.changelogs.filter(is_draft=False), many=True).data
+        return [{field: update[field] for field in shown} for update in updates]
+
+
 class SettingsUpdateSerializer(serializers.Serializer):
     first_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
     last_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
@@ -354,6 +387,7 @@ class SettingsUpdateSerializer(serializers.Serializer):
     article_tone = serializers.ChoiceField(choices=User.ArticleTone.choices, required=False)
     auto_sync_calendar = serializers.BooleanField(required=False)
     onboarding_completed = serializers.BooleanField(required=False)
+    reminder_time = serializers.TimeField(required=False, allow_null=True)
 
     def validate_email(self, value: str) -> str:
         normalized = value.strip().lower()

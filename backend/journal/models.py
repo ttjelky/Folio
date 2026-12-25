@@ -1,3 +1,5 @@
+import uuid
+
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
@@ -186,6 +188,21 @@ class ChecklistItem(models.Model):
         blank=True,
         related_name="checklist_items",
     )
+    project = models.ForeignKey(
+        "Project",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="done_items",
+    )
+    changelog = models.ForeignKey(
+        "ProjectChangelog",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="done_items",
+        help_text="The project update that already tells about this item.",
+    )
     title = models.CharField(max_length=240)
     effort = models.PositiveSmallIntegerField(
         default=3,
@@ -237,6 +254,13 @@ class Project(models.Model):
     )
     latest_version = models.CharField(max_length=32, blank=True, default="v0.1.0")
     started_on = models.DateField(default=timezone.localdate)
+    share_token = models.CharField(
+        max_length=32,
+        null=True,
+        blank=True,
+        unique=True,
+        help_text="Secret part of the public page address; empty while the project is private.",
+    )
     is_sample = models.BooleanField(default=False, help_text="Created by the sample notebook, not by the user.")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -307,3 +331,33 @@ class ProjectChangelog(models.Model):
 
     def __str__(self) -> str:
         return f"{self.project.name} · {self.version_or_tag} · {self.title}"
+
+
+class ChangelogPhoto(models.Model):
+    """A screenshot in a project update. Always a JPEG that the browser has already made smaller."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    changelog = models.ForeignKey(ProjectChangelog, on_delete=models.CASCADE, related_name="photos")
+    data = models.BinaryField()
+    sort_order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["sort_order"]
+
+
+class WeekReview(models.Model):
+    """The AI's short text about one week. `facts` tells whether the week has changed since."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="week_reviews",
+    )
+    week_start = models.DateField(help_text="Monday")
+    text = models.TextField()
+    facts = models.CharField(max_length=64)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["user", "week_start"], name="unique_user_week_review"),
+        ]

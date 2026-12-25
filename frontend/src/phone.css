@@ -569,4 +569,8 @@
     align-items: center;
     justify-content: space-between;
   }
+
+  .item-dialog__project {
+    grid-column: 1 / -1;
+  }
 }

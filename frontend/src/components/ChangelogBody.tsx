@@ -4,7 +4,11 @@ import { RichText } from './RichText'
 const TAGGED = /^(ADDED|IMPROVED|FIXED|NOTES)\b[\s:*—-]*(.*)$/i
 
 /** Patch notes: tagged rows, plus the headings, lists and paragraphs of a hand-written update. */
-export function ChangelogBody({ changelog }: { changelog: ProjectChangelog }) {
+export function ChangelogBody({
+  changelog,
+}: {
+  changelog: Pick<ProjectChangelog, 'title' | 'content_markdown' | 'sections'>
+}) {
   const written = changelog.content_markdown
     .split('\n')
     .filter((line) => line.trim() && line.replace(/^#+\s*/, '').trim() !== changelog.title)

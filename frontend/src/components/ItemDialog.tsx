@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-import type { Pillar } from '../lib/folioApi'
+import type { Pillar, Project } from '../lib/folioApi'
 import { basePoints, itemPoints } from '../lib/score'
 import { Modal } from './Modal'
 
@@ -9,13 +9,15 @@ export interface ItemDraft {
   pillar_id: number | null
   effort: number
   duration_mins: number | null
+  project_id: number | null
 }
 
 interface ItemDialogProps {
   open: boolean
   /** The item being edited; null adds a new one. Its pillar may have been removed since. */
-  item: (ItemDraft & { pillar_name: string; pillar_weight: number }) | null
+  item: (ItemDraft & { pillar_name: string; pillar_weight: number; project_name: string | null }) | null
   pillars: Pillar[]
+  projects: Project[]
   onClose: () => void
   /** The dialog stays open with the text in it when this rejects. */
   onSave: (draft: ItemDraft) => Promise<void> | void
@@ -30,12 +32,13 @@ const EFFORT_HINTS = [
 ]
 
 /** Adds or edits one accomplished item. */
-export function ItemDialog({ open, item, pillars, onClose, onSave }: ItemDialogProps) {
+export function ItemDialog({ open, item, pillars, projects, onClose, onSave }: ItemDialogProps) {
   const [wasOpen, setWasOpen] = useState(false)
   const [title, setTitle] = useState('')
   const [pillarId, setPillarId] = useState<number | null>(null)
   const [effort, setEffort] = useState(3)
   const [minutes, setMinutes] = useState('')
+  const [projectId, setProjectId] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
 
   if (open !== wasOpen) {
@@ -45,6 +48,7 @@ export function ItemDialog({ open, item, pillars, onClose, onSave }: ItemDialogP
       setPillarId(item ? item.pillar_id : (pillars[0]?.id ?? null))
       setEffort(item?.effort ?? 3)
       setMinutes(item?.duration_mins ? String(item.duration_mins) : '')
+      setProjectId(item?.project_id ?? null)
     }
   }
 
@@ -56,6 +60,9 @@ export function ItemDialog({ open, item, pillars, onClose, onSave }: ItemDialogP
   const weight = choices.find((p) => p.id === pillarId)?.weight ?? 1
   const duration = Number(minutes) > 0 ? Number(minutes) : null
 
+  // A paused project is offered only while the item belongs to it.
+  const projectChoices = projects.filter((p) => p.status === 'active' || p.id === item?.project_id)
+
   const handleSubmit = async () => {
     if (!title.trim() || saving) return
     setSaving(true)
@@ -65,6 +72,7 @@ export function ItemDialog({ open, item, pillars, onClose, onSave }: ItemDialogP
         pillar_id: pillarId,
         effort,
         duration_mins: duration,
+        project_id: projectId,
       })
       onClose()
     } catch {
@@ -148,6 +156,26 @@ export function ItemDialog({ open, item, pillars, onClose, onSave }: ItemDialogP
             onChange={(e) => setMinutes(e.target.value.replace(/\D/g, '').slice(0, 4))}
           />
         </div>
+        {projectChoices.length > 0 && (
+          <div className="auth-field item-dialog__project">
+            <label className="auth-label" htmlFor="item-project">
+              Project
+            </label>
+            <select
+              id="item-project"
+              className="auth-input"
+              value={projectId ?? ''}
+              onChange={(e) => setProjectId(e.target.value ? Number(e.target.value) : null)}
+            >
+              <option value="">None</option>
+              {projectChoices.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
       <fieldset className="effort-field">
         <legend className="auth-label">Effort · {EFFORT_HINTS[effort - 1]}</legend>

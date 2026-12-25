@@ -50,10 +50,11 @@ def ensure_default_pillars(user) -> list[Pillar]:
     existing = list(Pillar.objects.filter(user=user).order_by("sort_order", "id"))
     if existing:
         return [p for p in existing if p.is_active] or existing
-    created: list[Pillar] = []
-    for spec in DEFAULT_PILLARS:
-        created.append(Pillar.objects.create(user=user, **spec))
-    return created
+    # Two first requests may arrive together; the second one then finds the pillars of the first.
+    Pillar.objects.bulk_create(
+        [Pillar(user=user, **spec) for spec in DEFAULT_PILLARS], ignore_conflicts=True
+    )
+    return list(Pillar.objects.filter(user=user).order_by("sort_order", "id"))
 
 
 def retire_pillars(pillars) -> None:

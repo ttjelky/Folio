@@ -323,6 +323,42 @@ export default function SettingsPage({
                 onClick={() => edit({ kind: 'timezone' })}
               />
               <Row
+                label="Evening reminder"
+                hint={
+                  !user.email_available
+                    ? 'This server cannot send email yet.'
+                    : user.reminder_time
+                      ? undefined
+                      : 'An email when the day is still empty.'
+                }
+              >
+                {user.reminder_time && (
+                  <input
+                    key={user.reminder_time}
+                    type="time"
+                    className="auth-input settings-time"
+                    aria-label="Reminder time"
+                    required
+                    defaultValue={user.reminder_time}
+                    onBlur={(e) => {
+                      const { value } = e.target
+                      if (value && value !== user.reminder_time) void saveNow({ reminder_time: value })
+                    }}
+                  />
+                )}
+                <Switch
+                  label="Evening reminder"
+                  checked={Boolean(user.reminder_time)}
+                  disabled={!user.email_available && !user.reminder_time}
+                  onChange={(on) => void saveNow({ reminder_time: on ? '20:30' : null })}
+                />
+              </Row>
+              <Row label="Your data" hint="All days and projects as Markdown and JSON.">
+                <a className="parsed-action-pill" href="/api/settings/export/" download>
+                  Download
+                </a>
+              </Row>
+              <Row
                 label="Sample data"
                 hint={
                   hasSamples

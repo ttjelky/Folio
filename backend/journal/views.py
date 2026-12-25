@@ -34,6 +34,8 @@ from journal.services.llm import (
     synthesize_daily_dump,
     synthesize_project_changelog,
 )
+from journal.services.photos import read_photos, save_photos
+from journal.services.project_items import mark_told
 from journal.services.scoring import (
     BASELINE_DAYS,
     blocks_to_markdown,
@@ -87,7 +89,13 @@ def _find_pillar(user, raw: Any) -> Pillar | None:
         raise ValidationError({"detail": "Unknown Focus Pillar."}) from exc
 
 
+def _find_project(user, raw: Any) -> Project | None:
+    return Project.objects.filter(user=user, pk=int(raw)).first() if str(raw or "").isdigit() else None
+
+
 def _replace_log_items(user, daily_log: DailyLog, raw_items: list[dict[str, Any]]) -> None:
+    # An item that stays keeps its project and does not come up for a project update again.
+    known = {item.title.casefold(): item for item in daily_log.items.all()}
     pillars_by_id = {p.id: p for p in Pillar.objects.filter(user=user)}
     default_pillar = next((p for p in pillars_by_id.values() if p.is_active), None)
     ChecklistItem.objects.filter(daily_log=daily_log).delete()
@@ -103,6 +111,11 @@ def _replace_log_items(user, daily_log: DailyLog, raw_items: list[dict[str, Any]
         effort = _parse_effort(spec.get("effort"))
         duration_mins = _parse_minutes(spec.get("duration_mins"))
         is_completed = bool(spec.get("is_completed", True))
+        before = known.get(title[:240].casefold())
+        project_id = before.project_id if before else None
+        if "project_id" in spec:
+            project = _find_project(user, spec["project_id"])
+            project_id = project.id if project else None
         ChecklistItem.objects.create(
             daily_log=daily_log,
             pillar=pillar,
@@ -110,6 +123,8 @@ def _replace_log_items(user, daily_log: DailyLog, raw_items: list[dict[str, Any]
             effort=effort,
             duration_mins=duration_mins,
             is_completed=is_completed,
+            project_id=project_id,
+            changelog_id=before.changelog_id if before and before.project_id == project_id else None,
             sort_order=idx,
         )
 
@@ -347,6 +362,7 @@ def extract_items_preview_view(request):
                 "pillar_name": p.name if p else "General",
                 "pillar_theme": p.theme if p else "eng",
                 "pillar_weight": weight,
+                "project_id": item.get("project_id"),
                 "title": item["title"],
                 "effort": effort,
                 "duration_mins": item.get("duration_mins"),
@@ -467,7 +483,7 @@ def logs_list_create_view(request):
     # GET archive + trajectory
     all_logs = list(
         DailyLog.objects.filter(user=request.user)
-        .prefetch_related("items__pillar")
+        .prefetch_related("items__pillar", "items__project")
         .order_by("-date", "-id")
     )
 
@@ -510,7 +526,7 @@ def logs_list_create_view(request):
     query = (request.query_params.get("q") or "").strip()
     pillar_filter = (request.query_params.get("pillar") or "").strip()
 
-    filtered_qs = DailyLog.objects.filter(user=request.user).prefetch_related("items__pillar").order_by("-date", "-id")
+    filtered_qs = DailyLog.objects.filter(user=request.user).prefetch_related("items__pillar", "items__project").order_by("-date", "-id")
     if query:
         filtered_qs = filtered_qs.filter(
             Q(day_title__icontains=query)
@@ -555,7 +571,7 @@ def log_by_date_view(request, iso_date: str):
     target = _parse_iso_date(iso_date)
     log = (
         DailyLog.objects.filter(user=request.user, date=target)
-        .prefetch_related("items__pillar")
+        .prefetch_related("items__pillar", "items__project")
         .first()
     )
     if not log:
@@ -581,7 +597,7 @@ def log_by_date_view(request, iso_date: str):
 @permission_classes([IsAuthenticated])
 def log_detail_view(request, pk: int):
     daily_log = get_object_or_404(
-        DailyLog.objects.prefetch_related("items__pillar"),
+        DailyLog.objects.prefetch_related("items__pillar", "items__project"),
         pk=pk,
         user=request.user,
     )
@@ -732,6 +748,7 @@ def append_to_log_view(request, pk: int):
                 title=title,
                 effort=spec["effort"],
                 duration_mins=spec.get("duration_mins"),
+                project_id=spec.get("project_id"),
                 sort_order=next_order,
             )
             next_order += 1
@@ -788,6 +805,7 @@ def log_items_create_view(request, pk: int):
         title=title[:240],
         effort=effort,
         duration_mins=duration_mins,
+        project=_find_project(request.user, request.data.get("project_id")),
         is_completed=True,
         sort_order=daily_log.items.count(),
     )
@@ -823,6 +841,10 @@ def log_item_detail_view(request, pk: int, item_id: int):
         item.is_completed = bool(request.data["is_completed"])
     if "pillar_id" in request.data:
         item.pillar = _find_pillar(request.user, request.data["pillar_id"])
+    if "project_id" in request.data:
+        project = _find_project(request.user, request.data["project_id"])
+        if (project.id if project else None) != item.project_id:
+            item.project, item.changelog = project, None
 
     item.save()
     recalculate_user_logs(request.user)
@@ -871,7 +893,7 @@ def calendar_month_view(request):
             # One week more, to compare the first row with.
             user=request.user, date__gte=grid_start - timedelta(days=7), date__lte=grid_end
         )
-        .prefetch_related("items__pillar")
+        .prefetch_related("items__pillar", "items__project")
     )
     logs_by_date: dict[date, DailyLog] = {lg.date: lg for lg in logs_in_range}
 
@@ -1048,6 +1070,7 @@ def project_changelogs_view(request, pk: int):
     version_or_tag = str(request.data.get("version_or_tag", "")).strip() or ProjectSerializer(project).data["next_version_suggestion"]
     is_draft = bool(request.data.get("is_draft", False))
     published_at = _parse_iso_date(request.data.get("published_at"))
+    photos = read_photos(request.data.get("photos"))
 
     notice = source = ""
     if mode == ProjectChangelog.AuthoringMode.AI_DUMP:
@@ -1079,22 +1102,24 @@ def project_changelogs_view(request, pk: int):
         if not sections and content_markdown:
             sections = _markdown_to_sections(content_markdown)
 
-    changelog = ProjectChangelog.objects.create(
-        project=project,
-        version_or_tag=version_or_tag[:32],
-        title=title[:200],
-        summary=summary,
-        raw_input=raw_input,
-        content_markdown=content_markdown,
-        sections=sections,
-        authoring_mode=mode,
-        synthesis_source=source,
-        is_draft=is_draft,
-        published_at=published_at,
-    )
-
-    if not is_draft:
-        _refresh_latest_version(project)
+    with transaction.atomic():
+        changelog = ProjectChangelog.objects.create(
+            project=project,
+            version_or_tag=version_or_tag[:32],
+            title=title[:200],
+            summary=summary,
+            raw_input=raw_input,
+            content_markdown=content_markdown,
+            sections=sections,
+            authoring_mode=mode,
+            synthesis_source=source,
+            is_draft=is_draft,
+            published_at=published_at,
+        )
+        save_photos(changelog, photos)
+        mark_told(changelog, request.data.get("item_ids"))
+        if not is_draft:
+            _refresh_latest_version(project)
 
     project.refresh_from_db()
     return Response(
@@ -1132,7 +1157,11 @@ def project_changelog_detail_view(request, pk: int, changelog_id: int):
         changelog.sections = _markdown_to_sections(changelog.content_markdown)
     if "is_draft" in request.data:
         changelog.is_draft = bool(request.data["is_draft"])
-    changelog.save()
+    photos = read_photos(request.data["photos"]) if "photos" in request.data else None
+    with transaction.atomic():
+        changelog.save()
+        if photos is not None:
+            save_photos(changelog, photos)
     _refresh_latest_version(project)
 
     return Response(
@@ -1176,6 +1205,12 @@ def settings_view(request):
         ):
             if field in v:
                 setattr(user, field, v[field])
+        if "reminder_time" in v:
+            user.reminder_time = v["reminder_time"]
+            now = timezone.localtime()
+            # A time that has already passed today starts tomorrow.
+            is_past = v["reminder_time"] is not None and v["reminder_time"] <= now.time()
+            user.reminded_on = now.date() if is_past else None
 
         if v.get("clear_api_key"):
             user.llm_api_key = ""

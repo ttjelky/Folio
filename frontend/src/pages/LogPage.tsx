@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 
 import iconArrowUpRight from '../assets/figma/icon-arrow-up-right.svg'
 import iconSearch from '../assets/figma/icon-search.svg'
@@ -6,12 +6,14 @@ import { ActionMenu } from '../components/ActionMenu'
 import { LoadError, PageSkeleton } from '../components/PageState'
 import { ScoreChart } from '../components/ScoreChart'
 import { Segmented } from '../components/Segmented'
+import { useWeekDialog } from '../components/WeekDialog'
 import { getPillarGlyphSrc, PillarChip, WorkspaceNav } from '../components/WorkspaceNav'
 import type { FolioUser } from '../lib/authApi'
-import { formatDate, formatShortDate } from '../lib/dates'
+import { formatDate, formatShortDate, todayIso } from '../lib/dates'
 import { confirmDeleteEntry } from '../lib/entries'
 import { toast, toastError } from '../lib/feedback'
 import {
+  askArchive,
   fetchLogsArchive,
   fetchPillars,
   loadDemoNotebook,
@@ -56,12 +58,44 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
   const [seeding, setSeeding] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadCount, setReloadCount] = useState(0)
+  const [answer, setAnswer] = useState<{ answer: string; logs: DailyLog[] } | null>(null)
+  const [asking, setAsking] = useState(false)
+  const askRef = useRef<AbortController | null>(null)
+  const { openWeek, weekDialog } = useWeekDialog(onNavigate)
   const reload = useCallback(() => setReloadCount((n) => n + 1), [])
+  /** A question does not filter while it is typed; it is asked with Enter. */
+  const isQuestion = searchQuery.trim().endsWith('?')
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedQuery(searchQuery.trim()), 200)
+    const next = isQuestion ? '' : searchQuery.trim()
+    const timer = window.setTimeout(() => setDebouncedQuery(next), 200)
     return () => window.clearTimeout(timer)
-  }, [searchQuery])
+  }, [searchQuery, isQuestion])
+
+  useEffect(() => () => askRef.current?.abort(), [])
+
+  const changeQuery = (text: string) => {
+    askRef.current?.abort()
+    setAsking(false)
+    setAnswer(null)
+    setSearchQuery(text)
+  }
+
+  const handleAsk = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!isQuestion || asking) return
+    const { signal } = (askRef.current = new AbortController())
+    setAsking(true)
+    try {
+      const res = await askArchive(searchQuery.trim(), signal)
+      setAnswer(res)
+      if (res.notice) toast(res.notice, 'info')
+    } catch (err) {
+      if (!signal.aborted) toastError(err, 'Unable to answer this question.')
+    } finally {
+      if (!signal.aborted) setAsking(false)
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -113,7 +147,9 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
   }
 
   const handleDelete = async (entry: DailyLog) => {
-    if (await confirmDeleteEntry(entry)) reload()
+    if (!(await confirmDeleteEntry(entry))) return
+    setAnswer((prev) => prev && { ...prev, logs: prev.logs.filter((lg) => lg.id !== entry.id) })
+    reload()
   }
 
   const isFiltered = Boolean(debouncedQuery) || selectedPillar !== 'all'
@@ -121,7 +157,9 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
   const groupedByMonth = useMemo(() => {
     const groups: Array<{ monthLabel: string; items: DailyLog[] }> = []
     if (!archive) return groups
-    for (const lg of archive.logs) {
+    // An answer names its days by relevance; the list goes by date.
+    const found = answer && [...answer.logs].sort((a, b) => b.date.localeCompare(a.date))
+    for (const lg of found ?? archive.logs) {
       const key = formatMonthGroupKey(lg.date)
       const last = groups[groups.length - 1]
       if (last && last.monthLabel === key) {
@@ -131,7 +169,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
       }
     }
     return groups
-  }, [archive])
+  }, [archive, answer])
 
   const summary = archive?.summary
 
@@ -153,25 +191,35 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
         </div>
 
         <search className="log-search-filters" data-node-id="31:99">
-          <div className="log-search-box" data-node-id="31:100">
+          <form
+            className="log-search-box"
+            role="none"
+            onSubmit={(e) => void handleAsk(e)}
+            data-node-id="31:100"
+          >
             <span className="asset-box asset-box--15" aria-hidden="true">
               <img src={iconSearch} alt="" />
             </span>
             <label className="visually-hidden" htmlFor="log-archive-search">
-              Search dumps or titles
+              Search your days, or ask a question
             </label>
             <input
               id="log-archive-search"
               type="search"
               name="q"
               className="log-search-input"
-              placeholder="Search dumps or titles…"
+              placeholder="Search, or ask a question?"
               autoComplete="off"
               spellCheck={false}
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => changeQuery(e.target.value)}
             />
-          </div>
+            {isQuestion && !answer && (
+              <button type="submit" className="text-btn" disabled={asking}>
+                {asking ? 'Asking…' : 'Ask'}
+              </button>
+            )}
+          </form>
 
           <div className="log-filter-pills" role="group" aria-label="Filter by Focus Pillar">
             <button
@@ -206,7 +254,12 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
       </div>
 
       {/* Progress Overview Row (Figma node 31:119) */}
-      {summary && archive && (
+      {answer && (
+        <p className="log-answer panel-swap" role="status">
+          {answer.answer}
+        </p>
+      )}
+      {summary && archive && !answer && (
         <section className="log-overview-row" data-node-id="31:119">
           <div className="trajectory-card" data-node-id="31:120">
             <div className="trajectory-card__header" data-node-id="31:121">
@@ -301,6 +354,16 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                     ? 'Compared after 3 scored days in both weeks'
                     : 'No scored days yet'}
               </p>
+              {summary.this_week.scored_days > 0 && (
+                <button
+                  type="button"
+                  className="text-btn"
+                  aria-haspopup="dialog"
+                  onClick={() => openWeek(todayIso())}
+                >
+                  Look back
+                </button>
+              )}
             </div>
 
             <div className="kpi-light-tile" data-node-id="47:98">
@@ -319,7 +382,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
         <LoadError message={loadError} onRetry={reload} />
       ) : loading && !archive ? (
         <PageSkeleton shape="list" />
-      ) : groupedByMonth.length === 0 ? (
+      ) : answer && groupedByMonth.length === 0 ? null : groupedByMonth.length === 0 ? (
         <section className="empty-archive-card" data-node-id="47:142">
           <p className="eyebrow-mono">
             {isFiltered ? 'NO MATCHING ENTRIES' : 'EMPTY ARCHIVE'}
@@ -340,7 +403,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                 type="button"
                 className="empty-archive-cta"
                 onClick={() => {
-                  setSearchQuery('')
+                  changeQuery('')
                   setSelectedPillar('all')
                 }}
               >
@@ -377,7 +440,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
             <section key={group.monthLabel} className="log-month-group">
               <div className="log-month-header" data-node-id="31:175">
                 <span>
-                  {group.monthLabel} · {group.items.length} LOGGED{' '}
+                  {group.monthLabel} · {group.items.length} {!answer && 'LOGGED '}
                   {group.items.length === 1 ? 'DAY' : 'DAYS'}
                 </span>
               </div>
@@ -482,6 +545,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
           ))}
         </div>
       )}
+      {weekDialog}
     </div>
   )
 }

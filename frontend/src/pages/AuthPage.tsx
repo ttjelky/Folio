@@ -6,6 +6,8 @@ import {
   AuthApiError,
   loginAccount,
   registerAccount,
+  requestPasswordLink,
+  resetPassword,
   type AuthFieldErrors,
   type FolioUser,
 } from '../lib/authApi'
@@ -14,7 +16,21 @@ import { toastError } from '../lib/feedback'
 import { fetchGoogleAvailable } from '../lib/folioApi'
 import { goToGoogle } from '../lib/google'
 
-export type AuthMode = 'login' | 'register'
+export type AuthMode = 'login' | 'register' | 'forgot' | 'reset'
+
+const TITLES: Record<AuthMode, string> = {
+  login: 'Welcome back',
+  register: 'Create your account',
+  forgot: 'Forgot your password?',
+  reset: 'Choose a new password',
+}
+
+const SUBMIT_LABELS: Record<AuthMode, string> = {
+  login: 'Sign in',
+  register: 'Create account',
+  forgot: 'Email me a link',
+  reset: 'Save and sign in',
+}
 
 interface AuthPageProps {
   mode: AuthMode
@@ -31,6 +47,7 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
   const [fieldErrors, setFieldErrors] = useState<AuthFieldErrors>({})
   const [googleAvailable, setGoogleAvailable] = useState(false)
   const [openingGoogle, setOpeningGoogle] = useState(false)
+  const [linkSent, setLinkSent] = useState(false)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -53,11 +70,28 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
   }
 
   const isRegister = mode === 'register'
+  const isNewPassword = isRegister || mode === 'reset'
 
-  const switchMode = () => {
+  const goTo = (path: string) => {
     setFormError(null)
     setFieldErrors({})
-    onNavigate(isRegister ? '/login' : '/register')
+    setLinkSent(false)
+    onNavigate(path)
+  }
+
+  const submit = () => {
+    if (isRegister) {
+      return registerAccount({ email: email.trim(), password, timezone_name: browserTimezone() })
+    }
+    if (mode === 'reset') {
+      const link = new URLSearchParams(window.location.search)
+      return resetPassword({
+        uid: link.get('uid') ?? '',
+        token: link.get('token') ?? '',
+        password,
+      })
+    }
+    return loginAccount({ email: email.trim(), password })
   }
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -73,17 +107,12 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
 
     setSubmitting(true)
     try {
-      const response = isRegister
-        ? await registerAccount({
-            email: email.trim(),
-            password,
-            timezone_name: browserTimezone(),
-          })
-        : await loginAccount({
-            email: email.trim(),
-            password,
-          })
-
+      if (mode === 'forgot') {
+        await requestPasswordLink(email.trim())
+        setLinkSent(true)
+        return
+      }
+      const response = await submit()
       if (response.authenticated && response.user) {
         onAuthenticated(response.user)
       }
@@ -116,9 +145,9 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
       </a>
 
       <main key={mode} className="auth-panel panel-swap">
-        <h1 className="auth-title">{isRegister ? 'Create your account' : 'Welcome back'}</h1>
+        <h1 className="auth-title">{TITLES[mode]}</h1>
 
-        {googleAvailable && (
+        {googleAvailable && (mode === 'login' || isRegister) && (
           <>
             <button
               type="button"
@@ -136,77 +165,81 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
         )}
 
         <form className="auth-form" onSubmit={handleSubmit} noValidate>
-          <div className="auth-field">
-            <label className="auth-label" htmlFor="auth-email">
-              Email
-            </label>
-            <input
-              id="auth-email"
-              name="email"
-              type="email"
-              className="auth-input"
-              autoComplete="username"
-              spellCheck={false}
-              enterKeyHint="next"
-              required
-              autoFocus
-              value={email}
-              onChange={(e) => {
-                setEmail(e.target.value)
-                if (fieldErrors.email) {
-                  setFieldErrors((prev) => ({ ...prev, email: undefined }))
-                }
-              }}
-              aria-invalid={fieldErrors.email ? 'true' : 'false'}
-              aria-describedby={fieldErrors.email ? 'email-error' : undefined}
-            />
-            {fieldErrors.email && (
-              <p id="email-error" className="auth-field-error">
-                {fieldErrors.email}
-              </p>
-            )}
-          </div>
-
-          <div className="auth-field">
-            <div className="auth-label-row">
-              <label className="auth-label" htmlFor="auth-password">
-                Password
+          {mode !== 'reset' && (
+            <div className="auth-field">
+              <label className="auth-label" htmlFor="auth-email">
+                Email
               </label>
-              <button
-                type="button"
-                className="auth-password-toggle"
-                onClick={() => setShowPassword((prev) => !prev)}
-                aria-pressed={showPassword}
-              >
-                {showPassword ? 'Hide' : 'Show'}
-              </button>
+              <input
+                id="auth-email"
+                name="email"
+                type="email"
+                className="auth-input"
+                autoComplete="username"
+                spellCheck={false}
+                enterKeyHint="next"
+                required
+                autoFocus
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value)
+                  if (fieldErrors.email) {
+                    setFieldErrors((prev) => ({ ...prev, email: undefined }))
+                  }
+                }}
+                aria-invalid={fieldErrors.email ? 'true' : 'false'}
+                aria-describedby={fieldErrors.email ? 'email-error' : undefined}
+              />
+              {fieldErrors.email && (
+                <p id="email-error" className="auth-field-error">
+                  {fieldErrors.email}
+                </p>
+              )}
             </div>
-            <input
-              id="auth-password"
-              name="password"
-              type={showPassword ? 'text' : 'password'}
-              className="auth-input"
-              placeholder={isRegister ? 'At least 8 characters' : ''}
-              autoComplete={isRegister ? 'new-password' : 'current-password'}
-              minLength={isRegister ? 8 : undefined}
-              enterKeyHint="done"
-              required
-              value={password}
-              onChange={(e) => {
-                setPassword(e.target.value)
-                if (fieldErrors.password) {
-                  setFieldErrors((prev) => ({ ...prev, password: undefined }))
-                }
-              }}
-              aria-invalid={fieldErrors.password ? 'true' : 'false'}
-              aria-describedby={fieldErrors.password ? 'password-error' : undefined}
-            />
-            {fieldErrors.password && (
-              <p id="password-error" className="auth-field-error">
-                {fieldErrors.password}
-              </p>
-            )}
-          </div>
+          )}
+
+          {mode !== 'forgot' && (
+            <div className="auth-field">
+              <div className="auth-label-row">
+                <label className="auth-label" htmlFor="auth-password">
+                  Password
+                </label>
+                <button
+                  type="button"
+                  className="auth-password-toggle"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-pressed={showPassword}
+                >
+                  {showPassword ? 'Hide' : 'Show'}
+                </button>
+              </div>
+              <input
+                id="auth-password"
+                name="password"
+                type={showPassword ? 'text' : 'password'}
+                className="auth-input"
+                placeholder={isNewPassword ? 'At least 8 characters' : ''}
+                autoComplete={isNewPassword ? 'new-password' : 'current-password'}
+                minLength={isNewPassword ? 8 : undefined}
+                enterKeyHint="done"
+                required
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value)
+                  if (fieldErrors.password) {
+                    setFieldErrors((prev) => ({ ...prev, password: undefined }))
+                  }
+                }}
+                aria-invalid={fieldErrors.password ? 'true' : 'false'}
+                aria-describedby={fieldErrors.password ? 'password-error' : undefined}
+              />
+              {fieldErrors.password && (
+                <p id="password-error" className="auth-field-error">
+                  {fieldErrors.password}
+                </p>
+              )}
+            </div>
+          )}
 
           {formError && !fieldErrors.email && !fieldErrors.password && (
             <p className="auth-form-error" role="alert">
@@ -214,24 +247,53 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
             </p>
           )}
 
-          <button type="submit" className="auth-submit-btn" disabled={submitting}>
-            {submitting ? 'One moment…' : isRegister ? 'Create account' : 'Sign in'}
+          {linkSent && (
+            <p className="auth-switch" role="status">
+              If this address has an account, the link is on its way. It works for one hour.
+            </p>
+          )}
+
+          <button type="submit" className="auth-submit-btn" disabled={submitting || linkSent}>
+            {submitting ? 'One moment…' : SUBMIT_LABELS[mode]}
           </button>
         </form>
 
         <p className="auth-switch">
-          {isRegister ? 'Already have an account?' : 'New to Folio?'}{' '}
-          <a
-            href={isRegister ? '/login' : '/register'}
-            onClick={(e) => {
-              e.preventDefault()
-              switchMode()
-            }}
-          >
-            {isRegister ? 'Sign in' : 'Create an account'}
-          </a>
+          {mode === 'login' ? (
+            <>
+              <AuthLink path="/register" label="Create an account" onOpen={goTo} /> ·{' '}
+              <AuthLink path="/forgot" label="Forgot password?" onOpen={goTo} />
+            </>
+          ) : (
+            <>
+              {isRegister && 'Already have an account? '}
+              <AuthLink path="/login" label={isRegister ? 'Sign in' : 'Back to sign in'} onOpen={goTo} />
+            </>
+          )}
         </p>
       </main>
     </div>
+  )
+}
+
+function AuthLink({
+  path,
+  label,
+  onOpen,
+}: {
+  path: string
+  label: string
+  onOpen: (path: string) => void
+}) {
+  return (
+    <a
+      href={path}
+      onClick={(e) => {
+        e.preventDefault()
+        onOpen(path)
+      }}
+    >
+      {label}
+    </a>
   )
 }

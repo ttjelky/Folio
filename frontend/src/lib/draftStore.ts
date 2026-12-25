@@ -1,3 +1,5 @@
+import type { FolioUser } from './authApi'
+
 /** Keeps unsent notes in this browser, so leaving the page does not lose them. */
 function keyFor(userId: number, date: string): string {
   return `folio:draft:${userId}:${date}`
@@ -17,5 +19,25 @@ export function saveDraft(userId: number, date: string, text: string) {
     else localStorage.removeItem(keyFor(userId, date))
   } catch {
     // Private windows may refuse storage; the text is still on the page.
+  }
+}
+
+const LAST_USER = 'folio:user'
+
+/** Who was signed in here last: without a connection the app opens for them. */
+export function saveLastUser(user: FolioUser | null) {
+  try {
+    if (user) localStorage.setItem(LAST_USER, JSON.stringify(user))
+    else localStorage.removeItem(LAST_USER)
+  } catch {
+    // Then the app only opens with a connection.
+  }
+}
+
+export function loadLastUser(): FolioUser | null {
+  try {
+    return JSON.parse(localStorage.getItem(LAST_USER) ?? 'null') as FolioUser | null
+  } catch {
+    return null
   }
 }

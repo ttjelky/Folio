@@ -13,6 +13,7 @@ import { ItemDialog, type ItemDraft } from '../components/ItemDialog'
 import { LoadError, PageSkeleton } from '../components/PageState'
 import { RichText } from '../components/RichText'
 import { Segmented } from '../components/Segmented'
+import { useWeekDialog } from '../components/WeekDialog'
 import { PillarChip, WorkspaceNav } from '../components/WorkspaceNav'
 import type { FolioUser } from '../lib/authApi'
 import { currentHour, formatDate, todayIso } from '../lib/dates'
@@ -26,7 +27,9 @@ import {
   appendToDailyLog,
   deleteChecklistItem,
   fetchLogByDate,
+  fetchLookBack,
   fetchPillars,
+  fetchProjects,
   parseBrainDump,
   regenerateDailyLog,
   syncLogToCalendar,
@@ -36,15 +39,21 @@ import {
   type ChecklistItem,
   type DailyLog,
   type DayType,
+  type LookBack,
   type Pillar,
+  type Project,
 } from '../lib/folioApi'
 import { goToGoogle } from '../lib/google'
+import { isOffline, keepForLater, OUTBOX_SENT, sendWaiting, waitingText } from '../lib/outbox'
 import { resolvePhotoSrc } from '../lib/photos'
 import { dayLong } from '../lib/score'
 import { useDictation } from '../lib/useDictation'
 
 // The physics engine is only needed on this page, so it stays out of the main bundle.
-const DeskObjects = lazy(() => import('../components/DeskObjects'))
+const DeskObjects = lazy(() =>
+  // They are only decoration: without a connection the page works without them.
+  import('../components/DeskObjects').catch(() => ({ default: () => <></> })),
+)
 
 interface DumpPageProps {
   user: FolioUser
@@ -116,6 +125,13 @@ export default function DumpPage({
   const [reloadCount, setReloadCount] = useState(0)
 
   const [articleTab, setArticleTab] = useState<'article' | 'raw'>('article')
+  const [projects, setProjects] = useState<Project[]>([])
+  const [lookBack, setLookBack] = useState<LookBack | null>(null)
+  const { openWeek, weekDialog } = useWeekDialog(onNavigate)
+  /** It is not known then whether the day already has an entry. */
+  const [loadedOffline, setLoadedOffline] = useState(false)
+  /** Notes of this day that wait for a connection. */
+  const [waiting, setWaiting] = useState(() => waitingText(user.id, activeDate))
   const [itemDialogOpen, setItemDialogOpen] = useState(false)
   const [editedItem, setEditedItem] = useState<ChecklistItem | null>(null)
 
@@ -131,6 +147,7 @@ export default function DumpPage({
     Promise.all([fetchPillars(controller.signal), fetchLogByDate(activeDate, controller.signal)])
       .then(([loadedPillars, dateResult]) => {
         setPillars(loadedPillars)
+        setLoadedOffline(false)
         if (dateResult.exists && dateResult.log) {
           setLog(dateResult.log)
           setDraftText(dateResult.log.raw_brain_dump || dateResult.log.article_markdown)
@@ -142,15 +159,51 @@ export default function DumpPage({
         }
       })
       .catch((err) => {
-        if (!controller.signal.aborted) {
-          setLoadError(err instanceof Error ? err.message : 'Please try again.')
+        if (controller.signal.aborted) return
+        if (isOffline(err)) {
+          // Writing works without a connection; the notes leave later (lib/outbox.ts).
+          setDraftText(loadDraft(user.id, activeDate))
+          setMode('write')
+          setLoadedOffline(true)
+          return
         }
+        setLoadError(err instanceof Error ? err.message : 'Please try again.')
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoadingInitial(false)
       })
     return () => controller.abort()
   }, [activeDate, user.id, reloadCount])
+
+  // Small extras: the page is complete without them.
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchProjects(controller.signal)
+      .then((res) => setProjects(res.projects))
+      .catch(() => {})
+    if (!targetDate) fetchLookBack(controller.signal).then(setLookBack).catch(() => {})
+    return () => controller.abort()
+  }, [targetDate, reloadCount])
+
+  // Sent notes change this day. What is being written now moves on to the field for additions.
+  const showsOldDay = !playing && (mode === 'write' || (mode === 'filled' && !additionText.trim()))
+  useEffect(() => {
+    const onSent = () => {
+      setWaiting(waitingText(user.id, activeDate))
+      if (!showsOldDay) return
+      if (mode === 'write') setAdditionText(draftText)
+      setReloadCount((n) => n + 1)
+    }
+    window.addEventListener(OUTBOX_SENT, onSent)
+    return () => window.removeEventListener(OUTBOX_SENT, onSent)
+  }, [user.id, activeDate, showsOldDay, mode, draftText])
+
+  /** Without a connection the notes are kept here; false when this was another error. */
+  const keepOffline = (err: unknown, words: string): boolean => {
+    if (!isOffline(err) || !keepForLater(user.id, activeDate, words)) return false
+    setWaiting(waitingText(user.id, activeDate))
+    return true
+  }
 
   useEffect(() => () => showRef.current?.close(), [])
 
@@ -237,6 +290,12 @@ export default function DumpPage({
   const handleParseSubmit = async (overwrite = false) => {
     if (!draftText.trim() || parsing) return
     const words = draftText.trim()
+    if (loadedOffline && keepForLater(user.id, activeDate, words)) {
+      changeDraft('')
+      setWaiting(waitingText(user.id, activeDate))
+      void sendWaiting(user.id)
+      return
+    }
     try {
       const { answer: res } = await playAnswer({
         words,
@@ -257,7 +316,8 @@ export default function DumpPage({
           setArticleTab('article')
           return { from: 0, points: parsed.log.items.map((item) => item.points) }
         },
-        isQuestion: (err) => err instanceof ApiError && err.code === 'manual_article_exists',
+        isQuestion: (err) =>
+          isOffline(err) || (err instanceof ApiError && err.code === 'manual_article_exists'),
       })
       showNotice(res.notice)
       syncAutomatically(res.log.id)
@@ -272,6 +332,7 @@ export default function DumpPage({
         if (confirmed) await handleParseSubmit(true)
         return
       }
+      if (keepOffline(err, words)) return changeDraft('')
       toastError(err, 'Unable to structure your notes.')
     }
   }
@@ -293,11 +354,13 @@ export default function DumpPage({
           const points = newItems(answer).map((item) => item.points)
           return { from: answer.total_score - points.reduce((sum, value) => sum + value, 0), points }
         },
+        isQuestion: isOffline,
       })
       if (updated.notice) showNotice(updated.notice)
       else if (!told) toast(`${describeNew(newItems(updated), true)}.`)
       syncAutomatically(updated.id)
     } catch (err) {
+      if (keepOffline(err, words)) return setAdditionText('')
       toastError(err, 'Unable to add to this entry.')
     }
   }
@@ -500,6 +563,18 @@ export default function DumpPage({
   }
 
   const isToday = activeDate === todayIso()
+  const waitingNote = waiting && 'Your notes are kept here and will be sent once you are online'
+  const { week_start: weekStart = null, memory = null } = lookBack ?? {}
+  const lookBackLine = isToday && (weekStart || memory) && (
+    <button
+      type="button"
+      className="text-btn hero-look-back"
+      disabled={playing}
+      onClick={() => (weekStart ? openWeek(weekStart) : onNavigate(`/app/articles/${memory!.id}`))}
+    >
+      {weekStart ? 'Look back at your week' : `${memory!.label}: ${memory!.day_title}`}
+    </button>
+  )
   const pageClass = {
     write: 'ws-page--hero-studio',
     filled: 'ws-page--hero-studio ws-page--filled',
@@ -534,8 +609,9 @@ export default function DumpPage({
                 {formatSubtitleDate(activeDate)} ·{' '}
                 {parsing
                   ? 'Turning your notes into an article…'
-                  : `Dump what you actually did ${isToday ? 'today' : 'that day'}`}
+                  : waitingNote || `Dump what you actually did ${isToday ? 'today' : 'that day'}`}
               </p>
+              {lookBackLine}
             </div>
 
             <DumpComposer
@@ -586,8 +662,10 @@ export default function DumpPage({
             subtitle={
               parsing
                 ? 'Adding it to your entry…'
-                : `${isToday ? 'Today' : 'This day'} is saved, and you can keep adding to it`
+                : waitingNote ||
+                  `${isToday ? 'Today' : 'This day'} is saved, and you can keep adding to it`
             }
+            lookBack={lookBackLine}
             articleLabel={isToday ? 'Today’s article' : 'Article'}
             syncing={syncing}
             calendarLabel={calendarLabel}
@@ -950,9 +1028,11 @@ export default function DumpPage({
         open={itemDialogOpen}
         item={editedItem}
         pillars={pillars}
+        projects={projects}
         onClose={() => setItemDialogOpen(false)}
         onSave={handleSaveItem}
       />
+      {weekDialog}
     </div>
   )
 }

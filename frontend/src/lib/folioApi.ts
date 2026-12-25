@@ -25,6 +25,8 @@ export interface ChecklistItem {
   pillar_name: string
   pillar_theme: PillarTheme
   pillar_weight: number
+  project_id: number | null
+  project_name: string | null
   title: string
   effort: number
   duration_mins: number | null
@@ -188,6 +190,8 @@ export interface ProjectChangelog {
   authoring_mode: AuthoringMode
   authoring_badge: string
   is_draft: boolean
+  /** Ids of the photos, see components/Photos.tsx. */
+  photos: string[]
   published_at: string
   created_at: string
   updated_at: string
@@ -205,10 +209,53 @@ export interface Project {
   next_version_suggestion: string
   started_on: string
   is_sample: boolean
+  /** The secret part of the public address; null while the project is private. */
+  share_token: string | null
+  /** Done items from the days that no update tells about yet. */
+  waiting_items: Array<{ id: number; title: string }>
   days_active: number
   updates_count: number
   last_updated_label: string
   changelogs: ProjectChangelog[]
+}
+
+export type PublicProject = Pick<
+  Project,
+  'name' | 'monogram' | 'color_theme' | 'description' | 'latest_version'
+> & {
+  changelogs: Array<
+    Pick<
+      ProjectChangelog,
+      | 'id'
+      | 'version_or_tag'
+      | 'title'
+      | 'summary'
+      | 'content_markdown'
+      | 'sections'
+      | 'photos'
+      | 'published_at'
+    >
+  >
+}
+
+export interface WeekReview extends WeekRollup {
+  start: string
+  end: string
+  is_this_week: boolean
+  logged_days: number
+  items_done: number
+  best_day: { id: number; date: string; day_title: string; total_score: number } | null
+  balance: Array<{ name: string; theme: PillarTheme; points: number; last_date: string | null }>
+  text: string
+  /** The AI can write (or refresh) the text now. */
+  needs_text: boolean
+  notice: string
+}
+
+export interface LookBack {
+  /** Monday of a week that has just ended. */
+  week_start: string | null
+  memory: { id: number; label: string; day_title: string } | null
 }
 
 export interface ProjectsListResponse {
@@ -418,6 +465,7 @@ export async function saveManualLog(input: {
     effort: number
     duration_mins: number | null
     is_completed?: boolean
+    project_id?: number | null
   }>
   is_published?: boolean
   sync_to_calendar?: boolean
@@ -441,6 +489,7 @@ export async function updateDailyLog(
       effort: number
       duration_mins: number | null
       is_completed?: boolean
+      project_id?: number | null
     }>
     is_published: boolean
   }>,
@@ -482,6 +531,7 @@ export async function addChecklistItem(
     pillar_id: number | null
     effort: number
     duration_mins?: number | null
+    project_id?: number | null
   },
 ): Promise<DailyLog> {
   return apiRequest(`/api/logs/${logId}/items/`, { method: 'POST', body: input })
@@ -496,6 +546,7 @@ export async function updateChecklistItem(
     effort: number
     duration_mins: number | null
     is_completed: boolean
+    project_id: number | null
   }>,
 ): Promise<DailyLog> {
   return apiRequest(`/api/logs/${logId}/items/${itemId}/`, { method: 'PATCH', body: input })
@@ -532,6 +583,26 @@ export async function fetchLogsArchive(
   if (params.range) qs.set('range', params.range)
   const suffix = qs.toString() ? `?${qs.toString()}` : ''
   return apiRequest(`/api/logs/${suffix}`, { signal })
+}
+
+export async function askArchive(
+  question: string,
+  signal?: AbortSignal,
+): Promise<{ answer: string; notice: string; logs: DailyLog[] }> {
+  return apiRequest('/api/logs/ask/', { method: 'POST', body: { question }, signal })
+}
+
+export async function fetchLookBack(signal?: AbortSignal): Promise<LookBack> {
+  return apiRequest('/api/look-back/', { signal })
+}
+
+export async function fetchWeek(date: string, signal?: AbortSignal): Promise<WeekReview> {
+  return apiRequest(`/api/weeks/${date}/`, { signal })
+}
+
+/** Asks the AI for the text about the week; the answer is the whole week again. */
+export async function writeWeekText(date: string, signal?: AbortSignal): Promise<WeekReview> {
+  return apiRequest(`/api/weeks/${date}/`, { method: 'POST', signal })
 }
 
 export async function fetchCalendarMonth(
@@ -572,13 +643,21 @@ export async function deleteProject(id: number): Promise<void> {
   return apiRequest(`/api/projects/${id}/`, { method: 'DELETE' })
 }
 
+export async function setProjectShared(id: number, shared: boolean): Promise<Project> {
+  return apiRequest(`/api/projects/${id}/share/`, { method: shared ? 'POST' : 'DELETE' })
+}
+
+export async function fetchPublicProject(token: string, signal?: AbortSignal): Promise<PublicProject> {
+  return apiRequest(`/api/public/projects/${encodeURIComponent(token)}/`, { signal })
+}
+
 export async function updateProjectChangelog(
   projectId: number,
   changelogId: number,
   input: Partial<
     Pick<
       ProjectChangelog,
-      'version_or_tag' | 'title' | 'summary' | 'sections' | 'content_markdown' | 'is_draft'
+      'version_or_tag' | 'title' | 'summary' | 'sections' | 'content_markdown' | 'is_draft' | 'photos'
     >
   >,
 ): Promise<{ changelog: ProjectChangelog; project: Project }> {
@@ -606,6 +685,9 @@ export async function createProjectChangelog(
     content_markdown?: string
     sections?: PatchNoteSection[]
     is_draft?: boolean
+    photos?: string[]
+    /** The done items this update tells about. */
+    item_ids?: number[]
   },
 ): Promise<{ changelog: ProjectChangelog; project: Project; notice: string }> {
   return apiRequest(`/api/projects/${projectId}/changelogs/`, {
@@ -629,6 +711,7 @@ export async function updateSettings(input: {
   clear_api_key?: boolean
   article_tone?: 'editorial' | 'concise' | 'reflective'
   auto_sync_calendar?: boolean
+  reminder_time?: string | null
 }): Promise<SettingsResponse> {
   return apiRequest('/api/settings/', { method: 'PATCH', body: input })
 }

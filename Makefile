@@ -1,4 +1,4 @@
-.PHONY: setup db backend frontend test check
+.PHONY: setup db backend frontend test e2e check
 
 ifeq ($(OS),Windows_NT)
 PY := backend/.venv/Scripts/python.exe
@@ -27,6 +27,10 @@ frontend:
 
 test:
 	$(PY) backend/manage.py test accounts journal
+
+# Interface tests on the built app, with a database of their own. Once before: npx playwright install chromium
+e2e:
+	cd frontend && PYTHON=../$(PY) npm run e2e
 
 check:
 	$(PY) backend/manage.py check

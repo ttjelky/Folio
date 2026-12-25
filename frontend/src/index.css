@@ -7540,3 +7540,247 @@ button.settings-row:focus-visible {
     margin-left: auto;
   }
 }
+
+/* ---------- Looking back at a week ---------- */
+
+.hero-look-back {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cal-week-box__more,
+.kpi-light-tile .text-btn {
+  align-self: flex-start;
+  padding: 2px 0;
+}
+
+.week-review {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: 100%;
+}
+
+.week-review p {
+  margin: 0;
+}
+
+.week-review__text {
+  font-family: var(--font-serif);
+  font-size: 18px;
+  line-height: 1.5;
+}
+
+.week-review__numbers {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.week-review__numbers span {
+  color: var(--ink-secondary);
+}
+
+.week-review__numbers a {
+  color: var(--ink-primary);
+}
+
+.week-balance {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px 14px;
+  font-size: 14px;
+}
+
+.week-balance li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+
+.week-balance__track {
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+}
+
+.week-balance__track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.week-balance__points {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.week-balance__quiet {
+  grid-column: 2 / -1;
+  color: var(--ink-secondary);
+}
+
+/* ---------- Answer in the log ---------- */
+
+.log-search-box .text-btn {
+  flex-shrink: 0;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.log-answer {
+  width: 100%;
+  margin: 12px 0 28px;
+  font-family: var(--font-serif);
+  font-size: 24px;
+  line-height: 1.4;
+}
+
+/* ---------- Photos of a project update ---------- */
+
+.proj-composer-extras,
+.photo-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.photo-row {
+  gap: 8px;
+}
+
+.photo-row__thumb {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg-subtle);
+  transition: filter 0.15s ease;
+}
+
+.photo-row__thumb:hover {
+  filter: brightness(0.8);
+}
+
+.photo-row__thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.photo-row__thumb span {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgba(28, 25, 23, 0.8);
+  font-size: 12px;
+  line-height: 15px;
+  text-align: center;
+  color: #ffffff;
+}
+
+.update-photos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.update-photos.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.update-photos a {
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--bg-subtle);
+  transition: filter 0.15s ease;
+}
+
+.update-photos a:hover {
+  filter: brightness(0.92);
+}
+
+.update-photos img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: 420px;
+  object-fit: cover;
+  object-position: top;
+}
+
+/* ---------- Public page of a project ---------- */
+
+.public-page {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 56px;
+  padding: clamp(32px, 9vh, 88px) 20px 32px;
+}
+
+.public-page__main {
+  flex: 1;
+  width: 100%;
+  max-width: 680px;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+
+.public-page__main > header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.public-update {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 32px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.public-update__meta {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-secondary);
+}
+
+.public-page__mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  text-decoration: none;
+  color: var(--ink-secondary);
+}
+
+.settings-time {
+  width: auto;
+  height: 38px;
+  flex-shrink: 0;
+}
+
+a.parsed-action-pill {
+  text-decoration: none;
+}

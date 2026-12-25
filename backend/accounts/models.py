@@ -49,6 +49,12 @@ class User(AbstractUser):
         default=True,
         help_text="Default toggle state for syncing daily dumps to Google Calendar.",
     )
+    reminder_time = models.TimeField(
+        null=True,
+        blank=True,
+        help_text="When to send the evening email, in the user's time zone; empty means never.",
+    )
+    reminded_on = models.DateField(null=True, blank=True)
     google_calendar_id = models.CharField(
         max_length=255,
         blank=True,

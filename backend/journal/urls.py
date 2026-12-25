@@ -1,5 +1,14 @@
 from django.urls import path
 
+from .more_views import (
+    ask_view,
+    changelog_photo_view,
+    export_view,
+    look_back_view,
+    project_share_view,
+    public_project_view,
+    week_view,
+)
 from .views import (
     append_to_log_view,
     calendar_month_view,
@@ -46,6 +55,10 @@ urlpatterns = [
     path("logs/<int:pk>/sync/", sync_log_to_calendar_view, name="log-sync"),
     path("logs/<int:pk>/items/", log_items_create_view, name="log-items-create"),
     path("logs/<int:pk>/items/<int:item_id>/", log_item_detail_view, name="log-item-detail"),
+    # Looking back
+    path("logs/ask/", ask_view, name="logs-ask"),
+    path("look-back/", look_back_view, name="look-back"),
+    path("weeks/<str:iso_date>/", week_view, name="week"),
     # Calendar
     path("calendar/", calendar_month_view, name="calendar-month"),
     # Projects & Devlogs
@@ -57,7 +70,11 @@ urlpatterns = [
         project_changelog_detail_view,
         name="project-changelog-detail",
     ),
+    path("projects/<int:pk>/share/", project_share_view, name="project-share"),
+    path("public/projects/<str:token>/", public_project_view, name="public-project"),
+    path("photos/<uuid:photo_id>/", changelog_photo_view, name="changelog-photo"),
     # Settings
+    path("settings/export/", export_view, name="settings-export"),
     path("settings/", settings_view, name="settings"),
     path("settings/load-demo/", load_demo_notebook_view, name="settings-load-demo"),
 ]

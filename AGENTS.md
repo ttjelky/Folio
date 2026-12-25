@@ -42,6 +42,11 @@ Core loop:
 - **"Today"**: always `timezone.localdate()`; `UserTimezoneMiddleware` activates the user's timezone. The frontend uses `todayIso()` from `lib/dates.ts`.
 - **Scores**: all score maths lives in `journal/services/scoring.py` (and `item_points` in `journal/models.py`); pages only print what the API returns. `frontend/src/lib/score.ts` holds the wording and repeats the points formula for previews before saving: change both together.
 - **Removed pillars** that past items use are only hidden (`is_active=False`), so old points never change.
+- **Items and projects**: `ChecklistItem.project` is found by the project's name in the notes or picked in the item dialog; `ChecklistItem.changelog` is the update that already tells about it. Rebuilding a day's items must keep both (`_replace_log_items`).
+- **Week review** (`journal/services/weeks.py`): numbers and pillar balance are computed; only the short text is the AI's, written once the week is over and stored in `WeekReview` until its days change. Without a key there is no text, never an invented one.
+- **Public project page** (`/p/<share_token>`): only what `PublicProjectSerializer` lists. Closing it deletes the token.
+- **Offline**: `frontend/public/sw.js` stores only the empty app, never `/api`. Notes sent offline wait in `lib/outbox.ts` and are added to the day, never put over it.
+- **Email**: `send_reminders` (cron) and forgotten passwords; `EMAIL_AVAILABLE` tells the interface whether the server can send.
 - **Integrations**: Google OAuth2 & Calendar API (isolated secondary calendar), configurable LLM API with Structured Outputs.
 
 ## 5. Development Commands
@@ -51,6 +56,7 @@ make setup     # venv, pip install, backend/.env, createdb, migrate, npm install
 make backend   # Django + DRF on http://127.0.0.1:8000
 make frontend  # Vite on http://localhost:5173 (proxies /api, /admin, /media, /static)
 make test      # Django tests
+make e2e       # interface tests (Playwright, frontend/e2e) on the built app
 make check     # Django checks, migration drift check, oxlint, tsc + vite build
 ```
 
@@ -63,4 +69,5 @@ make check     # Django checks, migration drift check, oxlint, tsc + vite build
 - **The Dump page answers with the island**: `lib/dumpIsland.ts` (motion in `lib/inkMotion.ts`) folds the prompt bar into a pill while the AI works, then a drop from it becomes the cards or the new checklist row. It finds elements by the class names in `FIND`, only sets inline styles and `data-island`, and gives everything back at the end; the page must update inside its callbacks with `flushSync`. `Ctrl/Cmd+Enter` sends, `Enter` is a new line. Do not add a success toast that says the same.
 - **The phone calendar is the whole screen**: a day opens `components/DaySheet.tsx` over it, with three stops (`closed`, `half`, `full`). It is dragged by its top strip, and half open by any part; the strip, the close button and `Escape` do the same without a drag. The calendar scrolls the chosen week above the half-open sheet.
 - **A desktop page has one main card**: `frontend/src/desktop.css` (≥ 861px) keeps a card for the main thing on the page (the bar and two cards on Dump, the open day in Calendar, the chart in Log, the text in editors, the new update in Projects); everything beside it lies on the page, and rows inside are parted by a hairline, never boxed as tiles.
+- **New features join what is there**: a week opens in `useWeekDialog` from the Calendar, Log and Dump; questions use the Log's search field (a text ending with `?`); Dump has one line for looking back (the finished week, or else this day a month or a year ago). Prefer that to new pages, cards or navigation items.
 - **A phone shows one quiet layer**: `frontend/src/phone.css` (loaded last, ≤ 860px) takes the tiles, shadows and repeated numbers off the page styles: rows parted by a hairline, one frame at most, pillar weights only in Settings (`.pillar-weight`), secondary details marked `phone-hide`. Calendar cells there show only the day and its points; the title is in the day sheet. Put phone-only looks in this file.

@@ -1,8 +1,15 @@
+import logging
 import secrets
 
 from django.conf import settings
 from django.contrib.auth import get_user_model, login, logout
+from django.contrib.auth.password_validation import validate_password
+from django.contrib.auth.tokens import default_token_generator
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.mail import send_mail
 from django.shortcuts import redirect
+from django.utils.encoding import force_bytes, force_str
+from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET
 from rest_framework import status
@@ -13,10 +20,12 @@ from rest_framework.response import Response
 from journal.services.gcal import create_calendar
 
 from . import google
+from .attempts import Attempts
 from .middleware import is_valid_timezone
 from .serializers import LoginSerializer, RegisterSerializer, UserSerializer, build_unique_username
 
 User = get_user_model()
+logger = logging.getLogger(__name__)
 
 
 @api_view(["GET"])
@@ -63,8 +72,13 @@ def register_view(request):
 @permission_classes([AllowAny])
 def login_view(request):
     """Authenticate an existing Folio user by email and password and start a session."""
+    attempts = Attempts("login", request, str(request.data.get("email", "")), per_address=10, per_email=50)
+    attempts.check()
     serializer = LoginSerializer(data=request.data, context={"request": request})
-    serializer.is_valid(raise_exception=True)
+    if not serializer.is_valid():
+        attempts.add()
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    attempts.clear()
     user = serializer.validated_data["user"]
     login(request, user)
     return Response(
@@ -81,6 +95,58 @@ def logout_view(request):
     """Terminate the current session."""
     logout(request)
     return Response({"authenticated": False, "user": None})
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def password_forgot_view(request):
+    """Emails a link for a new password. The answer never tells whether the account exists."""
+    if not settings.EMAIL_AVAILABLE:
+        return Response(
+            {"detail": "This server cannot send email yet."}, status=status.HTTP_503_SERVICE_UNAVAILABLE
+        )
+    email = str(request.data.get("email", "")).strip()
+    attempts = Attempts("forgot", request, email, per_address=5, per_email=10)
+    attempts.check()
+    attempts.add()
+    user = User.objects.filter(email__iexact=email, is_active=True).first() if email else None
+    if user:
+        uid = urlsafe_base64_encode(force_bytes(user.pk))
+        link = f"{settings.FRONTEND_URL}/reset?uid={uid}&token={default_token_generator.make_token(user)}"
+        try:
+            send_mail(
+                "A new password for Folio",
+                f"Choose a new password here:\n{link}\n\n"
+                "The link works for one hour. If you did not ask for it, ignore this email.\n",
+                None,
+                [user.email],
+            )
+        except OSError:
+            logger.exception("The password email could not be sent.")
+    return Response({"detail": "Check your email."})
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def password_reset_view(request):
+    """Sets the new password and signs in; every other session of the account ends."""
+    try:
+        user = User.objects.get(pk=force_str(urlsafe_base64_decode(str(request.data.get("uid", "")))))
+    except (User.DoesNotExist, ValueError, OverflowError):
+        user = None
+    if not user or not user.is_active or not default_token_generator.check_token(user, str(request.data.get("token", ""))):
+        return Response(
+            {"detail": "This link has expired. Ask for a new one."}, status=status.HTTP_400_BAD_REQUEST
+        )
+    password = str(request.data.get("password", ""))
+    try:
+        validate_password(password, user=user)
+    except DjangoValidationError as exc:
+        return Response({"password": list(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
+    user.set_password(password)
+    user.save(update_fields=["password"])
+    login(request, user)
+    return Response({"authenticated": True, "user": UserSerializer(user).data})
 
 
 # ==============================================================================

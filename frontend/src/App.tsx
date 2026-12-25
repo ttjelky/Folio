@@ -3,9 +3,11 @@ import { useCallback, useEffect, useState } from 'react'
 import { FeedbackHost } from './components/FeedbackHost'
 import { PageSkeleton } from './components/PageState'
 import { fetchSession, logoutAccount, type FolioUser } from './lib/authApi'
+import { loadLastUser, saveLastUser } from './lib/draftStore'
 import { setUserTimezone } from './lib/dates'
 import { getLeaveGuard, toastError } from './lib/feedback'
 import { reportGoogleResult } from './lib/google'
+import { sendWaiting } from './lib/outbox'
 import ArticleReadPage from './pages/ArticleReadPage'
 import AuthPage from './pages/AuthPage'
 import CalendarPage from './pages/CalendarPage'
@@ -15,6 +17,7 @@ import LogPage from './pages/LogPage'
 import ManualEditorPage from './pages/ManualEditorPage'
 import OnboardingPage from './pages/OnboardingPage'
 import ProjectsPage from './pages/ProjectsPage'
+import PublicProjectPage from './pages/PublicProjectPage'
 import SettingsPage from './pages/SettingsPage'
 
 interface ParsedLocation {
@@ -49,6 +52,8 @@ function titleFor(pathname: string): string {
     '/onboarding': 'Set up · Folio',
     '/login': 'Sign in · Folio',
     '/register': 'Create account · Folio',
+    '/forgot': 'New password · Folio',
+    '/reset': 'New password · Folio',
   }
   return titles[pathname] ?? 'Folio — A quiet notebook for what you actually did'
 }
@@ -73,6 +78,7 @@ function Pages() {
   const setUser = useCallback((next: FolioUser | null) => {
     setUserTimezone(next?.timezone_name)
     setUserState(next)
+    saveLastUser(next)
   }, [])
   const [sessionLoaded, setSessionLoaded] = useState(false)
 
@@ -126,23 +132,33 @@ function Pages() {
     if (user?.onboarding_completed && loc.pathname === '/onboarding') void navigate('/app')
   }, [user, loc.pathname, navigate])
 
+  // Asked again when the connection is back: only then can the notes written offline leave.
   useEffect(() => {
     const controller = new AbortController()
-    fetchSession(controller.signal)
-      .then((data) => {
-        setUser(data.authenticated ? data.user : null)
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          setUser(null)
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) {
-          setSessionLoaded(true)
-        }
-      })
-    return () => controller.abort()
+    const check = () =>
+      fetchSession(controller.signal)
+        .then((data) => {
+          setUser(data.authenticated ? data.user : null)
+          if (data.user) void sendWaiting(data.user.id)
+        })
+        .catch((err) => {
+          if (controller.signal.aborted) return
+          // fetch rejects with a TypeError when there is no connection at all.
+          if (err instanceof TypeError) setUser(loadLastUser())
+          else setUser(null)
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) {
+            setSessionLoaded(true)
+          }
+        })
+    const checkAgain = () => void check()
+    checkAgain()
+    window.addEventListener('online', checkAgain)
+    return () => {
+      controller.abort()
+      window.removeEventListener('online', checkAgain)
+    }
   }, [setUser])
 
   const handleAuthenticated = useCallback(
@@ -171,6 +187,19 @@ function Pages() {
   const { pathname, search } = loc
   const queryParams = new URLSearchParams(search)
   const dateParam = queryParams.get('date') || undefined
+
+  const publicProject = pathname.match(/^\/p\/([\w-]+)$/)
+  if (publicProject) return <PublicProjectPage token={publicProject[1]} />
+
+  if (pathname === '/forgot' || pathname === '/reset') {
+    return (
+      <AuthPage
+        mode={pathname === '/forgot' ? 'forgot' : 'reset'}
+        onNavigate={navigate}
+        onAuthenticated={handleAuthenticated}
+      />
+    )
+  }
 
   if (pathname === '/login') {
     return (

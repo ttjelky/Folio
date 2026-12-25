@@ -15,6 +15,10 @@ export interface FolioUser {
   google_connected_email: string
   /** False when this server has no Google OAuth credentials. */
   google_available: boolean
+  /** False when this server cannot send email. */
+  email_available: boolean
+  /** "20:30" in the user's time zone; null when there is no evening reminder. */
+  reminder_time: string | null
   date_joined: string
 }
 
@@ -110,13 +114,9 @@ export async function fetchSession(signal?: AbortSignal): Promise<AuthSessionRes
   return (await res.json()) as AuthSessionResponse
 }
 
-export async function registerAccount(input: {
-  email: string
-  password: string
-  timezone_name: string
-}): Promise<AuthSessionResponse> {
+async function postAuth<T>(path: string, input: unknown): Promise<T> {
   const csrfToken = await ensureCsrfToken()
-  const res = await fetch('/api/auth/register/', {
+  const res = await fetch(`/api/auth/${path}/`, {
     method: 'POST',
     credentials: 'same-origin',
     headers: {
@@ -131,30 +131,35 @@ export async function registerAccount(input: {
     const { message, fieldErrors } = parseErrorPayload(payload)
     throw new AuthApiError(message, res.status, fieldErrors)
   }
-  return payload as AuthSessionResponse
+  return payload as T
+}
+
+export async function registerAccount(input: {
+  email: string
+  password: string
+  timezone_name: string
+}): Promise<AuthSessionResponse> {
+  return postAuth('register', input)
 }
 
 export async function loginAccount(input: {
   email: string
   password: string
 }): Promise<AuthSessionResponse> {
-  const csrfToken = await ensureCsrfToken()
-  const res = await fetch('/api/auth/login/', {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-CSRFToken': csrfToken,
-    },
-    body: JSON.stringify(input),
-  })
+  return postAuth('login', input)
+}
 
-  const payload = await res.json().catch(() => null)
-  if (!res.ok) {
-    const { message, fieldErrors } = parseErrorPayload(payload)
-    throw new AuthApiError(message, res.status, fieldErrors)
-  }
-  return payload as AuthSessionResponse
+/** The answer is the same whether or not there is such an account. */
+export async function requestPasswordLink(email: string): Promise<void> {
+  await postAuth('password/forgot', { email })
+}
+
+export async function resetPassword(input: {
+  uid: string
+  token: string
+  password: string
+}): Promise<AuthSessionResponse> {
+  return postAuth('password/reset', input)
 }
 
 export async function logoutAccount(): Promise<AuthSessionResponse> {

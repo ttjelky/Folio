@@ -1,0 +1,135 @@
+import { expect, test, type Page } from '@playwright/test'
+
+let counter = 0
+
+/** A new account with the sample notebook: 20 days and 3 projects. */
+async function start(page: Page): Promise<string> {
+  counter += 1
+  const email = `${test.info().project.name}-${test.info().workerIndex}-${counter}@example.com`
+  await page.goto('/register')
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill('QuietNotebook!2026')
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await page.waitForURL('**/onboarding')
+  await page.evaluate(async () => {
+    const token = document.cookie.match(/csrftoken=([^;]+)/)![1]
+    await fetch('/api/settings/load-demo/', { method: 'POST', headers: { 'X-CSRFToken': token } })
+  })
+  return email
+}
+
+/** The sample notebook already has an entry for today; tests that write a new day use this one. */
+async function emptyDay(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    const { today } = await (await fetch('/api/calendar/')).json()
+    const date = new Date(`${today}T12:00:00Z`)
+    date.setUTCDate(date.getUTCDate() - 60)
+    return date.toISOString().slice(0, 10)
+  })
+}
+
+test('notes become an entry with a score', async ({ page }) => {
+  await start(page)
+  await page.goto(`/app?date=${await emptyDay(page)}`)
+  await page.getByLabel('Evening brain-dump').fill('Fixed the login bug. Ran 5km.')
+  await page.getByRole('button', { name: 'Turn into an article' }).click()
+  await expect(page.locator('.today-card .today-list__row')).toHaveCount(2)
+  await expect(page.locator('.done-score')).toContainText('pts')
+})
+
+test('notes written offline are sent once, when the connection is back', async ({ page, context }) => {
+  await start(page)
+  const day = await emptyDay(page)
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  await context.setOffline(true)
+  await page.goto(`/app?date=${day}`)
+  await page.getByLabel('Evening brain-dump').fill('Wrote this on the train.')
+  await page.getByRole('button', { name: 'Turn into an article' }).click()
+  await expect(page.getByText('will be sent once you are online')).toBeAttached()
+  await expect(page.getByLabel('Evening brain-dump')).toHaveValue('')
+
+  await context.setOffline(false)
+  await expect(page.locator('.today-card .today-list__row')).toHaveCount(1)
+  const log = await page.evaluate(
+    async (date) => (await (await fetch(`/api/logs/by-date/${date}/`)).json()).log,
+    day,
+  )
+  expect(log.raw_brain_dump).toBe('Wrote this on the train.')
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.includes('outbox')))).toEqual([])
+})
+
+test('done items and a photo go into a project update that can be shared', async ({ page, browser }) => {
+  await start(page)
+  await page.goto('/app/projects')
+  await page.locator('.proj-card', { hasText: 'Folio' }).click()
+  await page.getByRole('button', { name: /done items? from your days/ }).click()
+  await expect(page.locator('#proj-ai-dump-input')).toHaveValue(/^- /)
+  await page.locator('.proj-composer-card input[type=file]').setInputFiles('public/icon-192.png')
+  await expect(page.locator('.proj-composer-card .photo-row__thumb')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Structure & publish' }).click()
+  await expect(page.locator('.changelog-card .update-photos img')).toHaveCount(1)
+  await expect(page.getByRole('button', { name: /from your days/ })).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Actions for Folio' }).click()
+  await page.getByRole('menuitem', { name: 'Share project' }).click()
+  await page.getByRole('button', { name: 'Create link' }).click()
+  const link = await page.getByLabel('Public link').inputValue()
+
+  const visitor = await (await browser.newContext()).newPage()
+  await visitor.goto(link)
+  await expect(visitor.getByRole('heading', { name: 'Folio', exact: true })).toBeVisible()
+  const photo = visitor.locator('.update-photos img')
+  await expect(photo).toBeVisible()
+  await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+
+  await page.getByRole('button', { name: 'Stop sharing' }).click()
+  await expect(page.getByRole('button', { name: 'Create link' })).toBeVisible()
+  await visitor.reload()
+  await expect(visitor.getByText('This page is closed')).toBeVisible()
+})
+
+test('the log answers a question with days', async ({ page }) => {
+  await start(page)
+  await page.goto('/app/log')
+  await page.locator('#log-archive-search').fill('When did I last run?')
+  await page.getByRole('button', { name: 'Ask', exact: true }).click()
+  await expect(page.locator('.log-answer')).toContainText('mention this')
+  await expect(page.locator('.archive-row-card').first()).toBeVisible()
+  await page.locator('#log-archive-search').fill('')
+  await expect(page.locator('.trajectory-card')).toBeVisible()
+})
+
+test('the calendar looks back at a week', async ({ page, isMobile }) => {
+  await start(page)
+  await page.goto('/app/calendar')
+  if (isMobile) {
+    const today = await page.evaluate(async () => (await (await fetch('/api/calendar/')).json()).today)
+    await page.locator(`.cal-mobile-week [data-date="${today}"]`).click()
+    await page.getByRole('button', { name: 'Show the day on the full screen' }).press('Enter')
+  }
+  await page.locator('.cal-week-box__more:visible').click()
+  const dialog = page.getByRole('dialog', { name: /–/ })
+  await expect(dialog.locator('.week-balance li')).toHaveCount(3)
+  await dialog.getByRole('button', { name: 'Done' }).click()
+  await expect(dialog).toBeHidden()
+})
+
+test('the reminder is saved and a password link can be asked for', async ({ page }) => {
+  await start(page)
+  await page.goto('/app/settings')
+  await page.getByRole('switch', { name: 'Evening reminder' }).click()
+  await expect(page.getByLabel('Reminder time')).toHaveValue('20:30')
+  await page.getByLabel('Reminder time').fill('21:15')
+  await page.getByLabel('Reminder time').blur()
+  await page.waitForResponse((res) => res.url().endsWith('/api/settings/') && res.ok())
+  await page.reload()
+  await expect(page.getByLabel('Reminder time')).toHaveValue('21:15')
+
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await page.waitForURL('/')
+  await page.goto('/login')
+  await page.getByRole('link', { name: 'Forgot password?' }).click()
+  await page.getByLabel('Email').fill('nobody@example.com')
+  await page.getByRole('button', { name: 'Email me a link' }).click()
+  await expect(page.getByRole('status')).toContainText('the link is on its way')
+})

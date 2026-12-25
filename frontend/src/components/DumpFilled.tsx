@@ -26,6 +26,8 @@ interface DumpFilledProps {
   onAddItem: () => void
   onSync: () => void
   onNavigate: (path: string) => void
+  /** A quiet line under the date. */
+  lookBack?: ReactNode
   /** The prompt bar. */
   children: ReactNode
 }
@@ -63,6 +65,7 @@ function DoneRow({ item, onToggle, onEdit, onRemove }: DoneRowProps) {
           <span>
             {item.pillar_name}
             <span className="pillar-weight"> {item.pillar_weight.toFixed(1)}x</span>
+            {item.project_name && ` · ${item.project_name}`}
           </span>
         </span>
       </label>
@@ -94,6 +97,7 @@ export function DumpFilled({
   onAddItem,
   onSync,
   onNavigate,
+  lookBack,
   children,
 }: DumpFilledProps) {
   const [allOpen, setAllOpen] = useState(false)
@@ -123,6 +127,7 @@ export function DumpFilled({
           {dateLabel}
           <span className="subtitle-more"> · {subtitle}</span>
         </p>
+        {lookBack}
       </div>
 
       {children}

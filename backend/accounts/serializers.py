@@ -1,5 +1,6 @@
 import uuid
 
+from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -22,6 +23,8 @@ class UserSerializer(serializers.ModelSerializer):
     has_custom_api_key = serializers.SerializerMethodField()
     google_calendar_connected = serializers.ReadOnlyField()
     google_available = serializers.SerializerMethodField()
+    email_available = serializers.SerializerMethodField()
+    reminder_time = serializers.TimeField(format="%H:%M", read_only=True)
 
     class Meta:
         model = User
@@ -41,6 +44,8 @@ class UserSerializer(serializers.ModelSerializer):
             "google_calendar_connected",
             "google_connected_email",
             "google_available",
+            "email_available",
+            "reminder_time",
             "date_joined",
         ]
         read_only_fields = fields
@@ -50,6 +55,9 @@ class UserSerializer(serializers.ModelSerializer):
 
     def get_google_available(self, obj) -> bool:
         return is_configured()
+
+    def get_email_available(self, obj) -> bool:
+        return settings.EMAIL_AVAILABLE
 
 
 class RegisterSerializer(serializers.Serializer):
