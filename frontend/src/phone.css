@@ -550,7 +550,6 @@
   .proj-hero-monogram,
   .proj-hero-card__identity .proj-lavender-version,
   .proj-hero-card__meta,
-  .proj-composer-hint,
   .changelog-mode-badge {
     display: none;
   }
@@ -585,10 +584,6 @@
 
   .folio-dialog__row--version {
     grid-template-columns: 92px minmax(0, 1fr);
-  }
-
-  .proj-manual-fields .folio-dialog__row {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   /* The field opens the phone's own time picker, so it needs no icon. */

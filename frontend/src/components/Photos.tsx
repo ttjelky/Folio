@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
-import { toastError } from '../lib/feedback'
+import { toast, toastError } from '../lib/feedback'
 import { readPhoto } from '../lib/photos'
 
 const MAX_PHOTOS = 4
@@ -10,53 +10,120 @@ function photoSrc(photo: string): string {
   return photo.startsWith('data:') ? photo : `/api/photos/${photo}/`
 }
 
-interface PhotoPickerProps {
-  photos: string[]
-  onChange: (photos: string[]) => void
+function imagesOf(data: DataTransfer | null): File[] {
+  return [...(data?.files ?? [])].filter((file) => file.type.startsWith('image/'))
 }
 
-/** "Add photo" and small previews; pressing a preview takes the photo away. */
-export function PhotoPicker({ photos, onChange }: PhotoPickerProps) {
+interface PhotoAreaProps {
+  photos: string[]
+  onChange: (photos: string[]) => void
+  className?: string
+  /** Gets the button that opens the file picker and the prints, to place them in the form. */
+  children: (parts: { button: ReactNode; prints: ReactNode }) => ReactNode
+}
+
+/** A form that takes photos: from the button, dropped anywhere on it, or pasted into its text. */
+export function PhotoArea({ photos, onChange, className = '', children }: PhotoAreaProps) {
+  const areaRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
-  const [reading, setReading] = useState(false)
+  const [reading, setReading] = useState(0)
+  const [over, setOver] = useState(false)
+  // Reading takes a moment, and the list may change meanwhile.
+  const latest = useRef({ photos, onChange })
+  useEffect(() => {
+    latest.current = { photos, onChange }
+  })
+
+  const room = MAX_PHOTOS - photos.length - reading
 
   const add = async (files: File[]) => {
-    setReading(true)
+    if (files.length > room) toast(`An update holds up to ${MAX_PHOTOS} photos.`)
+    const taken = files.slice(0, Math.max(room, 0))
+    if (taken.length === 0) return
+    setReading((n) => n + taken.length)
     try {
-      const added = await Promise.all(files.slice(0, MAX_PHOTOS - photos.length).map(readPhoto))
-      onChange([...photos, ...added])
+      const added = await Promise.all(taken.map(readPhoto))
+      const now = latest.current
+      // The same picture twice is one photo.
+      now.onChange([...new Set([...now.photos, ...added])].slice(0, MAX_PHOTOS))
     } catch (err) {
       toastError(err, 'Unable to read this photo.')
     } finally {
-      setReading(false)
+      setReading((n) => n - taken.length)
     }
   }
 
-  return (
-    <div className="photo-row">
+  const button = (
+    <button
+      type="button"
+      className="photo-add-btn"
+      aria-label="Add photos"
+      title="Add photos, or drop and paste them here"
+      disabled={room <= 0}
+      onClick={() => inputRef.current?.click()}
+    >
+      <svg viewBox="0 0 20 20" aria-hidden="true">
+        <rect x="2.75" y="3.75" width="14.5" height="12.5" rx="3" />
+        <circle cx="7" cy="8" r="1.4" />
+        <path d="m3.5 14.5 3.7-3.4a1.2 1.2 0 0 1 1.6 0l2.2 2 1.6-1.4a1.2 1.2 0 0 1 1.6 0l2.6 2.4" />
+      </svg>
+    </button>
+  )
+
+  const prints = photos.length + reading > 0 && (
+    <ul className="photo-prints" aria-label="Photos">
       {photos.map((photo, index) => (
-        <button
-          key={photo}
-          type="button"
-          className="photo-row__thumb"
-          aria-label={`Remove photo ${index + 1}`}
-          title="Remove"
-          onClick={() => onChange(photos.filter((other) => other !== photo))}
-        >
-          <img src={photoSrc(photo)} alt="" />
-          <span aria-hidden="true">×</span>
-        </button>
+        <li key={photo} className="photo-print">
+          <img src={photoSrc(photo)} alt={`Photo ${index + 1}`} />
+          <button
+            type="button"
+            className="photo-print__remove"
+            aria-label={`Remove photo ${index + 1}`}
+            title="Remove"
+            onClick={() => onChange(photos.filter((other) => other !== photo))}
+          >
+            <svg viewBox="0 0 12 12" aria-hidden="true">
+              <path d="m3 3 6 6M9 3 3 9" />
+            </svg>
+          </button>
+        </li>
       ))}
-      {photos.length < MAX_PHOTOS && (
-        <button
-          type="button"
-          className="text-btn"
-          disabled={reading}
-          onClick={() => inputRef.current?.click()}
-        >
-          {reading ? 'Reading…' : '+ Photo'}
-        </button>
-      )}
+      {Array.from({ length: reading }, (_, index) => (
+        <li key={`reading-${index}`} className="photo-print is-reading" aria-label="Reading photo" />
+      ))}
+    </ul>
+  )
+
+  return (
+    <div
+      ref={areaRef}
+      className={`photo-area ${over ? 'is-over' : ''} ${className}`}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = room > 0 ? 'copy' : 'none'
+        setOver(room > 0)
+      }}
+      onDragLeave={(e) => {
+        if (!areaRef.current?.contains(e.relatedTarget as Node | null)) setOver(false)
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return
+        // Otherwise the browser leaves the page to show the file.
+        e.preventDefault()
+        setOver(false)
+        const files = imagesOf(e.dataTransfer)
+        if (files.length) void add(files)
+      }}
+      onPaste={(e) => {
+        const files = imagesOf(e.clipboardData)
+        // Text copied from an office app brings its picture along; the text is what was meant.
+        if (files.length === 0 || e.clipboardData.types.includes('text/plain')) return
+        e.preventDefault()
+        void add(files)
+      }}
+    >
+      {children({ button, prints })}
       <input
         ref={inputRef}
         type="file"

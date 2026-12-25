@@ -5,7 +5,6 @@ interface SegmentedProps<T extends string> {
   value: T
   options: Array<{ value: T; label: ReactNode }>
   onChange: (value: T) => void
-  mono?: boolean
   className?: string
 }
 
@@ -15,7 +14,6 @@ export function Segmented<T extends string>({
   value,
   options,
   onChange,
-  mono = false,
   className = '',
 }: SegmentedProps<T>) {
   const listRef = useRef<HTMLDivElement | null>(null)
@@ -55,7 +53,7 @@ export function Segmented<T extends string>({
   return (
     <div
       ref={listRef}
-      className={`segmented ${mono ? 'segmented--mono' : ''} ${className}`}
+      className={`segmented ${className}`}
       role="radiogroup"
       aria-label={label}
       onKeyDown={handleKeyDown}

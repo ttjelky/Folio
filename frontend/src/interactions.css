@@ -28,6 +28,7 @@ button:disabled {
 
 button[class*='btn']:disabled,
 button.solid-btn:disabled,
+.proj-structure-cta:disabled,
 button.parsed-action-pill:disabled {
   opacity: 0.5;
 }
@@ -435,14 +436,6 @@ button.parsed-action-pill:disabled {
   flex-wrap: wrap;
 }
 
-.proj-composer-textarea--dialog {
-  width: 100%;
-  padding: 12px 14px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  resize: vertical;
-}
-
 /* ---------- Toasts ---------- */
 
 .toast-stack {
@@ -532,45 +525,65 @@ button.parsed-action-pill:disabled {
   outline-color: #faf9f6;
 }
 
-/* ---------- Segmented control ---------- */
+/* ---------- Segmented control ----------
+   The main navigation in small: plain words and one pill in the colour of the page. */
 
 .segmented {
   position: relative;
   display: inline-flex;
-  padding: 3px;
-  border-radius: var(--radius-pill);
-  background: var(--bg-subtle);
+  gap: 2px;
 }
 
 .segmented__thumb {
   position: absolute;
-  top: 3px;
-  bottom: 3px;
+  top: 0;
+  bottom: 0;
   border-radius: var(--radius-pill);
-  background: var(--bg-surface);
-  box-shadow: 0 1px 3px rgba(28, 25, 23, 0.1);
+  background: var(--page-accent);
 }
 
 .segmented__option {
   position: relative;
-  padding: 6px 13px;
+  height: 34px;
+  padding: 0 14px;
   border: 0;
   border-radius: var(--radius-pill);
   background: transparent;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 500;
   white-space: nowrap;
   color: var(--ink-secondary);
 }
 
-.segmented__option:hover,
-.segmented__option[aria-checked='true'] {
+.segmented__option:hover {
   color: var(--ink-primary);
 }
 
-.segmented--mono .segmented__option {
-  font-family: var(--font-mono);
-  font-size: 12px;
+.segmented__option[aria-checked='true'] {
+  color: var(--page-accent-ink);
+}
+
+/* ---------- Field that grows with its text (components/AutoTextarea.tsx) ---------- */
+
+textarea {
+  resize: none;
+}
+
+.auto-textarea {
+  field-sizing: content;
+  min-height: calc(var(--rows, 1) * 1lh);
+  overflow-wrap: anywhere;
+}
+
+.auto-textarea:is(.auth-input, .parsed-raw-textarea, .manual-photo-block__split-notes) {
+  display: block;
+  height: auto;
+  padding-block: 11px;
+  min-height: calc(var(--rows, 1) * 1lh + 24px);
+}
+
+.auto-textarea.auth-input {
+  line-height: 20px;
 }
 
 /* ---------- Switch ---------- */
@@ -1683,7 +1696,6 @@ button.onb-option:active:not(:disabled) {
     --btn-ink: #000000;
   }
 
-  .proj-structure-cta,
   .ws-pillar-chip--lavender {
     --btn-bg: var(--nav-lavender-bg);
     --btn-ink: var(--nav-lavender-ink);
@@ -1744,6 +1756,7 @@ button.onb-option:active:not(:disabled) {
   .editor-publish-btn,
   .solid-btn,
   .dump-parse-submit-btn,
+  .proj-structure-cta,
   .stamp-sync-btn:not(.is-synced) {
     --btn-bg: #000000;
     --btn-ink: #e4e0d8;
@@ -1789,7 +1802,6 @@ button.onb-option:active:not(:disabled) {
       .gcal-sync-pill--connect,
       .editor-preview-btn,
       .empty-archive-cta,
-      .proj-save-draft-btn,
       .parsed-action-pill,
       .reader-back-btn,
       .reader-edit-btn
@@ -1840,7 +1852,6 @@ button.onb-option:active:not(:disabled) {
       .gcal-sync-pill--connect,
       .editor-preview-btn:not(.is-on),
       .empty-archive-cta,
-      .proj-save-draft-btn,
       .parsed-action-pill:not(.is-danger),
       .reader-back-btn,
       .reader-edit-btn

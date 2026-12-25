@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 
 import { ActionMenu } from '../components/ActionMenu'
+import { AutoTextarea } from '../components/AutoTextarea'
 import { ChangelogBody } from '../components/ChangelogBody'
 import { Modal } from '../components/Modal'
 import { LoadError, PageSkeleton } from '../components/PageState'
-import { PhotoGrid, PhotoPicker } from '../components/Photos'
+import { PhotoArea, PhotoGrid } from '../components/Photos'
 import { Segmented } from '../components/Segmented'
 import { ShareDialog } from '../components/ShareDialog'
 import { WorkspaceNav } from '../components/WorkspaceNav'
@@ -531,134 +532,140 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                   )}
                 </header>
 
-                {/* Dual-Mode Update Composer Card (Figma node 30:141) */}
-                <section className="proj-composer-card" data-node-id="30:141">
-                  <div className="proj-composer-card__head" data-node-id="30:142">
-                    <div className="proj-composer-card__left">
-                      <h3 className="proj-composer-card__title">Log a new update</h3>
-                      <label className="visually-hidden" htmlFor="next-version-tag">
-                        Next version tag
-                      </label>
-                      <input
-                        id="next-version-tag"
-                        type="text"
-                        className="proj-next-version-input"
-                        value={versionInput}
-                        onChange={(e) => setVersionInput(e.target.value)}
-                        aria-label="Version tag"
-                        data-node-id="30:145"
-                      />
-                    </div>
+                {/* The next update: a sheet in the project's colour (Figma node 30:141) */}
+                <section
+                  className={`proj-composer-card proj-composer-card--${activeProject.color_theme}`}
+                  aria-label="New update"
+                  data-node-id="30:141"
+                >
+                  <PhotoArea photos={photos} onChange={setPhotos} className="proj-composer">
+                    {({ button, prints }) => (
+                      <>
+                        <div className="proj-composer__head" data-node-id="30:142">
+                          <label className="proj-composer__version">
+                            <span>Next update</span>
+                            <input
+                              type="text"
+                              autoComplete="off"
+                              spellCheck={false}
+                              maxLength={32}
+                              size={Math.max(versionInput.length, 4)}
+                              value={versionInput}
+                              onChange={(e) => setVersionInput(e.target.value)}
+                              aria-label="Version tag"
+                              data-node-id="30:145"
+                            />
+                          </label>
 
-                    <Segmented
-                      label="How to write this update"
-                      value={authoringMode}
-                      options={[
-                        { value: 'ai_dump', label: 'From notes' },
-                        { value: 'manual', label: 'Write manually' },
-                      ]}
-                      onChange={setAuthoringMode}
-                    />
-                  </div>
+                          <Segmented
+                            label="How to write this update"
+                            value={authoringMode}
+                            options={[
+                              { value: 'ai_dump', label: 'From notes' },
+                              { value: 'manual', label: 'Write manually' },
+                            ]}
+                            onChange={setAuthoringMode}
+                          />
+                        </div>
 
-                  {authoringMode === 'ai_dump' ? (
-                    <div key="notes" className="proj-composer-input-wrap panel-swap" data-node-id="30:152">
-                      <label className="visually-hidden" htmlFor="proj-ai-dump-input">
-                        Raw update notes
-                      </label>
-                      <textarea
-                        id="proj-ai-dump-input"
-                        className="proj-composer-textarea"
-                        rows={3}
-                        placeholder="What changed? Rough notes are enough, for example: added the devlog page, fixed the login."
-                        value={rawDumpNotes}
-                        onChange={(e) => setRawDumpNotes(e.target.value)}
-                      />
-                    </div>
-                  ) : (
-                    <div key="manual" className="proj-manual-fields panel-swap">
-                      <div className="folio-dialog__row">
-                        <input
-                          type="text"
-                          className="auth-input"
-                          placeholder="Update headline (e.g. Calendar Heatmap & Serializer Hardening)"
-                          aria-label="Changelog headline"
-                          value={manualTitle}
-                          onChange={(e) => setManualTitle(e.target.value)}
-                        />
-                        <input
-                          type="text"
-                          className="auth-input"
-                          placeholder="One-line release summary"
-                          aria-label="Release summary"
-                          value={manualSummary}
-                          onChange={(e) => setManualSummary(e.target.value)}
-                        />
-                      </div>
+                        {authoringMode === 'ai_dump' ? (
+                          <div key="notes" className="panel-swap" data-node-id="30:152">
+                            <AutoTextarea
+                              id="proj-ai-dump-input"
+                              className="proj-composer__text"
+                              rows={3}
+                              aria-label="Raw update notes"
+                              placeholder="What changed? Rough notes are enough."
+                              value={rawDumpNotes}
+                              onValue={setRawDumpNotes}
+                            />
+                          </div>
+                        ) : (
+                          <div key="manual" className="proj-composer__manual panel-swap">
+                            <AutoTextarea
+                              oneLine
+                              className="proj-composer__title"
+                              placeholder="Headline"
+                              aria-label="Changelog headline"
+                              maxLength={200}
+                              value={manualTitle}
+                              onValue={setManualTitle}
+                            />
+                            <AutoTextarea
+                              oneLine
+                              className="proj-composer__text"
+                              placeholder="Sum it up in a sentence"
+                              aria-label="Release summary"
+                              value={manualSummary}
+                              onValue={setManualSummary}
+                            />
+                            <div className="proj-manual-tag-bar" role="group" aria-label="Add a line">
+                              {(['ADDED', 'IMPROVED', 'FIXED', 'NOTES'] as const).map((t) => (
+                                <button
+                                  key={t}
+                                  type="button"
+                                  className={`patch-tag patch-tag--${t.toLowerCase()} patch-tag--btn`}
+                                  onClick={() => appendManualTagLine(t)}
+                                >
+                                  + {t}
+                                </button>
+                              ))}
+                            </div>
+                            <AutoTextarea
+                              className="proj-composer__text proj-composer__text--mono"
+                              rows={3}
+                              aria-label="Manual patch notes Markdown"
+                              placeholder={'- ADDED: what is new\n- FIXED: what works again'}
+                              value={manualMarkdown}
+                              onValue={setManualMarkdown}
+                            />
+                          </div>
+                        )}
 
-                      <div className="proj-manual-tag-bar">
-                        <span className="meta-mono">Insert section tag:</span>
-                        {(['ADDED', 'IMPROVED', 'FIXED', 'NOTES'] as const).map((t) => (
-                          <button
-                            key={t}
-                            type="button"
-                            className={`patch-tag patch-tag--${t.toLowerCase()} patch-tag--btn`}
-                            onClick={() => appendManualTagLine(t)}
-                          >
-                            + {t}
-                          </button>
-                        ))}
-                      </div>
+                        {prints}
 
-                      <textarea
-                        className="proj-composer-textarea proj-composer-textarea--manual"
-                        rows={4}
-                        aria-label="Manual patch notes Markdown"
-                        placeholder={
-                          '- ADDED: Heatmap-tinted calendar day cells & weekly sparklines\n- IMPROVED: Reduced parser latency\n- FIXED: Rolling baseline edge case'
-                        }
-                        value={manualMarkdown}
-                        onChange={(e) => setManualMarkdown(e.target.value)}
-                      />
-                    </div>
-                  )}
+                        <div className="proj-composer__bar" data-node-id="30:154">
+                          <div className="proj-composer__extras">
+                            {button}
+                            {unusedItems.length > 0 && (
+                              <button
+                                type="button"
+                                className="proj-composer__items-btn"
+                                onClick={addWaitingItems}
+                              >
+                                + {unusedItems.length} done{' '}
+                                {unusedItems.length === 1 ? 'item' : 'items'} from your days
+                              </button>
+                            )}
+                          </div>
 
-                  <div className="proj-composer-actions" data-node-id="30:154">
-                    <div className="proj-composer-extras">
-                      <PhotoPicker photos={photos} onChange={setPhotos} />
-                      {unusedItems.length > 0 && (
-                        <button type="button" className="text-btn" onClick={addWaitingItems}>
-                          + {unusedItems.length} done {unusedItems.length === 1 ? 'item' : 'items'}{' '}
-                          from your days
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="proj-composer-btns" data-node-id="30:156">
-                      <button
-                        type="button"
-                        className="proj-save-draft-btn"
-                        disabled={submittingUpdate || composerIsEmpty}
-                        onClick={() => void handlePublishChangelog(true)}
-                      >
-                        Save draft
-                      </button>
-
-                      <button
-                        type="button"
-                        className="proj-structure-cta"
-                        disabled={submittingUpdate || composerIsEmpty}
-                        onClick={() => void handlePublishChangelog(false)}
-                        data-node-id="30:159"
-                      >
-                        {submittingUpdate
-                          ? 'Working…'
-                          : authoringMode === 'ai_dump'
-                            ? 'Structure & publish'
-                            : 'Publish update'}
-                      </button>
-                    </div>
-                  </div>
+                          <div className="proj-composer__send" data-node-id="30:156">
+                            <button
+                              type="button"
+                              className="proj-composer__draft-btn"
+                              disabled={submittingUpdate || composerIsEmpty}
+                              onClick={() => void handlePublishChangelog(true)}
+                            >
+                              Save draft
+                            </button>
+                            <button
+                              type="button"
+                              className="proj-structure-cta"
+                              disabled={submittingUpdate || composerIsEmpty}
+                              onClick={() => void handlePublishChangelog(false)}
+                              data-node-id="30:159"
+                            >
+                              {submittingUpdate
+                                ? 'Working…'
+                                : authoringMode === 'ai_dump'
+                                  ? 'Structure & publish'
+                                  : 'Publish update'}
+                            </button>
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </PhotoArea>
                 </section>
 
                 {/* Changelogs Feed (Figma node 30:161) */}
@@ -783,14 +790,13 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
           <label className="auth-label" htmlFor="proj-desc">
             Short description
           </label>
-          <input
+          <AutoTextarea
+            oneLine
             id="proj-desc"
-            type="text"
             className="auth-input"
             placeholder="What are you building?"
-            autoComplete="off"
             value={projectDraft.description}
-            onChange={(e) => setProjectDraft((prev) => ({ ...prev, description: e.target.value }))}
+            onValue={(description) => setProjectDraft((prev) => ({ ...prev, description }))}
           />
         </div>
         <div className="folio-dialog__row">
@@ -891,34 +897,41 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
           <label className="auth-label" htmlFor="update-summary">
             Summary
           </label>
-          <input
+          <AutoTextarea
+            oneLine
             id="update-summary"
-            type="text"
             className="auth-input"
-            autoComplete="off"
             value={updateDraft.summary}
-            onChange={(e) => setUpdateDraft((prev) => ({ ...prev, summary: e.target.value }))}
+            onValue={(summary) => setUpdateDraft((prev) => ({ ...prev, summary }))}
           />
         </div>
         <div className="auth-field">
           <label className="auth-label" htmlFor="update-notes">
             Patch notes
           </label>
-          <textarea
+          <AutoTextarea
             id="update-notes"
-            className="proj-composer-textarea proj-composer-textarea--dialog"
-            rows={9}
+            className="auth-input"
+            rows={5}
             value={updateDraft.notes}
-            onChange={(e) => setUpdateDraft((prev) => ({ ...prev, notes: e.target.value }))}
+            onValue={(notes) => setUpdateDraft((prev) => ({ ...prev, notes }))}
           />
           <p className="auth-footer-note">
             Start a line with ADDED, IMPROVED, FIXED or NOTES to tag it.
           </p>
         </div>
-        <PhotoPicker
+        <PhotoArea
           photos={updateDraft.photos}
           onChange={(next) => setUpdateDraft((prev) => ({ ...prev, photos: next }))}
-        />
+          className="photo-area--row"
+        >
+          {({ button, prints }) => (
+            <>
+              {prints}
+              {button}
+            </>
+          )}
+        </PhotoArea>
       </Modal>
 
       {sharedProject && (

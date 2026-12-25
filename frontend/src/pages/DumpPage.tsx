@@ -12,6 +12,7 @@ import { DumpFilled } from '../components/DumpFilled'
 import { ItemDialog, type ItemDraft } from '../components/ItemDialog'
 import { LoadError, PageSkeleton } from '../components/PageState'
 import { RichText } from '../components/RichText'
+import { AutoTextarea } from '../components/AutoTextarea'
 import { Segmented } from '../components/Segmented'
 import { useWeekDialog } from '../components/WeekDialog'
 import { PillarChip, WorkspaceNav } from '../components/WorkspaceNav'
@@ -794,12 +795,12 @@ export default function DumpPage({
                     <label className="visually-hidden" htmlFor="raw-draft-edit">
                       Raw brain-dump source
                     </label>
-                    <textarea
+                    <AutoTextarea
                       id="raw-draft-edit"
                       className="parsed-raw-textarea"
-                      rows={9}
+                      rows={5}
                       value={draftText}
-                      onChange={(e) => setDraftText(e.target.value)}
+                      onValue={setDraftText}
                     />
                     <div className="parsed-raw-actions">
                       <button

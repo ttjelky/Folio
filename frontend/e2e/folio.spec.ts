@@ -65,7 +65,7 @@ test('done items and a photo go into a project update that can be shared', async
   await page.getByRole('button', { name: /done items? from your days/ }).click()
   await expect(page.locator('#proj-ai-dump-input')).toHaveValue(/^- /)
   await page.locator('.proj-composer-card input[type=file]').setInputFiles('public/icon-192.png')
-  await expect(page.locator('.proj-composer-card .photo-row__thumb')).toHaveCount(1)
+  await expect(page.locator('.proj-composer-card .photo-print img')).toHaveCount(1)
   await page.getByRole('button', { name: 'Structure & publish' }).click()
   await expect(page.locator('.changelog-card .update-photos img')).toHaveCount(1)
   await expect(page.getByRole('button', { name: /from your days/ })).toHaveCount(0)
@@ -86,6 +86,39 @@ test('done items and a photo go into a project update that can be shared', async
   await expect(page.getByRole('button', { name: 'Create link' })).toBeVisible()
   await visitor.reload()
   await expect(visitor.getByText('This page is closed')).toBeVisible()
+})
+
+test('the notes of an update grow with their text', async ({ page }) => {
+  await start(page)
+  await page.goto('/app/projects')
+  const field = page.locator('#proj-ai-dump-input')
+  const height = async () => (await field.boundingBox())!.height
+  await expect(field).toHaveCSS('resize', 'none')
+  const before = await height()
+  await field.fill('One more line.\n'.repeat(12))
+  await expect.poll(height).toBeGreaterThan(before * 2)
+})
+
+test('the desk is as it was left after another page', async ({ page }) => {
+  await start(page)
+  await page.goto('/app')
+  const places = () =>
+    page.locator('.desk-item').evaluateAll((all) => all.map((el) => (el as HTMLElement).style.transform))
+  // Lying still: twice the same.
+  let last = ''
+  await expect
+    .poll(async () => {
+      const now = (await places()).join()
+      const still = now !== '' && now === last
+      last = now
+      return still
+    }, { intervals: [500], timeout: 20_000 })
+    .toBe(true)
+  await page.locator('[data-tab=log]:visible').click()
+  await expect(page.locator('.desk-item')).toHaveCount(0)
+  await page.locator('[data-tab=dump]:visible').click()
+  await expect(page.locator('.desk-item').first()).toBeAttached()
+  expect((await places()).join()).toBe(last)
 })
 
 test('the log answers a question with days', async ({ page }) => {

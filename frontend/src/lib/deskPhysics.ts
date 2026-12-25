@@ -283,6 +283,19 @@ function findLayout(items: DeskItemShape[], room: Room): World | null {
   return best
 }
 
+/** The desk as it was left when another page opened. */
+interface Kept {
+  world: World
+  width: number
+  height: number
+  gutter: number
+  limit: number
+}
+
+// Both outlive the page: things fall once, after the app is loaded, and then just lie there.
+let kept: Kept | null = null
+let hasFallen = false
+
 export function createDesk(
   stage: HTMLElement,
   content: HTMLElement,
@@ -302,6 +315,8 @@ export function createDesk(
   /** There was no room for a pile; it is tried again when the content changes. */
   let blocked = false
   let timer = 0
+  /** Space beside the content the world was laid out for. */
+  let gutter = 0
 
   const draw = (current: World, frame?: Frame) => {
     current.things.forEach(({ body, centre, el }, i) => {
@@ -374,7 +389,48 @@ export function createDesk(
     raf = requestAnimationFrame(tick)
   }
 
-  const start = (animate: boolean) => {
+  const show = (next: World) => {
+    world = next
+    stage.replaceChildren(
+      ...next.things.map((thing) => {
+        const el = new Image()
+        el.src = thing.item.src
+        el.alt = ''
+        el.draggable = false
+        el.className = thing.anchor ? 'desk-item desk-item--floating' : 'desk-item'
+        el.style.width = `${thing.item.width * thing.scale}px`
+        el.style.height = `${thing.item.height * thing.scale}px`
+        el.style.transformOrigin = `${thing.centre.x}px ${thing.centre.y}px`
+        thing.el = el
+        return el
+      }),
+    )
+  }
+
+  /** Puts everything back where it was, if the page still looks the same. */
+  const restore = (): boolean => {
+    const before = kept
+    kept = null
+    const room = above.getBoundingClientRect()
+    if (
+      !before ||
+      before.width !== window.innerWidth ||
+      before.height !== window.innerHeight ||
+      Math.abs(before.gutter - room.left) > 2 ||
+      room.bottom > before.limit
+    ) {
+      return false
+    }
+    limit = before.limit
+    gutter = before.gutter
+    show(before.world)
+    draw(before.world)
+    // Something may have been in the air.
+    wake()
+    return true
+  }
+
+  const start = () => {
     cancelAnimationFrame(raf)
     raf = 0
     quiet = 0
@@ -391,35 +447,25 @@ export function createDesk(
     })
     blocked = !next
     if (!next) return
-    world = next
+    gutter = room.left
     const pile = next.things.filter((thing) => !thing.anchor)
     limit = Math.max(ceiling + 6, Math.min(...pile.map(({ body }) => body.bounds.min.y)) + 20)
-    stage.replaceChildren(
-      ...next.things.map((thing) => {
-        const el = new Image()
-        el.src = thing.item.src
-        el.alt = ''
-        el.draggable = false
-        el.className = thing.anchor ? 'desk-item desk-item--floating' : 'desk-item'
-        el.style.width = `${thing.item.width * thing.scale}px`
-        el.style.height = `${thing.item.height * thing.scale}px`
-        el.style.transformOrigin = `${thing.centre.x}px ${thing.centre.y}px`
-        thing.el = el
-        return el
-      }),
-    )
-    if (animate && !calm.matches) {
+    show(next)
+    if (!hasFallen && !calm.matches) {
+      hasFallen = true
       draw(next, next.frames?.[0])
       last = performance.now()
       raf = requestAnimationFrame(play)
     } else {
+      hasFallen = true
       land(next)
+      if (!calm.matches) stage.animate([{ opacity: 0 }, { opacity: 1 }], 260)
     }
   }
 
-  const restartSoon = (animate: boolean) => {
+  const restartSoon = () => {
     window.clearTimeout(timer)
-    timer = window.setTimeout(() => start(animate), 150)
+    timer = window.setTimeout(start, 150)
   }
 
   stage.addEventListener(
@@ -469,18 +515,20 @@ export function createDesk(
   }
   stage.addEventListener('pointerup', drop, { signal })
   stage.addEventListener('pointercancel', drop, { signal })
-  window.addEventListener('resize', () => restartSoon(false), { signal })
+  window.addEventListener('resize', restartSoon, { signal })
 
-  // When the content above grows into the pile, drop everything again at a size that fits.
+  // When the content above grows into the pile, lay everything out again at a size that fits.
   const observer = new ResizeObserver(() => {
-    if (blocked || (world && above.getBoundingClientRect().bottom > limit)) restartSoon(true)
+    if (blocked || (world && above.getBoundingClientRect().bottom > limit)) restartSoon()
   })
   observer.observe(above)
 
-  void document.fonts.ready.then(() => {
-    // Finding a layout blocks the main thread for a moment, so let the nav pill finish sliding.
-    if (!signal.aborted) timer = window.setTimeout(() => start(true), 450)
-  })
+  if (!restore()) {
+    void document.fonts.ready.then(() => {
+      // Finding a layout blocks the main thread for a moment, so let the nav pill finish sliding.
+      if (!signal.aborted) timer = window.setTimeout(start, 450)
+    })
+  }
 
   return {
     /** Follows other content; the pile moves only if that is in the way. Null leaves it alone. */
@@ -495,6 +543,13 @@ export function createDesk(
       observer.disconnect()
       window.clearTimeout(timer)
       cancelAnimationFrame(raf)
+      if (world) {
+        if (grab) Composite.remove(world.engine.world, grab.link)
+        // Left in the middle of the fall: it goes on to the end unseen.
+        if (world.frames) land(world)
+        const { width, height } = world
+        kept = { world, width, height, gutter, limit }
+      }
       stage.replaceChildren()
       world = null
     },

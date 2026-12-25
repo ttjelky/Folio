@@ -279,7 +279,6 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                 </span>
 
                 <Segmented
-                  mono
                   label="Chart period"
                   value={range}
                   options={[...RANGES]}

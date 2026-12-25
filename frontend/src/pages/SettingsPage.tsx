@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 
 import { Modal } from '../components/Modal'
 import { LoadError, PageSkeleton } from '../components/PageState'
+import { AutoTextarea } from '../components/AutoTextarea'
 import { Segmented } from '../components/Segmented'
 import { Switch } from '../components/Switch'
 import { WorkspaceNav } from '../components/WorkspaceNav'
@@ -213,7 +214,7 @@ export default function SettingsPage({
   const dialogProps = { open: dialogOpen, onClose: closeDialog }
 
   return (
-    <div className="ws-page">
+    <div className="ws-page ws-page--settings">
       <WorkspaceNav active="settings" onNavigate={onNavigate} />
 
       <div className="settings-page">
@@ -719,15 +720,14 @@ function PillarDialog({
         <label className="auth-label" htmlFor="pillar-description">
           What belongs here
         </label>
-        <input
+        <AutoTextarea
+          oneLine
           id="pillar-description"
-          type="text"
           className="auth-input"
           placeholder="e.g. workouts, walks, sleep"
-          autoComplete="off"
           maxLength={220}
           value={description}
-          onChange={(e) => setDescription(e.target.value)}
+          onValue={setDescription}
         />
       </div>
       <div className="settings-choice">

@@ -37,6 +37,10 @@
   --error-bg: #fef3f2;
   --error-border: #f04438;
 
+  /* The colour of the page in the main navigation; choices on the page take it too. */
+  --page-accent: var(--nav-sun-bg);
+  --page-accent-ink: var(--nav-sun-ink);
+
   --radius-card: 28px;
   --radius-md: 16px;
   --radius-pill: 999px;
@@ -1966,6 +1970,26 @@ dialog::backdrop {
   background: none;
 }
 
+.ws-page--calendar {
+  --page-accent: var(--nav-sky-bg);
+  --page-accent-ink: var(--nav-sky-ink);
+}
+
+.ws-page--log {
+  --page-accent: var(--nav-mint-bg);
+  --page-accent-ink: var(--nav-mint-ink);
+}
+
+.ws-page--projects {
+  --page-accent: var(--nav-lavender-bg);
+  --page-accent-ink: var(--nav-lavender-ink);
+}
+
+.ws-page--settings {
+  --page-accent: var(--nav-rose-bg);
+  --page-accent-ink: var(--nav-rose-ink);
+}
+
 /* One pill per bar. NavLinks.tsx places it on the active link and slides it between pages. */
 .nav-pill {
   position: absolute;
@@ -2691,7 +2715,6 @@ dialog::backdrop {
   font-size: 14px;
   line-height: 1.6;
   color: var(--ink-primary);
-  resize: vertical;
 }
 
 .parsed-raw-actions {
@@ -3966,77 +3989,118 @@ dialog::backdrop {
   color: var(--ink-secondary);
 }
 
-/* Dual-Mode Update Composer */
+/* The next update: a sheet in the colour of its project. The text lies on the sheet itself. */
 .proj-composer-card {
-  padding: 20px 24px;
+  --sheet: var(--bg-subtle);
+  --page-accent: #ffffff;
+  --page-accent-ink: var(--ink-primary);
   border-radius: var(--radius-card);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-card);
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+  background: var(--sheet);
 }
 
-.proj-composer-card__head {
+.proj-composer-card--lavender {
+  --sheet: #f3eeff;
+}
+
+.proj-composer-card--study {
+  --sheet: #fdedf4;
+}
+
+.proj-composer-card--eng {
+  --sheet: #e8f2fe;
+}
+
+.proj-composer-card--health {
+  --sheet: #e6f7ee;
+}
+
+.proj-composer {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  gap: 18px;
+  padding: 22px 24px 18px;
+}
+
+.proj-composer__head {
+  display: flex;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
 }
 
-.proj-composer-card__left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.proj-composer-card__title {
-  margin: 0;
-  font-weight: 600;
-  font-size: 15px;
-  color: var(--ink-primary);
-}
-
-.proj-next-version-input {
-  width: 76px;
-  padding: 4px 10px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border-strong);
-  background: var(--nav-lavender-bg);
-  color: var(--nav-lavender-ink);
-  font-family: var(--font-mono);
-  font-weight: 500;
-  font-size: 12px;
-  text-align: center;
-}
-
-.proj-composer-input-wrap {
-  width: 100%;
-}
-
-.proj-composer-textarea {
-  width: 100%;
-  padding: 14px 16px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-subtle);
-  font-size: 14px;
-  line-height: 1.55;
-  color: var(--ink-primary);
-  resize: vertical;
-}
-
-.proj-composer-textarea--manual {
-  font-family: var(--font-mono);
+.proj-composer__version {
+  min-width: 0;
   font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-secondary);
 }
 
-.proj-manual-fields {
+.proj-composer__version input {
+  display: block;
+  field-sizing: content;
+  min-width: 2ch;
+  max-width: 100%;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-family: var(--font-serif);
+  font-size: 38px;
+  font-weight: 500;
+  line-height: 1.15;
+  color: var(--ink-primary);
+  text-decoration: underline dotted transparent 1.5px;
+  text-underline-offset: 6px;
+  transition: text-decoration-color 0.15s ease;
+}
+
+.proj-composer__version input:is(:hover, :focus) {
+  outline: none;
+  text-decoration-color: rgba(28, 25, 23, 0.4);
+}
+
+.proj-composer__manual {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+}
+
+.proj-composer :is(.proj-composer__text, .proj-composer__title) {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 17px;
+  line-height: 1.55;
+  color: var(--ink-primary);
+}
+
+.proj-composer .proj-composer__title {
+  font-family: var(--font-serif);
+  font-size: 26px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.proj-composer .proj-composer__text--mono {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.proj-composer :is(.proj-composer__text, .proj-composer__title):focus {
+  outline: none;
+}
+
+.proj-composer :is(.proj-composer__text, .proj-composer__title)::placeholder {
+  color: #78716c;
+}
+
+.proj-composer .patch-tag--btn {
+  background: #ffffff;
 }
 
 .proj-manual-tag-bar {
@@ -4046,54 +4110,53 @@ dialog::backdrop {
   flex-wrap: wrap;
 }
 
-.proj-composer-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.proj-composer-hint {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: #69635b;
-}
-
-.proj-composer-btns {
+.proj-composer__bar,
+.proj-composer__extras,
+.proj-composer__send {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.proj-save-draft-btn {
-  padding: 9px 16px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border-strong);
-  background: var(--bg-surface);
-  font-weight: 500;
-  font-size: 13px;
-  color: var(--ink-primary);
-  transition: background-color 0.15s ease;
+.proj-composer__bar {
+  justify-content: space-between;
+  flex-wrap: wrap;
 }
 
-.proj-save-draft-btn:hover:not(:disabled) {
-  background: var(--bg-subtle);
+.proj-composer__send {
+  margin-left: auto;
+}
+
+.proj-composer__items-btn,
+.proj-composer__draft-btn {
+  height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink-primary);
+}
+
+.proj-composer__items-btn {
+  background: #ffffff;
+}
+
+.proj-composer__items-btn:hover,
+.proj-composer__draft-btn:hover:not(:disabled) {
+  background: rgba(28, 25, 23, 0.08);
 }
 
 .proj-structure-cta {
-  padding: 9px 18px;
+  height: 40px;
+  padding: 0 20px;
   border: 0;
   border-radius: var(--radius-pill);
-  background: var(--nav-lavender-bg);
-  color: var(--nav-lavender-ink);
+  background: var(--ink-primary);
+  color: #ffffff;
   font-weight: 600;
-  font-size: 13px;
-  transition: filter 0.15s ease;
-}
-
-.proj-structure-cta:hover:not(:disabled) {
-  filter: brightness(0.95);
+  font-size: 13.5px;
 }
 
 .proj-changelogs-list {
@@ -4279,34 +4342,33 @@ dialog::backdrop {
 .log-filter-pills {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 2px;
   flex-wrap: wrap;
 }
 
+/* The same look as .segmented. */
 .log-filter-pill {
-  height: 40px;
+  height: 34px;
   padding: 0 14px;
+  border: 0;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
+  background: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   font-weight: 500;
   font-size: 13px;
-  color: var(--ink-primary);
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  color: var(--ink-secondary);
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .log-filter-pill:hover {
-  background: var(--bg-subtle);
+  color: var(--ink-primary);
 }
 
 .log-filter-pill.is-active {
-  background: var(--nav-mint-bg);
-  border-color: var(--nav-mint-bg);
-  color: var(--nav-mint-ink);
-  font-weight: 600;
+  background: var(--page-accent);
+  color: var(--page-accent-ink);
 }
 
 .log-overview-row {
@@ -5631,7 +5693,6 @@ dialog::backdrop {
   font-size: 17px;
   line-height: 1.55;
   color: var(--ink-secondary);
-  resize: vertical;
 }
 
 .manual-blocks-list {
@@ -5692,7 +5753,6 @@ dialog::backdrop {
   font-size: 17.5px;
   line-height: 1.5;
   color: var(--ink-primary);
-  resize: vertical;
 }
 
 .manual-para-input {
@@ -5703,7 +5763,6 @@ dialog::backdrop {
   font-size: 16px;
   line-height: 1.7;
   color: var(--ink-primary);
-  resize: vertical;
 }
 
 .manual-para-input--code {
@@ -5780,10 +5839,8 @@ dialog::backdrop {
 }
 
 .manual-photo-pill.is-active {
-  background: var(--bg-surface);
-  border-color: var(--border-subtle);
-  font-weight: 600;
-  color: var(--ink-primary);
+  background: var(--page-accent);
+  color: var(--page-accent-ink);
 }
 
 .manual-photo-pill--danger {
@@ -5815,7 +5872,6 @@ dialog::backdrop {
   background: var(--bg-surface);
   font-size: 13.5px;
   line-height: 1.55;
-  resize: vertical;
 }
 
 .manual-photo-block__caption {
@@ -6126,6 +6182,8 @@ dialog::backdrop {
 
 .settings-section__title {
   margin: 0;
+  /* The slanted "A" would stick out from under an open card. */
+  text-indent: 1px;
   font-size: 17px;
   font-weight: 600;
 }
@@ -6137,11 +6195,69 @@ dialog::backdrop {
 }
 
 .settings-list {
+  position: relative;
   margin-top: 12px;
   overflow: hidden;
-  border: 1px solid var(--border-subtle);
   border-radius: 20px;
   background: var(--bg-surface);
+}
+
+/* The frame lies over the rows, so a card that grows out of a row covers the whole edge. */
+.settings-list::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+/* Corners that lie under a corner of an open card take its curve; see lib/tuck.ts. */
+.settings-list {
+  --tucked: 44px;
+  transition: border-radius 0.2s ease;
+}
+
+.settings-list[data-tuck~='top-left'] {
+  border-top-left-radius: var(--tucked);
+}
+
+.settings-list[data-tuck~='top-right'] {
+  border-top-right-radius: var(--tucked);
+}
+
+.settings-list[data-tuck~='bottom-left'] {
+  border-bottom-left-radius: var(--tucked);
+}
+
+.settings-list[data-tuck~='bottom-right'] {
+  border-bottom-right-radius: var(--tucked);
+}
+
+@supports (corner-shape: squircle) {
+  .settings-list {
+    --tucked: 80px;
+  }
+
+  .settings-list::after {
+    corner-shape: inherit;
+  }
+
+  .settings-list[data-tuck~='top-left'] {
+    corner-top-left-shape: squircle;
+  }
+
+  .settings-list[data-tuck~='top-right'] {
+    corner-top-right-shape: squircle;
+  }
+
+  .settings-list[data-tuck~='bottom-left'] {
+    corner-bottom-left-shape: squircle;
+  }
+
+  .settings-list[data-tuck~='bottom-right'] {
+    corner-bottom-right-shape: squircle;
+  }
 }
 
 .settings-row {
@@ -7647,53 +7763,137 @@ button.settings-row:focus-visible {
 
 /* ---------- Photos of a project update ---------- */
 
-.proj-composer-extras,
-.photo-row {
+/* Taking photos in: the whole form is where they can be dropped. */
+.photo-area {
+  border-radius: inherit;
+  outline: 2px dashed transparent;
+  outline-offset: -8px;
+  transition: outline-color 0.15s ease;
+}
+
+.photo-area.is-over {
+  outline-color: rgba(28, 25, 23, 0.45);
+}
+
+.photo-area--row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 16px;
+  gap: 12px 16px;
+  border-radius: var(--radius-md);
 }
 
-.photo-row {
-  gap: 8px;
+.photo-area--row.is-over {
+  outline-offset: 6px;
 }
 
-.photo-row__thumb {
-  position: relative;
-  width: 44px;
-  height: 44px;
-  padding: 0;
+.photo-add-btn {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  padding: 10px;
   border: 0;
-  border-radius: 10px;
-  overflow: hidden;
+  border-radius: 50%;
+  background: #ffffff;
+  color: var(--ink-primary);
+}
+
+.photo-area--row .photo-add-btn {
   background: var(--bg-subtle);
-  transition: filter 0.15s ease;
 }
 
-.photo-row__thumb:hover {
-  filter: brightness(0.8);
+.photo-add-btn:hover:not(:disabled) {
+  background: rgba(28, 25, 23, 0.08);
 }
 
-.photo-row__thumb img {
+.photo-add-btn svg {
   display: block;
-  width: 100%;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Prints laid on the sheet, each a little askew. */
+.photo-prints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+}
+
+.photo-print {
+  position: relative;
+  height: 116px;
+  min-width: 84px;
+  max-width: 100%;
+  padding: 5px;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.1), 0 4px 12px rgba(28, 25, 23, 0.08);
+  rotate: -1.6deg;
+}
+
+.photo-print:nth-child(even) {
+  rotate: 1.4deg;
+}
+
+.photo-print:nth-child(3) {
+  rotate: -0.7deg;
+}
+
+.photo-print img {
+  display: block;
+  width: auto;
   height: 100%;
+  min-width: 74px;
+  max-width: 190px;
+  border-radius: 8px;
   object-fit: cover;
 }
 
-.photo-row__thumb span {
+.photo-print.is-reading {
+  width: 116px;
+  background: #ffffff linear-gradient(var(--bg-subtle), var(--bg-subtle)) content-box no-repeat;
+}
+
+.photo-print__remove {
   position: absolute;
-  top: 3px;
-  right: 3px;
-  width: 16px;
-  height: 16px;
+  top: 10px;
+  right: 10px;
+  width: 24px;
+  height: 24px;
+  padding: 6px;
+  border: 0;
   border-radius: 50%;
-  background: rgba(28, 25, 23, 0.8);
-  font-size: 12px;
-  line-height: 15px;
-  text-align: center;
+  background: rgba(28, 25, 23, 0.72);
   color: #ffffff;
+  transition: background-color 0.15s ease;
+}
+
+/* The finger needs more than the eye. */
+.photo-print__remove::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+
+.photo-print__remove:hover {
+  background: #000000;
+}
+
+.photo-print__remove svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
 }
 
 .update-photos {

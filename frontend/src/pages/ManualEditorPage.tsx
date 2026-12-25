@@ -12,6 +12,7 @@ import dotSync6 from '../assets/figma/dot-sync-6.svg'
 import iconBackArrow from '../assets/figma/icon-back-arrow.svg'
 import { ActionMenu } from '../components/ActionMenu'
 import { AnimatedNumber } from '../components/AnimatedNumber'
+import { AutoTextarea } from '../components/AutoTextarea'
 import { ArticleBlocks } from '../components/ArticleBlocks'
 import { ItemDialog, type ItemDraft } from '../components/ItemDialog'
 import { Modal } from '../components/Modal'
@@ -601,13 +602,13 @@ export default function ManualEditorPage({
           <div className={`manual-photo-block__preview ${isSplit ? 'is-split' : ''}`}>
             <img src={resolvePhotoSrc(block.image_url)} alt={block.caption || ''} />
             {isSplit && (
-              <textarea
+              <AutoTextarea
                 className="manual-photo-block__split-notes"
                 rows={5}
                 aria-label="Notes beside the photo"
                 placeholder="Notes beside the photo, one per line…"
                 value={(block.notes ?? []).join('\n')}
-                onChange={(e) => updateBlock(block.id, { notes: e.target.value.split('\n') })}
+                onValue={(notes) => updateBlock(block.id, { notes: notes.split('\n') })}
               />
             )}
           </div>
