@@ -55,6 +55,8 @@ Core loop:
 - **Offline**: `frontend/public/sw.js` stores only the empty app, never `/api`. Notes sent offline wait in `lib/outbox.ts` and are added to the day, never put over it.
 - **Email**: `send_reminders` (cron) and forgotten passwords; `EMAIL_AVAILABLE` tells the interface whether the server can send.
 - **Notifications** (`accounts/push.py`, `lib/push.ts`, `public/sw.js`): Web Push without a message inside; the service worker holds the text. The key comes from `SECRET_KEY`, and only known push services are ever called (`SERVICES`).
+- **Server** (`Dockerfile`, `deploy/`): one image; with `FRONTEND_DIST` Django also serves the built interface (`config/urls.py`, WhiteNoise), and Caddy in front does HTTPS. It runs one process with threads, because sign-in attempts are counted in its memory.
+- **Logs**: with `DEBUG=False` everything goes to the output of the process. Log only names, statuses and ids: never notes, addresses with a query, keys or tokens.
 - **Integrations**: Google OAuth2 & Calendar API (isolated secondary calendar), configurable LLM API with Structured Outputs.
 
 ## 5. Development Commands

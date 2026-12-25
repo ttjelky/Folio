@@ -1,6 +1,6 @@
-import imgSunburst from '../assets/figma/card-sunburst-risograph.png'
-import imgTerrier from '../assets/figma/card-terrier-in-clouds.png'
-import imgTulips from '../assets/figma/card-moody-tulips.png'
+import imgSunburst from '../assets/figma/card-sunburst-risograph.webp'
+import imgTerrier from '../assets/figma/card-terrier-in-clouds.webp'
+import imgTulips from '../assets/figma/card-moody-tulips.webp'
 
 export const PHOTO_GALLERY = [
   { key: 'tulips', label: 'Tulips', src: imgTulips },

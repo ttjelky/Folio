@@ -16,6 +16,7 @@ venv/
 backend/.venv/
 backend/media/
 backend/staticfiles/
+deploy/backups/
 db.sqlite3
 
 # Node / Vite

@@ -22,6 +22,7 @@ env = environ.Env(
     FRONTEND_URL=(str, "http://localhost:5173"),
     EMAIL_FROM=(str, "Folio <folio@localhost>"),
     NUM_PROXIES=(int, 0),
+    FRONTEND_DIST=(str, ""),
 )
 environ.Env.read_env(BASE_DIR / ".env")
 
@@ -80,6 +81,15 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
+
+# The built interface (frontend/dist). With it Django serves the whole site; in development Vite does.
+FRONTEND_DIST = env("FRONTEND_DIST")
+if FRONTEND_DIST:
+    MIDDLEWARE.insert(1, "whitenoise.middleware.WhiteNoiseMiddleware")
+    WHITENOISE_ROOT = FRONTEND_DIST
+    # Vite puts a hash of the content into these names.
+    WHITENOISE_IMMUTABLE_FILE_TEST = r"^/assets/"
+    WHITENOISE_MIMETYPES = {".webmanifest": "application/manifest+json"}
 
 ROOT_URLCONF = "config.urls"
 
@@ -141,6 +151,24 @@ if not DEBUG:
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_SSL_REDIRECT = True
+    # The health check comes from inside, past the proxy.
+    SECURE_REDIRECT_EXEMPT = [r"^api/health/$"]
+    SECURE_HSTS_SECONDS = 30 * 24 * 60 * 60
+
+    # Django alone would only email errors to ADMINS. Here everything goes to the container's log;
+    # requests are logged by gunicorn, without their query (docker-entry.sh).
+    LOGGING = {
+        "version": 1,
+        "disable_existing_loggers": False,
+        "formatters": {"line": {"format": "{asctime} {levelname} {name}: {message}", "style": "{"}},
+        "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "line"}},
+        "root": {"handlers": ["console"], "level": "INFO"},
+        "loggers": {
+            "django": {"handlers": [], "level": "INFO"},
+            "django.request": {"level": "ERROR"},
+        },
+    }
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [

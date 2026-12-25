@@ -1,0 +1,9 @@
+# Caddy gets the certificate for DOMAIN by itself and renews it.
+{$DOMAIN} {
+	encode zstd gzip
+	# An import of a whole notebook is the largest request.
+	request_body {
+		max_size 310MB
+	}
+	reverse_proxy app:8000
+}

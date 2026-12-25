@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -19,6 +20,9 @@ REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 # Only lets Folio touch calendars it created itself, never the user's own ones.
 CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.app.created"
 SCOPES = f"openid email profile {CALENDAR_SCOPE}"
+
+
+logger = logging.getLogger(__name__)
 
 
 class GoogleError(Exception):
@@ -53,8 +57,10 @@ def _send(req: urllib.request.Request) -> dict[str, Any]:
         with urllib.request.urlopen(req, timeout=12) as resp:
             body = resp.read()
     except urllib.error.HTTPError as exc:
+        logger.warning("Google answered with error %s", exc.code)
         raise GoogleError(f"Google Calendar rejected the request ({exc.code}).", exc.code) from exc
     except OSError as exc:
+        logger.warning("Google could not be reached: %s", exc)
         raise GoogleError("Google could not be reached. Try again in a moment.") from exc
     try:
         return json.loads(body) if body else {}

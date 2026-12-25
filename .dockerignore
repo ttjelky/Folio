@@ -1,0 +1,12 @@
+.git
+.github
+docs
+deploy
+**/.env
+**/.env.*
+**/__pycache__
+**/.venv
+**/node_modules
+**/dist
+backend/media
+backend/staticfiles

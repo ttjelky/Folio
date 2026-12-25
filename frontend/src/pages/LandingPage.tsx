@@ -1,6 +1,6 @@
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react'
 
-import articlePhotoPreview from '../assets/figma/article-photo-preview.png'
+import articlePhotoPreview from '../assets/figma/card-moody-tulips.webp'
 import dotGrowth from '../assets/figma/dot-growth.svg'
 import folioIcon from '../assets/brand/folio-mark.svg'
 import folioMarkBare from '../assets/brand/folio-mark-bare.svg'
