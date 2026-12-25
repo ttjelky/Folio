@@ -1,106 +1,98 @@
+<div align="center">
+
+<img src="frontend/src/assets/brand/folio-mark.svg" width="96" alt="Folio logo" />
+
 # Folio
 
-A tactile, anti-hustle retrospective execution log and personal progress tracker — the inverse of a traditional to-do list.
+**A to-do list in reverse.**
 
-Write a natural-language evening brain-dump of what you actually accomplished. Folio parses it into a structured daily checklist via LLM structured outputs, scores it, shows whether the day was stronger than the previous one and the week stronger than the last, and syncs the summary to a dedicated Google Calendar.
+In the evening you write a few messy sentences about your day. Folio turns them into a short article, a list of what you did and a score. No plans, no deadlines, only what has already happened.
+
+[![Checks](https://github.com/ttjelky/Folio/actions/workflows/ci.yml/badge.svg)](https://github.com/ttjelky/Folio/actions/workflows/ci.yml)
+![Django](https://img.shields.io/badge/Django-6-092E20?style=flat&logo=django&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?style=flat&logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat&logo=typescript&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-8-646CFF?style=flat&logo=vite&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4169E1?style=flat&logo=postgresql&logoColor=white)
+
+[Case study](https://ttjelky.github.io/portfolio/en/work/folio/) · [Features](#features) · [Getting started](#getting-started) · [Deploy](docs/DEPLOY.md) · [Architecture](AGENTS.md)
+
+<img src="docs/screenshots/dump.webp" width="100%" alt="Main screen: a text field, today's article, the list of things done and objects lying on the desk" />
+
+</div>
+
+## Why
+
+Every evening a to-do list reminds you of what you didn't get to. Folio does the opposite: the day ends with proof that it wasn't wasted, and the proof adds up.
+
+## How it works
+
+```
+messy notes → AI: title, article, things done → a formula scores the day
+            → calendar, log and project updates
+```
+
+The AI only writes and sorts. The score is always computed by a formula: effort × the weight of the area of life it belongs to. Without an AI key, simple rules split the notes into items and the text stays as you wrote it.
+
+## Features
+
+| Calendar | Article of the day |
+|:-:|:-:|
+| <img src="docs/screenshots/calendar.webp" alt="A month with a title and points in every day, and the open day beside it" /> | <img src="docs/screenshots/article.webp" alt="The article of one day with its contents, a quote and a photo" /> |
+| Every day has a title and points, every week an average | Headings, quotes and photos, and everything can be edited |
+
+**You against yourself.** A day is compared with the one before it and a week with the last one. Rest and sick days stay out of every comparison.
+
+| Log | Week review |
+|:-:|:-:|
+| <img src="docs/screenshots/log.webp" alt="The archive of days with a chart of scores" /> | <img src="docs/screenshots/week.webp" alt="A review of one week over the calendar" /> |
+| All days with a chart and search; end the search with `?` to ask a question | A finished week, and a whole year, in one card |
+
+<img src="docs/screenshots/projects.webp" width="100%" alt="Projects with a feed of updates, like patch notes" />
+
+**Patch notes for your projects.** Each project has its own feed: added, improved, fixed. Write an update yourself or let the AI shape it from rough notes, from things done on your days or from GitHub commits. A project can be shared by a private link.
+
+<div align="center">
+<img src="docs/screenshots/phone.webp" width="85%" alt="Folio on a phone: the main screen, the calendar and an open day" />
+</div>
+
+**And also**
+
+- One-way sync to a separate Google Calendar
+- Gemini, OpenAI or Claude with your own key, stored encrypted
+- Installs on a phone, opens offline and adds what you wrote once you are back online
+- Evening reminders by email or notification
+- The whole journal exports to one file and imports back
+- A desk with real physics: pick up the camera, the mug or the bananas and throw them
 
 ## Stack
 
-- **Frontend:** React 19 + TypeScript + Vite 8 + Oxlint
-- **Backend:** Python 3.13+ + Django 6.1 + Django REST Framework
-- **Database:** PostgreSQL 18
-- **Integrations:** Google OAuth2 & Calendar API, LLM API (Structured Outputs)
-
-## Local Development
-
-```bash
-make db        # start local PostgreSQL 18
-make setup     # venv, pip install, backend/.env, createdb, migrate, npm install
-make backend   # Django + DRF on http://127.0.0.1:8000
-make frontend  # Vite on http://localhost:5173 (proxies /api, /admin, /media, /static)
-make test      # run Django tests
-make e2e       # interface tests in Chromium (once before: cd frontend && npx playwright install chromium)
-make check     # Django checks, migration drift check, oxlint, tsc + vite build
-```
-
-### Windows
-
-`make` is not needed. Install PostgreSQL 18 (`winget install PostgreSQL.PostgreSQL.18`), create a `folio` role with the
-`CREATEDB` right and a `folio` database that it owns, then:
-
-```powershell
-py -m venv backend\.venv
-backend\.venv\Scripts\python -m pip install -r backend\requirements.txt
-backend\.venv\Scripts\python backend\scripts\init_env.py   # creates backend\.env; put your DATABASE_URL there
-backend\.venv\Scripts\python backend\manage.py migrate
-npm --prefix frontend install
-```
-
-Run the two servers in separate terminals:
-
-```powershell
-backend\.venv\Scripts\python backend\manage.py runserver
-npm --prefix frontend run dev
-```
-
-### Google Calendar and AI
-
-Both are optional. Google sign-in and Calendar sync appear once `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set in
-`backend/.env` (see the comments in `backend/.env.example`). An AI key for Gemini, OpenAI or Claude is added in Settings
-and stored encrypted; without a key, entries are split into items by simple rules and the text stays exactly as written.
-
-### GitHub commits
-
-A project can name its GitHub repository (Projects, "Edit project"). The "New commits" button then puts the commits since
-the last update into the notes. Private repositories need a token that may read their contents, added in Settings.
-
-### Email, reminders and the phone app
-
-- `EMAIL_URL` in `backend/.env` turns on email for forgotten passwords and evening reminders. In development without it,
-  emails are printed to the backend's terminal.
-- Reminders also come as notifications: turn them on in Settings on each device. That needs HTTPS and the built app, and on
-  an iPhone Folio has to be on the home screen. Changing `SECRET_KEY` turns them off until they are turned on again.
-- Reminders are sent by `python backend/manage.py send_reminders`. On a server it runs every 10 minutes by itself.
-- Folio can be added to a phone's home screen and opens without a connection when it is built and served over HTTPS, as
-  the server setup below does.
-- With several server processes, set Django's `CACHES` to a shared cache: sign-in attempts are counted there.
-
-GitHub runs all checks on every push (`.github/workflows/ci.yml`) and also starts the site the way a server does.
-
-## Putting it on a server
-
-One Linux server with Docker is enough: 1 GB of memory to run, about 2 GB to build. Point the domain's DNS record to the
-server and open ports 80 and 443. Then, on the server, in the folder with this repository:
-
-```bash
-python3 backend/scripts/init_env.py folio.example.com   # your domain; creates deploy/.env with fresh secrets
-nano deploy/.env                                        # Google keys and email, both optional
-docker compose -f deploy/compose.yml up -d --build
-```
-
-This starts the site with an HTTPS certificate that renews itself, PostgreSQL, the evening reminders and a daily backup.
-**Keep a copy of `deploy/.env` somewhere else**: without `FIELD_ENCRYPTION_KEYS` saved AI keys and Google tokens are lost.
-
-| What | Command |
+| Part | Built with |
 | :--- | :--- |
-| Update | `git pull`, then the same `up -d --build` (the database is changed by itself) |
-| Logs | `docker compose -f deploy/compose.yml logs -f app` |
-| An administrator for `/admin` | `docker compose -f deploy/compose.yml exec app python manage.py createsuperuser` |
-| Is it alive | `https://<domain>/api/health/` |
+| Interface | React 19, TypeScript, Vite 8, Matter.js, plain CSS |
+| Server | Python 3.13, Django 6.1, Django REST Framework |
+| Data | PostgreSQL 18, AI keys and Google tokens encrypted at rest |
+| Quality | Django tests, Playwright, Oxlint, GitHub Actions |
+| Hosting | Docker Compose, Caddy with automatic HTTPS, daily backups |
 
-Backups of the last two weeks are in `deploy/backups`, on the same server, so copy them elsewhere too. To bring one back:
+## Getting started
+
+You need Python 3.13+, Node 24 and PostgreSQL 18.
 
 ```bash
-docker compose -f deploy/compose.yml stop app reminders
-docker compose -f deploy/compose.yml exec -T db pg_restore -U folio -d folio --clean --if-exists < deploy/backups/folio-2026-12-25.dump
-docker compose -f deploy/compose.yml up -d
+make db        # start PostgreSQL
+make setup     # dependencies, backend/.env with fresh secrets, the database
+make backend   # http://127.0.0.1:8000
+make frontend  # http://localhost:5173
 ```
 
-Browsers remember for 30 days that the domain is HTTPS only. The `Dockerfile` also works alone on a hosting that builds
-images: give it the variables from `backend/.env.example` with `DEBUG=False`, and run `python manage.py send_reminders`
-there every 10 minutes.
+Open http://localhost:5173 and create an account. To look around first, load the sample notebook.
 
-## Documentation
+Windows, Google Calendar, email and tests are covered in [Development](docs/DEVELOPMENT.md).
 
-- [Project Specification & Blueprint](docs/BRIEF.md)
-- [AI Agent Context](AGENTS.md)
+## More
+
+- [Development](docs/DEVELOPMENT.md): setup on every system, integrations, tests
+- [Putting Folio on a server](docs/DEPLOY.md): one command, HTTPS, backups
+- [Architecture and rules](AGENTS.md)
+- [Product brief](docs/BRIEF.md)
