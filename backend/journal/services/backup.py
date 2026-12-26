@@ -12,6 +12,7 @@ from django.core.exceptions import ValidationError
 from django.db import DatabaseError, transaction
 from django.utils.text import slugify
 
+from accounts.texts import number, tr
 from journal.models import (
     ChangelogPhoto,
     ChecklistItem,
@@ -43,17 +44,17 @@ class BackupError(Exception):
 
 def _day_markdown(log: DailyLog) -> str:
     done = [
-        f"- [{'x' if i.is_completed else ' '}] {i.title} · {i.pillar.name if i.pillar else 'General'}"
-        f" · {i.points:.1f} pts"
+        f"- [{'x' if i.is_completed else ' '}] {i.title} · {i.pillar.name if i.pillar else tr('General')}"
+        f" · {tr('{n} pts', n=number(i.points))}"
         for i in log.items.all()
     ]
     parts = [
-        f"# {log.day_title or 'Evening Entry'}",
-        f"{log.date.isoformat()} · {log.total_score:.1f} pts",
+        f"# {log.day_title or tr('Evening Entry')}",
+        f"{log.date.isoformat()} · {tr('{n} pts', n=number(log.total_score))}",
         log.lead_subtitle,
         log.article_markdown,
-        "## Accomplished\n\n" + "\n".join(done) if done else "",
-        f"## Notes\n\n{log.raw_brain_dump}" if log.raw_brain_dump.strip() != log.article_markdown.strip() else "",
+        f"## {tr('Accomplished')}\n\n" + "\n".join(done) if done else "",
+        f"## {tr('Notes')}\n\n{log.raw_brain_dump}" if log.raw_brain_dump.strip() != log.article_markdown.strip() else "",
     ]
     return "\n\n".join(part.strip() for part in parts if part.strip()) + "\n"
 
@@ -61,7 +62,7 @@ def _day_markdown(log: DailyLog) -> str:
 def _project_markdown(project: Project, photos: dict[int, list[str]]) -> str:
     parts = [f"# {project.name}", project.description]
     for update in project.changelogs.all():
-        draft = " · draft" if update.is_draft else ""
+        draft = f" · {tr('draft')}" if update.is_draft else ""
         parts += [
             f"## {update.version_or_tag} · {update.title}",
             f"{update.published_at.isoformat()}{draft}",
@@ -267,10 +268,10 @@ def _latest_version(updates: list[dict[str, Any]]) -> str:
 def _photo(archive: zipfile.ZipFile, name: str) -> bytes:
     info = archive.getinfo(f"projects/photos/{name}")
     if info.file_size > MAX_PHOTO_BYTES:
-        raise BackupError("A photo in this file is too large.")
+        raise BackupError(tr("A photo in this file is too large."))
     data = archive.read(info)
     if not data.startswith(b"\xff\xd8\xff"):
-        raise BackupError("A photo in this file could not be read.")
+        raise BackupError(tr("A photo in this file could not be read."))
     return data
 
 
@@ -351,7 +352,7 @@ def read_backup(user, file) -> dict[str, int]:
         with zipfile.ZipFile(file) as archive, transaction.atomic():
             info = archive.getinfo("folio.json")
             if info.file_size > MAX_DATA_BYTES:
-                raise BackupError("This file is too large.")
+                raise BackupError(tr("This file is too large."))
             data = json.loads(archive.read(info))
             pillars = _add_pillars(user, data["pillars"])
             projects, updates = _add_projects(user, data["projects"], archive, added)
@@ -362,5 +363,5 @@ def read_backup(user, file) -> dict[str, int]:
         zipfile.BadZipFile, KeyError, TypeError, ValueError, AttributeError, IndexError, RuntimeError,
         NotImplementedError, OverflowError, OSError, ValidationError, DatabaseError,
     ) as exc:
-        raise BackupError("This does not look like a file from Folio. Nothing was added.") from exc
+        raise BackupError(tr("This does not look like a file from Folio. Nothing was added.")) from exc
     return added

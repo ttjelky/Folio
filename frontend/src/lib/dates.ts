@@ -1,3 +1,5 @@
+import { getLanguage } from './i18n'
+
 /** All dates follow the timezone from the user's settings, the same one the server uses for "today". */
 let userTimezone: string | undefined
 
@@ -42,7 +44,11 @@ export function currentHour(): number {
 
 /** Formats a calendar date (YYYY-MM-DD). Noon keeps it on the same day in every timezone. */
 export function formatDate(iso: string, options: Intl.DateTimeFormatOptions): string {
-  return new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', options)
+  const date = new Date(`${iso}T12:00:00`)
+  if (getLanguage() === 'en') return date.toLocaleDateString('en-US', options)
+  // "субота, 26 груд. 2026 р." becomes "Субота, 26 груд. 2026": here a date always stands on its own.
+  const text = date.toLocaleDateString('uk-UA', options).replace(/\s*р\.$/, '')
+  return text[0].toUpperCase() + text.slice(1)
 }
 
 export function formatShortDate(iso: string): string {

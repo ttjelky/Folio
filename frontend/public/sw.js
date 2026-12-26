@@ -65,14 +65,23 @@ self.addEventListener('fetch', (event) => {
   }
 })
 
+/* The interface leaves the words here in its language (src/lib/i18n.ts). */
+async function reminderWords() {
+  try {
+    const saved = await caches.match('/reminder', { cacheName: 'folio-reminder' })
+    if (saved) return await saved.json()
+  } catch {
+    // Without storage the reminder is in English.
+  }
+  return { title: 'What did you do today?', body: 'A few rough lines are enough.' }
+}
+
 /* The evening reminder. The message is empty, so nothing about the user passes the push service. */
 self.addEventListener('push', (event) => {
   event.waitUntil(
-    self.registration.showNotification('What did you do today?', {
-      body: 'A few rough lines are enough.',
-      icon: '/icon-192.png',
-      tag: 'evening-reminder',
-    }),
+    reminderWords().then(({ title, body }) =>
+      self.registration.showNotification(title, { body, icon: '/icon-192.png', tag: 'evening-reminder' }),
+    ),
   )
 })
 

@@ -1,4 +1,5 @@
 import { savePushDevice } from './folioApi'
+import { t } from './i18n'
 
 /**
  * The evening reminder as a notification of this browser. The message from the server is empty;
@@ -29,10 +30,10 @@ function decodeKey(key: string): Uint8Array<ArrayBuffer> {
 /** Call it from a click: browsers only ask for permission then. */
 export async function turnPushOn(serverKey: string): Promise<void> {
   if ((await Notification.requestPermission()) !== 'granted') {
-    throw new Error('Allow notifications for Folio in the settings of your browser.')
+    throw new Error(t('Allow notifications for Folio in the settings of your browser.'))
   }
   const worker = await registration()
-  if (!worker) throw new Error('This browser cannot show notifications from Folio.')
+  if (!worker) throw new Error(t('This browser cannot show notifications from Folio.'))
   // One made for another server key would refuse the new one.
   await (await worker.pushManager.getSubscription())?.unsubscribe()
   const made = await worker.pushManager.subscribe({

@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 
 import { dismissToast, feedbackStore, type PendingConfirm, type ToastMessage } from '../lib/feedback'
+import { t } from '../lib/i18n'
 import { Modal } from './Modal'
 
 /** Toasts and the confirmation dialog. Mounted once, next to the page. */
@@ -26,7 +27,7 @@ export function FeedbackHost() {
               data-autofocus
               onClick={() => confirm?.resolve(false)}
             >
-              {shown?.cancelLabel ?? 'Cancel'}
+              {shown?.cancelLabel ?? t('Cancel')}
             </button>
             <button
               type="submit"
@@ -91,7 +92,7 @@ function Toast({ item }: { item: ToastMessage }) {
       <button
         type="button"
         className="toast__close"
-        aria-label="Dismiss"
+        aria-label={t('Dismiss')}
         onClick={() => setLeaving(true)}
       >
         ×

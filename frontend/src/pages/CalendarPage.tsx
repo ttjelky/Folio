@@ -26,6 +26,7 @@ import {
   type ChecklistItem,
 } from '../lib/folioApi'
 import { goToGoogle } from '../lib/google'
+import { many, num, pts, t, type Text } from '../lib/i18n'
 import { amount, dayLong, dayShort, weekLong } from '../lib/score'
 
 interface CalendarPageProps {
@@ -33,8 +34,7 @@ interface CalendarPageProps {
   onNavigate: (path: string) => void
 }
 
-const DESKTOP_DOW = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']
-const MOBILE_DOW = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
+const DESKTOP_DOW: Text[] = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']
 
 function formatInspectorDate(isoDate: string): string {
   return formatDate(isoDate, { weekday: 'short', month: 'short', day: 'numeric' }).toUpperCase()
@@ -43,7 +43,7 @@ function formatInspectorDate(isoDate: string): string {
 function dayLabel(day: CalendarDayCell): string {
   const date = formatDate(day.date, { weekday: 'long', month: 'long', day: 'numeric' })
   return day.log
-    ? `${date}: ${day.log.day_title}, ${day.log.total_score.toFixed(1)} points`
+    ? t('{date}: {title}, {n} points', { date, title: day.log.day_title, n: num(day.log.total_score) })
     : date
 }
 
@@ -85,7 +85,7 @@ function DayItems({ items, onShowAll }: { items: ChecklistItem[]; onShowAll: () 
           aria-haspopup="dialog"
           onClick={onShowAll}
         >
-          Show all {items.length}
+          {t('Show all {n}', { n: items.length })}
         </button>
       )}
     </div>
@@ -107,13 +107,13 @@ function DayArticle({ logId }: { logId: number }) {
       })
       .catch((err) => {
         if (controller.signal.aborted) return
-        setError(err instanceof Error ? err.message : 'Please try again.')
+        setError(err instanceof Error ? err.message : t('Please try again.'))
       })
     return () => controller.abort()
   }, [logId, attempt])
 
   if (error) return <LoadError message={error} onRetry={() => setAttempt((n) => n + 1)} />
-  if (!blocks) return <p className="cal-inspector-excerpt">Loading the article…</p>
+  if (!blocks) return <p className="cal-inspector-excerpt">{t('Loading the article…')}</p>
   if (blocks.length === 0) return null
   return (
     <div className="reader-blocks-flow cal-bottom-sheet__text">
@@ -166,7 +166,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
       })
       .catch((err) => {
         if (!controller.signal.aborted) {
-          setLoadError(err instanceof Error ? err.message : 'Please try again.')
+          setLoadError(err instanceof Error ? err.message : t('Please try again.'))
         }
       })
       .finally(() => {
@@ -269,7 +269,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
     try {
       await goToGoogle('/app/calendar')
     } catch (err) {
-      toastError(err, 'Unable to open Google sign-in.')
+      toastError(err, t('Unable to open Google sign-in.'))
       setConnectingCal(false)
     }
   }
@@ -286,19 +286,20 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
     <div className="cal-week-box" data-node-id="21:483">
       <div className="cal-week-box__top">
         <span className="cal-week-box__title">
-          Week {week.week_number} ({week.date_range_label})
+          {t('Week {n} ({range})', { n: week.week_number, range: week.date_range_label })}
         </span>
         <span className="cal-week-box__avg">
-          {week.scored_days > 0 ? `${week.avg_pts_per_day.toFixed(1)} pts/day` : '—'}
+          {week.scored_days > 0 ? t('{n} pts/day', { n: num(week.avg_pts_per_day) }) : '—'}
         </span>
       </div>
       {week.comparison && (
         <p className="cal-week-box__change">{weekLong(week.comparison, isThisWeek)}</p>
       )}
       <p className="cal-week-box__sub">
-        {week.total_pts.toFixed(1)} pts in {week.scored_days} scored{' '}
-        {week.scored_days === 1 ? 'day' : 'days'}
-        {!week.comparison && week.scored_days > 0 && ' · compared after 3 scored days in both weeks'}
+        {many(week.scored_days, '{points} in {n} scored day', '{points} in {n} scored days', {
+          points: pts(week.total_pts),
+        })}
+        {!week.comparison && week.scored_days > 0 && t(' · compared after 3 scored days in both weeks')}
       </p>
       {week.scored_days > 0 && (
         <button
@@ -307,7 +308,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
           aria-haspopup="dialog"
           onClick={() => openWeek(week.days[0].date)}
         >
-          Look back at this week
+          {t('Look back at this week')}
         </button>
       )}
     </div>
@@ -321,14 +322,14 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
       <div className="cal-header-bar" data-node-id="21:108">
         <div className="cal-month-switcher" data-node-id="21:109">
           <h1 className="cal-month-title" data-node-id="21:110">
-            {data?.month_name ?? 'Calendar'}
+            {data?.month_name ?? t('Calendar')}
           </h1>
 
           <div className="cal-month-arrows" data-node-id="21:111">
             <button
               type="button"
               className="cal-arrow-btn"
-              aria-label="Previous month"
+              aria-label={t('Previous month')}
               onClick={goPrevMonth}
               data-node-id="21:112"
             >
@@ -339,7 +340,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
             <button
               type="button"
               className="cal-arrow-btn"
-              aria-label="Next month"
+              aria-label={t('Next month')}
               onClick={goNextMonth}
               data-node-id="21:115"
             >
@@ -355,7 +356,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
             onClick={goToday}
             data-node-id="21:118"
           >
-            Today
+            {t('Today')}
           </button>
         </div>
 
@@ -365,8 +366,8 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
               <span className="asset-box asset-box--15" aria-hidden="true">
                 <img src={iconCalendarSync} alt="" />
               </span>
-              <span className="gcal-sync-pill__name">Google Calendar</span>
-              <span className="gcal-sync-pill__state">Connected</span>
+              <span className="gcal-sync-pill__name">{t('Google Calendar')}</span>
+              <span className="gcal-sync-pill__state">{t('Connected')}</span>
             </div>
           ) : (
             <button
@@ -380,10 +381,10 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
               </span>
               <span className="gcal-sync-pill__name">
                 {connectingCal
-                  ? 'Opening Google…'
+                  ? t('Opening Google…')
                   : user.google_available
-                    ? 'Connect Google Calendar'
-                    : 'Google Calendar is not set up'}
+                    ? t('Connect Google Calendar')
+                    : t('Google Calendar is not set up')}
               </span>
             </button>
           )}
@@ -393,12 +394,12 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
       {/* Mobile Calendar Header (Figma node 23:92) */}
       <div className="cal-mobile-header" data-node-id="23:92">
         <div className="cal-mobile-header__left">
-          <h1 className="cal-mobile-title">{data?.month_name ?? 'Calendar'}</h1>
+          <h1 className="cal-mobile-title">{data?.month_name ?? t('Calendar')}</h1>
           <div className="cal-mobile-sync">
             <span>
               {user.google_calendar_connected
-                ? 'Google Calendar connected'
-                : 'Google Calendar not connected'}
+                ? t('Google Calendar connected')
+                : t('Google Calendar not connected')}
             </span>
           </div>
         </div>
@@ -406,7 +407,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
           <button
             type="button"
             className="cal-mobile-arrow-btn"
-            aria-label="Previous month"
+            aria-label={t('Previous month')}
             onClick={() => turnMobileMonth(goPrevMonth)}
           >
             <span className="asset-box asset-box--17" aria-hidden="true">
@@ -416,7 +417,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
           <button
             type="button"
             className="cal-mobile-arrow-btn"
-            aria-label="Next month"
+            aria-label={t('Next month')}
             onClick={() => turnMobileMonth(goNextMonth)}
           >
             <span className="asset-box asset-box--17" aria-hidden="true">
@@ -439,10 +440,10 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                 <div className="cal-weekday-row" data-node-id="21:164">
                   {DESKTOP_DOW.map((dow) => (
                     <div key={dow} className="cal-weekday-cell">
-                      {dow}
+                      {t(dow)}
                     </div>
                   ))}
-                  <div className="cal-weekday-cell cal-weekday-cell--avg">WEEK AVG</div>
+                  <div className="cal-weekday-cell cal-weekday-cell--avg">{t('WEEK AVG')}</div>
                 </div>
 
                 <div
@@ -471,8 +472,8 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                             title={
                               isSelected && !d.is_future
                                 ? d.log
-                                  ? 'Open article'
-                                  : 'Write this day'
+                                  ? t('Open article')
+                                  : t('Write this day')
                                 : undefined
                             }
                             onClick={() => handleDayClick(d)}
@@ -487,11 +488,11 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                               </span>
                               {d.log ? (
                                 <span className="cal-cell__pts">
-                                  {d.log.total_score.toFixed(1)}
+                                  {num(d.log.total_score)}
                                 </span>
                               ) : (
                                 d.is_today &&
-                                isSelected && <span className="cal-cell__today-tag">TODAY</span>
+                                isSelected && <span className="cal-cell__today-tag">{t('TODAY')}</span>
                               )}
                             </div>
 
@@ -511,12 +512,12 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                       >
                         {wk.logged_days > 0 ? (
                           <>
-                            <span className="cal-week-summary__label">{wk.week_label}</span>
+                            <span className="cal-week-summary__label">{t('W{n}', { n: String(wk.week_number).padStart(2, '0') })}</span>
                             <span className="cal-week-summary__avg">
                               {wk.scored_days > 0 ? (
                                 <>
-                                  {wk.avg_pts_per_day.toFixed(1)}
-                                  <span className="cal-week-summary__unit"> pts/d</span>
+                                  {num(wk.avg_pts_per_day)}
+                                  <span className="cal-week-summary__unit"> {t('pts/d')}</span>
                                 </>
                               ) : (
                                 '—'
@@ -544,7 +545,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                             </div>
                           </>
                         ) : (
-                          <span className="cal-week-summary__empty-label">{wk.week_label}</span>
+                          <span className="cal-week-summary__empty-label">{t('W{n}', { n: String(wk.week_number).padStart(2, '0') })}</span>
                         )}
                       </div>
                     </div>
@@ -577,7 +578,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                       onClick={() => onNavigate(`/app/articles/${selectedLog.id}`)}
                       data-node-id="21:438"
                     >
-                      <span>Open full article</span>
+                      <span>{t('Open full article')}</span>
                       <span className="asset-box asset-box--15" aria-hidden="true">
                         <img src={iconArrowUpRight} alt="" />
                       </span>
@@ -587,9 +588,9 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
 
                     <div className="cal-inspector-items" data-node-id="21:443">
                       <div className="cal-inspector-items__head" data-node-id="21:444">
-                        <span className="cal-inspector-items__label">Accomplished</span>
+                        <span className="cal-inspector-items__label">{t('Accomplished')}</span>
                         <span className="cal-inspector-items__pts">
-                          {selectedLog.total_score.toFixed(1)} pts
+                          {pts(selectedLog.total_score)}
                         </span>
                       </div>
                       {dayChange}
@@ -605,14 +606,14 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                       <div className="cal-inspector-top">
                         <span className="cal-inspector-date">{formatInspectorDate(cell.date)}</span>
                         <span className="meta-mono">
-                          {cell.is_today ? 'TODAY' : cell.is_future ? 'UPCOMING' : 'UNLOGGED'}
+                          {cell.is_today ? t('TODAY') : cell.is_future ? t('UPCOMING') : t('UNLOGGED')}
                         </span>
                       </div>
-                      <h2 className="cal-inspector-title">No brain-dump logged</h2>
+                      <h2 className="cal-inspector-title">{t('No brain-dump logged')}</h2>
                       <p className="cal-inspector-excerpt">
                         {cell.is_future
-                          ? 'Folio never asks you to plan future tasks — come back in the evening to log what you actually did.'
-                          : 'Missed days never break your archive or lower your week’s average. You can still backfill an evening entry anytime.'}
+                          ? t('Folio never asks you to plan future tasks — come back in the evening to log what you actually did.')
+                          : t('Missed days never break your archive or lower your week’s average. You can still backfill an evening entry anytime.')}
                       </p>
                       {!cell.is_future && (
                         <button
@@ -620,7 +621,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                           className="cal-open-article-btn"
                           onClick={() => onNavigate(`/app?date=${cell.date}`)}
                         >
-                          <span>Write evening dump for {formatInspectorDate(cell.date)} →</span>
+                          <span>{t('Write evening dump for {date} →', { date: formatInspectorDate(cell.date) })}</span>
                         </button>
                       )}
                       {weekBox}
@@ -637,9 +638,9 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
               data-node-id="23:90"
             >
               <div className="cal-mobile-dow" data-node-id="23:105">
-                {MOBILE_DOW.map((d, i) => (
-                  <span key={i} className="cal-mobile-dow__cell">
-                    {d}
+                {DESKTOP_DOW.map((dow) => (
+                  <span key={dow} className="cal-mobile-dow__cell">
+                    {t(dow)[0]}
                   </span>
                 ))}
               </div>
@@ -656,7 +657,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                           wk.logged_days > 0 ? 'has-score' : ''
                         }`}
                       >
-                        {wk.scored_days > 0 && `${wk.avg_pts_per_day.toFixed(1)} pts/day`}
+                        {wk.scored_days > 0 && t('{n} pts/day', { n: num(wk.avg_pts_per_day) })}
                         {wk.comparison && ` · ${amount(wk.comparison)}`}
                       </span>
                       <div className="cal-mobile-days-row">
@@ -677,7 +678,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                               <span className="cal-mobile-day__num">{d.day}</span>
                               {d.log && (
                                 <span className="cal-mobile-day__pts">
-                                  {d.log.total_score.toFixed(1)}
+                                  {num(d.log.total_score)}
                                 </span>
                               )}
                             </button>
@@ -714,7 +715,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                     <>
                       <h2 className="cal-inspector-title">{selectedLog.day_title}</h2>
                       <p className="cal-day-change">
-                        {selectedLog.total_score.toFixed(1)} pts
+                        {pts(selectedLog.total_score)}
                         {selectedLog.comparison &&
                           ` · ${dayShort(selectedLog.comparison, cell.date)}`}
                       </p>
@@ -730,7 +731,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                         className="cal-open-article-btn"
                         onClick={() => onNavigate(`/app/articles/${selectedLog.id}`)}
                       >
-                        <span>Open article page</span>
+                        <span>{t('Open article page')}</span>
                         <span className="asset-box asset-box--15" aria-hidden="true">
                           <img src={iconArrowUpRight} alt="" />
                         </span>
@@ -738,10 +739,10 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                     </>
                   ) : (
                     <>
-                      <h2 className="cal-inspector-title">No entry logged</h2>
+                      <h2 className="cal-inspector-title">{t('No entry logged')}</h2>
                       {cell.is_future ? (
                         <p className="cal-inspector-excerpt">
-                          Come back in the evening to log what you actually did.
+                          {t('Come back in the evening to log what you actually did.')}
                         </p>
                       ) : (
                         <button
@@ -749,7 +750,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                           className="cal-open-article-btn"
                           onClick={() => onNavigate(`/app?date=${cell.date}`)}
                         >
-                          <span>Write evening dump →</span>
+                          <span>{t('Write evening dump →')}</span>
                         </button>
                       )}
                       {week && week.scored_days > 0 && weekBox}
@@ -764,11 +765,11 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
 
       <Modal
         open={allOpen}
-        title="Accomplished"
+        title={t('Accomplished')}
         onClose={() => setAllOpen(false)}
         actions={
           <button type="button" className="onb-continue-btn" onClick={() => setAllOpen(false)}>
-            Done
+            {t('Done')}
           </button>
         }
       >

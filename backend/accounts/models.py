@@ -26,6 +26,13 @@ class User(AbstractUser):
         max_length=64,
         default="Europe/Kyiv",
     )
+    language = models.CharField(
+        max_length=2,
+        blank=True,
+        default="",
+        choices=[("en", "English"), ("uk", "Українська")],
+        help_text="Language of the interface and of emails; empty follows the browser.",
+    )
     llm_provider = models.CharField(
         max_length=24,
         choices=LLMProvider.choices,

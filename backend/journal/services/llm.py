@@ -4,6 +4,7 @@ import json
 import re
 from typing import Any
 
+from accounts.texts import tr
 from journal.models import Pillar, Project
 from journal.services import providers
 from journal.services.project_items import active_projects, match_project
@@ -143,7 +144,7 @@ def _clean_task_title(clause: str) -> str:
     title = clause.strip(" .,;\"'“”")
     title = re.sub(r"^(?:today\s+i|i\s+also|i\s+just|i|сьогодні\s+я|я)\s+", "", title, flags=re.IGNORECASE)
     if not title:
-        return "Completed focused session"
+        return tr("Completed focused session")
     title = title[0].upper() + title[1:]
     if len(title) > 110:
         title = title[:107].rstrip() + "…"
@@ -337,9 +338,9 @@ def _parse_with_ai(
         title = data["day_title"].strip()[:160]
         lead = data["lead_subtitle"].strip()[:320]
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
-        raise providers.ProviderError("The AI model returned an incomplete entry.") from exc
+        raise providers.ProviderError(tr("The AI model returned an incomplete entry.")) from exc
     if not blocks or not title:
-        raise providers.ProviderError("The AI model returned an incomplete entry.")
+        raise providers.ProviderError(tr("The AI model returned an incomplete entry."))
     return {
         "day_title": title,
         "lead_subtitle": lead,
@@ -365,7 +366,7 @@ def synthesize_daily_dump(
         try:
             return _parse_with_ai(user, raw_brain_dump, pillars, projects, listed or [])
         except providers.ProviderError as exc:
-            notice = f"{exc} This entry was structured without AI."
+            notice = f"{exc} {tr('This entry was structured without AI.')}"
     return {**_parse_with_rules(raw_brain_dump, pillars, projects), "notice": notice}
 
 
@@ -406,9 +407,9 @@ def _changelog_with_ai(user, project_name: str, raw_notes: str, version: str) ->
         ]
         title, summary = data["title"].strip()[:200], data["summary"].strip()
     except (KeyError, TypeError, AttributeError) as exc:
-        raise providers.ProviderError("The AI model returned an incomplete changelog.") from exc
+        raise providers.ProviderError(tr("The AI model returned an incomplete changelog.")) from exc
     if not sections or not title:
-        raise providers.ProviderError("The AI model returned an incomplete changelog.")
+        raise providers.ProviderError(tr("The AI model returned an incomplete changelog."))
     return {"title": title, "summary": summary, "sections": sections, "source": user.llm_provider}
 
 
@@ -424,6 +425,6 @@ def synthesize_project_changelog(user, project_name: str, raw_notes: str, versio
         try:
             result = _changelog_with_ai(user, project_name, raw_notes, version_or_tag)
         except providers.ProviderError as exc:
-            notice = f"{exc} This update was structured without AI."
+            notice = f"{exc} {tr('This update was structured without AI.')}"
     result = result or _changelog_with_rules(raw_notes)
     return {**result, "content_markdown": sections_to_markdown(result["sections"]), "notice": notice}

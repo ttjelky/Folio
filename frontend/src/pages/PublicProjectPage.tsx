@@ -6,6 +6,7 @@ import { LoadError, PageSkeleton } from '../components/PageState'
 import { PhotoGrid } from '../components/Photos'
 import { formatDate } from '../lib/dates'
 import { ApiError, fetchPublicProject, type PublicProject } from '../lib/folioApi'
+import { t } from '../lib/i18n'
 
 /** What a visitor with the link sees: the published updates of one project. */
 export default function PublicProjectPage({ token }: { token: string }) {
@@ -24,7 +25,7 @@ export default function PublicProjectPage({ token }: { token: string }) {
       .catch((err) => {
         if (controller.signal.aborted) return
         setError({
-          message: err instanceof Error ? err.message : 'Please try again.',
+          message: err instanceof Error ? err.message : t('Please try again.'),
           isGone: err instanceof ApiError && err.status === 404,
         })
       })
@@ -36,8 +37,8 @@ export default function PublicProjectPage({ token }: { token: string }) {
       <main className="public-page__main">
         {error?.isGone ? (
           <header>
-            <h1 className="log-page-title">This page is closed</h1>
-            <p className="proj-hero-card__desc">Its owner no longer shares it, or the link is incomplete.</p>
+            <h1 className="log-page-title">{t('This page is closed')}</h1>
+            <p className="proj-hero-card__desc">{t('Its owner no longer shares it, or the link is incomplete.')}</p>
           </header>
         ) : error ? (
           <LoadError message={error.message} onRetry={() => setAttempt((n) => n + 1)} />
@@ -49,7 +50,7 @@ export default function PublicProjectPage({ token }: { token: string }) {
               <h1 className="log-page-title">{project.name}</h1>
               {project.description && <p className="proj-hero-card__desc">{project.description}</p>}
             </header>
-            {project.changelogs.length === 0 && <p className="proj-changelogs-empty">No updates yet.</p>}
+            {project.changelogs.length === 0 && <p className="proj-changelogs-empty">{t('No updates yet.')}</p>}
             {project.changelogs.map((update) => (
               <article key={update.id} className="public-update">
                 <p className="public-update__meta">
@@ -66,7 +67,7 @@ export default function PublicProjectPage({ token }: { token: string }) {
         )}
       </main>
       <a href="/" className="public-page__mark">
-        <img src={folioIcon} alt="" width="18" height="18" /> Made with Folio
+        <img src={folioIcon} alt="" width="18" height="18" /> {t('Made with Folio')}
       </a>
     </div>
   )

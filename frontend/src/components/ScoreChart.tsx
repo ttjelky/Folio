@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerE
 
 import { formatDate, formatShortDate, shiftIso, todayIso } from '../lib/dates'
 import type { LogsArchiveResponse } from '../lib/folioApi'
+import { num, pts, t } from '../lib/i18n'
 import { dayShort } from '../lib/score'
 
 type Point = LogsArchiveResponse['chart_points'][number]
@@ -112,7 +113,7 @@ export function ScoreChart({ points, onOpen }: ScoreChartProps) {
             height={HEIGHT}
             role="application"
             tabIndex={0}
-            aria-label="Daily scores. Use the left and right arrow keys to move between days, Enter to open one."
+            aria-label={t('Daily scores. Use the left and right arrow keys to move between days, Enter to open one.')}
             onPointerMove={handlePointer}
             onPointerDown={handlePointer}
             onPointerLeave={() => setActiveIndex(null)}
@@ -167,25 +168,29 @@ export function ScoreChart({ points, onOpen }: ScoreChartProps) {
           >
             <span className="score-chart__tip-date">
               {formatDate(active.date, { weekday: 'short', month: 'short', day: 'numeric' })}
-              {active.day_type !== 'normal' && ` · ${active.day_type} day`}
+              {active.day_type !== 'normal' && ` · ${active.day_type === 'rest' ? t('Rest day') : t('Sick day')}`}
             </span>
-            <strong>{active.day_title || 'Evening Entry'}</strong>
+            <strong>{active.day_title || t('Evening Entry')}</strong>
             <span>
-              {active.total_score.toFixed(1)} pts
-              {active.baseline_score > 0 && ` · usual ${active.baseline_score.toFixed(1)}`}
+              {pts(active.total_score)}
+              {active.baseline_score > 0 && ` · ${t('usual {n}', { n: num(active.baseline_score) })}`}
             </span>
             {active.comparison && <span>{dayShort(active.comparison, active.date)}</span>}
           </div>
         )}
         <p className="visually-hidden" aria-live="polite">
           {active &&
-            `${formatShortDate(active.date)}, ${active.day_title}, ${active.total_score.toFixed(1)} points`}
+            t('{date}, {title}, {n} points', {
+              date: formatShortDate(active.date),
+              title: active.day_title,
+              n: num(active.total_score),
+            })}
         </p>
       </div>
       <div className="trajectory-xaxis score-chart__axis" aria-hidden="true">
         {chart?.ticks.map((iso) => (
           <span key={iso} className={iso === todayIso() ? 'trajectory-xaxis__today' : ''}>
-            {iso === todayIso() ? 'Today' : formatShortDate(iso)}
+            {iso === todayIso() ? t('Today') : formatShortDate(iso)}
           </span>
         ))}
       </div>

@@ -13,6 +13,7 @@ from typing import Any
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
+from accounts.texts import tr
 from journal.models import Project, ProjectChangelog
 
 API = "https://api.github.com"
@@ -37,7 +38,7 @@ def read_repo(raw: str) -> str:
     match = re.match(r"([A-Za-z0-9-]{1,39})/([\w.-]{1,100})(?:/|$)", value)
     name = match[2].removesuffix(".git") if match else ""
     if name in ("", ".", ".."):
-        raise ValidationError("Use an address like github.com/owner/name.")
+        raise ValidationError(tr("Use an address like github.com/owner/name."))
     return f"{match[1]}/{name}"
 
 
@@ -60,12 +61,12 @@ def _get(user, path: str, **params: Any) -> Any:
             404: "GitHub does not show this repository. A private one needs a token in Settings.",
             409: "This repository has no commits yet.",
             429: "GitHub allows no more requests for now. Try again later, or add a token in Settings.",
-        }.get(exc.code, f"GitHub answered with error {exc.code}.")
-        raise GitHubError(reason, exc.code) from exc
+        }.get(exc.code, "GitHub answered with error {code}.")
+        raise GitHubError(tr(reason, code=exc.code), exc.code) from exc
     except OSError as exc:
-        raise GitHubError("GitHub could not be reached. Try again in a moment.") from exc
+        raise GitHubError(tr("GitHub could not be reached. Try again in a moment.")) from exc
     except json.JSONDecodeError as exc:
-        raise GitHubError("GitHub returned an unreadable answer.") from exc
+        raise GitHubError(tr("GitHub returned an unreadable answer.")) from exc
 
 
 def _written_at(update: ProjectChangelog) -> datetime:
@@ -107,4 +108,4 @@ def new_commits(project: Project) -> dict[str, Any]:
             "sha": commits[0]["sha"] if commits else "",
         }
     except (KeyError, TypeError, AttributeError) as exc:
-        raise GitHubError("GitHub returned an unreadable answer.") from exc
+        raise GitHubError(tr("GitHub returned an unreadable answer.")) from exc

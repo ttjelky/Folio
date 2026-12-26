@@ -290,6 +290,8 @@ interface Kept {
   height: number
   gutter: number
   limit: number
+  /** Nothing was moving any more. */
+  still: boolean
 }
 
 // Both outlive the page: things fall once, after the app is loaded, and then just lie there.
@@ -425,8 +427,8 @@ export function createDesk(
     gutter = before.gutter
     show(before.world)
     draw(before.world)
-    // Something may have been in the air.
-    wake()
+    // Things that lay still stay exactly there; the physics would creep them on by a hair.
+    if (!before.still) wake()
     return true
   }
 
@@ -543,12 +545,13 @@ export function createDesk(
       observer.disconnect()
       window.clearTimeout(timer)
       cancelAnimationFrame(raf)
+      const still = raf === 0
       if (world) {
         if (grab) Composite.remove(world.engine.world, grab.link)
         // Left in the middle of the fall: it goes on to the end unseen.
         if (world.frames) land(world)
         const { width, height } = world
-        kept = { world, width, height, gutter, limit }
+        kept = { world, width, height, gutter, limit, still }
       }
       stage.replaceChildren()
       world = null

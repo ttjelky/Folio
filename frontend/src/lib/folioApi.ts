@@ -1,5 +1,6 @@
 import type { FolioUser } from './authApi'
 import { browserTimezone } from './dates'
+import { t } from './i18n'
 import type { Comparison, DayComparison } from './score'
 
 export type PillarTheme = 'eng' | 'study' | 'health' | 'lavender' | 'sun'
@@ -386,7 +387,7 @@ async function apiRequest<T>(
     })
   } catch (err) {
     if (options.signal?.aborted) throw err
-    throw new ApiError('Folio could not reach the server. Check your connection.', 0)
+    throw new ApiError(t('Folio could not reach the server. Check your connection.'), 0)
   }
   if (res.status === 204) {
     return undefined as T
@@ -395,7 +396,7 @@ async function apiRequest<T>(
   if (!res.ok) {
     const code = data && typeof data === 'object' && 'code' in data ? String(data.code) : ''
     const fallback =
-      res.status >= 500 ? 'The Folio server is not responding. Try again in a moment.' : 'That did not work. Please try again.'
+      res.status >= 500 ? t('The Folio server is not responding. Try again in a moment.') : t('That did not work. Please try again.')
     throw new ApiError(res.status >= 500 && !data ? fallback : (firstMessage(data) ?? fallback), res.status, code)
   }
   return data as T
@@ -801,6 +802,7 @@ export async function updateSettings(input: {
   last_name?: string
   email?: string
   timezone_name?: string
+  language?: 'en' | 'uk'
   llm_provider?: 'gemini' | 'openai' | 'anthropic' | 'local'
   llm_model?: string
   llm_api_key?: string

@@ -2,6 +2,7 @@ import { useState, type ReactNode, type RefObject } from 'react'
 
 import iconStampCheck from '../assets/figma/icon-stamp-check.svg'
 import type { ChecklistItem, DailyLog } from '../lib/folioApi'
+import { t, times } from '../lib/i18n'
 import { resolvePhotoSrc } from '../lib/photos'
 import { dayShort } from '../lib/score'
 import { ActionMenu } from './ActionMenu'
@@ -64,16 +65,16 @@ function DoneRow({ item, onToggle, onEdit, onRemove }: DoneRowProps) {
           <img src={getPillarGlyphSrc(item.pillar_theme)} alt="" />
           <span>
             {item.pillar_name}
-            <span className="pillar-weight"> {item.pillar_weight.toFixed(1)}x</span>
+            <span className="pillar-weight"> {times(item.pillar_weight)}</span>
             {item.project_name && ` · ${item.project_name}`}
           </span>
         </span>
       </label>
       <ActionMenu
-        label={`Actions for ${item.title}`}
+        label={t('Actions for {name}', { name: item.title })}
         actions={[
-          { label: 'Edit item', onSelect: () => onEdit(item) },
-          { label: 'Remove', danger: true, onSelect: () => onRemove(item) },
+          { label: t('Edit item'), onSelect: () => onEdit(item) },
+          { label: t('Remove'), danger: true, onSelect: () => onRemove(item) },
         ]}
       />
     </li>
@@ -147,7 +148,7 @@ export function DumpFilled({
                     onNavigate(articlePath)
                   }}
                 >
-                  {log.day_title || 'Evening Entry'}
+                  {log.day_title || t('Evening Entry')}
                 </a>
               </h2>
               <p className="today-article__excerpt">{log.excerpt}</p>
@@ -156,14 +157,14 @@ export function DumpFilled({
           </div>
           <div className="today-card__foot">
             <button type="button" className="soft-btn" onClick={() => onNavigate(articlePath)}>
-              Read article
+              {t('Read article')}
             </button>
             <button
               type="button"
               className="text-btn"
               onClick={() => onNavigate(`/app/editor/${log.id}`)}
             >
-              Edit
+              {t('Edit')}
             </button>
           </div>
         </article>
@@ -171,12 +172,12 @@ export function DumpFilled({
         <section className="today-card" aria-labelledby="accomplished-title">
           <div className="today-card__head">
             <h2 className="done-title" id="accomplished-title">
-              Accomplished
+              {t('Accomplished')}
             </h2>
             <span
               className="done-score"
             >
-              <AnimatedNumber value={score} /> pts
+              <AnimatedNumber value={score} /> {t('pts')}
               {log.comparison && ` · ${dayShort(log.comparison, log.date)}`}
             </span>
           </div>
@@ -199,13 +200,13 @@ export function DumpFilled({
                     aria-haspopup="dialog"
                     onClick={() => setAllOpen(true)}
                   >
-                    Show all {log.items.length}
+                    {t('Show all {n}', { n: log.items.length })}
                   </button>
                 </li>
               )}
             </ul>
           ) : (
-            <p className="today-list__empty">Nothing on the list yet.</p>
+            <p className="today-list__empty">{t('Nothing on the list yet.')}</p>
           )}
           <div className="today-card__foot">
             <button type="button" className="solid-btn" disabled={syncing} onClick={onSync}>
@@ -219,7 +220,7 @@ export function DumpFilled({
               {calendarLabel}
             </button>
             <button type="button" className="text-btn" onClick={onAddItem}>
-              Add item
+              {t('Add item')}
             </button>
           </div>
         </section>
@@ -227,11 +228,11 @@ export function DumpFilled({
 
       <Modal
         open={allOpen}
-        title="Accomplished"
+        title={t('Accomplished')}
         onClose={() => setAllOpen(false)}
         actions={
           <button type="button" className="onb-continue-btn" onClick={() => setAllOpen(false)}>
-            Done
+            {t('Done')}
           </button>
         }
       >

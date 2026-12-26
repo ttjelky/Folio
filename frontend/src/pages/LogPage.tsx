@@ -23,6 +23,7 @@ import {
   type LogsArchiveResponse,
   type Pillar,
 } from '../lib/folioApi'
+import { entryNumber, many, minutes, num, pts, t } from '../lib/i18n'
 import { dayShort, weekShort } from '../lib/score'
 
 interface LogPageProps {
@@ -37,12 +38,14 @@ const RANGES = [
 ] as const
 
 function formatSinceDate(firstIso: string | null): string {
-  if (!firstIso) return 'No entries yet'
-  return `Since ${formatDate(firstIso, { month: 'short', day: 'numeric', year: 'numeric' })}`
+  if (!firstIso) return t('No entries yet')
+  return t('Since {date}', {
+    date: formatDate(firstIso, { month: 'short', day: 'numeric', year: 'numeric' }),
+  })
 }
 
-function formatRowEyebrow(iso: string, entryNumber: number): string {
-  return `${formatDate(iso, { weekday: 'long' }).toUpperCase()} · ENTRY #${String(entryNumber).padStart(3, '0')}`
+function formatRowEyebrow(iso: string, entry: number): string {
+  return `${formatDate(iso, { weekday: 'long' }).toUpperCase()} · ${t('ENTRY #{n}', { n: entryNumber(entry) })}`
 }
 
 function formatMonthGroupKey(iso: string): string {
@@ -99,7 +102,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
       setAnswer(res)
       if (res.notice) toast(res.notice, 'info')
     } catch (err) {
-      if (!signal.aborted) toastError(err, 'Unable to answer this question.')
+      if (!signal.aborted) toastError(err, t('Unable to answer this question.'))
     } finally {
       if (!signal.aborted) setAsking(false)
     }
@@ -132,7 +135,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
       })
       .catch((err) => {
         if (!controller.signal.aborted) {
-          setLoadError(err instanceof Error ? err.message : 'Please try again.')
+          setLoadError(err instanceof Error ? err.message : t('Please try again.'))
         }
       })
       .finally(() => {
@@ -160,7 +163,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
         (prev) => prev && { ...prev, logs: [...prev.logs, ...page.logs], next_before: page.next_before },
       )
     } catch (err) {
-      if (!signal.aborted) toastError(err, 'Unable to load earlier days.')
+      if (!signal.aborted) toastError(err, t('Unable to load earlier days.'))
     } finally {
       if (!signal.aborted) setLoadingEarlier(false)
     }
@@ -192,9 +195,9 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
       onUserUpdated(res.user)
       setPillars(res.pillars)
       reload()
-      toast('Sample days added. You can remove them in Settings.')
+      toast(t('Sample days added. You can remove them in Settings.'))
     } catch (err) {
-      toastError(err, 'Unable to load the sample notebook.')
+      toastError(err, t('Unable to load the sample notebook.'))
     } finally {
       setSeeding(false)
     }
@@ -235,11 +238,11 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
       <div className="log-header-bar" data-node-id="31:94">
         <div className="log-title-group" data-node-id="31:95">
           <h1 className="log-page-title" data-node-id="31:96">
-            Log
+            {t('Log')}
           </h1>
           {summary && (
             <span className="log-meta-pill" data-node-id="31:97">
-              {summary.total_dumps} {summary.total_dumps === 1 ? 'dump' : 'dumps'}
+              {many(summary.total_dumps, '{n} dump', '{n} dumps')}
             </span>
           )}
         </div>
@@ -255,14 +258,14 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
               <img src={iconSearch} alt="" />
             </span>
             <label className="visually-hidden" htmlFor="log-archive-search">
-              Search your days, or ask a question
+              {t('Search your days, or ask a question')}
             </label>
             <input
               id="log-archive-search"
               type="search"
               name="q"
               className="log-search-input"
-              placeholder="Search, or ask a question?"
+              placeholder={t('Search, or ask a question?')}
               autoComplete="off"
               spellCheck={false}
               value={searchQuery}
@@ -270,12 +273,12 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
             />
             {isQuestion && !answer && (
               <button type="submit" className="text-btn" disabled={asking}>
-                {asking ? 'Asking…' : 'Ask'}
+                {asking ? t('Asking…') : t('Ask')}
               </button>
             )}
           </form>
 
-          <div className="log-filter-pills" role="group" aria-label="Filter by Focus Pillar">
+          <div className="log-filter-pills" role="group" aria-label={t('Filter by Focus Pillar')}>
             <button
               type="button"
               aria-pressed={selectedPillar === 'all'}
@@ -283,7 +286,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
               onClick={() => setSelectedPillar('all')}
               data-node-id="31:105"
             >
-              All
+              {t('All')}
             </button>
 
             {pillars.map((p) => {
@@ -317,25 +320,25 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
         <section className="log-overview-row" data-node-id="31:119">
           <div className="trajectory-card" data-node-id="31:120">
             <div className="trajectory-card__header" data-node-id="31:121">
-              <h2 className="trajectory-card__title">Daily Score</h2>
+              <h2 className="trajectory-card__title">{t('Daily Score')}</h2>
 
               <div className="trajectory-card__controls" data-node-id="31:125">
                 {archive.chart_points.some((point) => point.baseline_score > 0) && (
                   <span className="trajectory-legend trajectory-legend--baseline">
                     <span className="trajectory-legend__line trajectory-legend__line--green" />
-                    <span>Your usual</span>
+                    <span>{t('Your usual')}</span>
                   </span>
                 )}
 
                 <span className="trajectory-legend">
                   <span className="trajectory-legend__line trajectory-legend__line--ink" />
-                  <span>Daily score</span>
+                  <span>{t('Daily score')}</span>
                 </span>
 
                 <Segmented
-                  label="Chart period"
+                  label={t('Chart period')}
                   value={range}
-                  options={[...RANGES]}
+                  options={RANGES.map(({ value, label }) => ({ value, label: t(label) }))}
                   onChange={setRange}
                 />
               </div>
@@ -345,8 +348,8 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
               <div className="trajectory-chart-empty">
                 <span>
                   {isFiltered
-                    ? 'No matching days in this period.'
-                    : 'Your daily scores will appear here after your first dump.'}
+                    ? t('No matching days in this period.')
+                    : t('Your daily scores will appear here after your first dump.')}
                 </span>
               </div>
             ) : (
@@ -361,9 +364,9 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
           <div className="progress-kpi-card" data-node-id="31:156">
             {summary.baseline_score <= 0 ? (
               <div className="kpi-black-tile kpi-black-tile--calibrating" data-node-id="47:125">
-                <span className="kpi-black-tile__eyebrow">LEARNING YOUR PACE</span>
+                <span className="kpi-black-tile__eyebrow">{t('LEARNING YOUR PACE')}</span>
                 <span className="kpi-black-tile__value">
-                  {summary.calibration_days} / 7 days
+                  {t('{n} / 7 days', { n: summary.calibration_days })}
                 </span>
                 <div className="calibration-track" aria-hidden="true">
                   <div
@@ -374,29 +377,29 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                   />
                 </div>
                 <p className="kpi-black-tile__sub">
-                  Your usual level appears after 7 scored days
+                  {t('Your usual level appears after 7 scored days')}
                 </p>
               </div>
             ) : (
               <div className="kpi-black-tile" data-node-id="47:92">
-                <span className="kpi-black-tile__eyebrow">YOUR USUAL</span>
+                <span className="kpi-black-tile__eyebrow">{t('YOUR USUAL')}</span>
                 <div className="kpi-black-tile__row">
                   <span className="kpi-black-tile__value">
-                    {summary.baseline_score.toFixed(1)}
+                    {num(summary.baseline_score)}
                   </span>
-                  <span className="kpi-black-tile__unit">pts/day</span>
+                  <span className="kpi-black-tile__unit">{t('pts/day')}</span>
                 </div>
-                <p className="kpi-black-tile__sub">Average of 7 scored days before today</p>
+                <p className="kpi-black-tile__sub">{t('Average of 7 scored days before today')}</p>
               </div>
             )}
 
             <div className="kpi-light-tile">
-              <span className="kpi-light-tile__eyebrow">THIS WEEK</span>
+              <span className="kpi-light-tile__eyebrow">{t('THIS WEEK')}</span>
               <span className="kpi-light-tile__value">
                 {summary.this_week.scored_days > 0
-                  ? summary.this_week.avg_pts_per_day.toFixed(1)
+                  ? num(summary.this_week.avg_pts_per_day)
                   : '—'}
-                <span className="kpi-light-tile__unit"> pts/day</span>
+                <span className="kpi-light-tile__unit"> {t('pts/day')}</span>
               </span>
               <p
                 className={`kpi-light-tile__sub ${summary.this_week.comparison ? '' : 'phone-hide'}`}
@@ -404,8 +407,8 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                 {summary.this_week.comparison
                   ? weekShort(summary.this_week.comparison, true)
                   : summary.this_week.scored_days > 0
-                    ? 'Compared after 3 scored days in both weeks'
-                    : 'No scored days yet'}
+                    ? t('Compared after 3 scored days in both weeks')
+                    : t('No scored days yet')}
               </p>
               {summary.this_week.scored_days > 0 && (
                 <button
@@ -414,13 +417,13 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                   aria-haspopup="dialog"
                   onClick={() => openWeek(todayIso())}
                 >
-                  Look back
+                  {t('Look back')}
                 </button>
               )}
             </div>
 
             <div className="kpi-light-tile" data-node-id="47:98">
-              <span className="kpi-light-tile__eyebrow">DAYS LOGGED</span>
+              <span className="kpi-light-tile__eyebrow">{t('DAYS LOGGED')}</span>
               <span className="kpi-light-tile__value">{summary.total_dumps}</span>
               <p className="kpi-light-tile__sub">
                 {formatSinceDate(summary.first_log_date)}
@@ -432,7 +435,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                   aria-haspopup="dialog"
                   onClick={() => openYear(Number((archive.logs[0]?.date ?? todayIso()).slice(0, 4)))}
                 >
-                  Your year
+                  {t('Your year')}
                 </button>
               )}
             </div>
@@ -448,17 +451,17 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
       ) : answer && groupedByMonth.length === 0 ? null : groupedByMonth.length === 0 ? (
         <section className="empty-archive-card" data-node-id="47:142">
           <p className="eyebrow-mono">
-            {isFiltered ? 'NO MATCHING ENTRIES' : 'EMPTY ARCHIVE'}
+            {isFiltered ? t('NO MATCHING ENTRIES') : t('EMPTY ARCHIVE')}
           </p>
           <h2 className="empty-archive-card__title">
             {isFiltered
-              ? 'No dumps matched your filter'
-              : 'Your archive starts tonight'}
+              ? t('No dumps matched your filter')
+              : t('Your archive starts tonight')}
           </h2>
           <p className="empty-archive-card__copy">
             {isFiltered
-              ? 'Try clearing the search query or switching back to All Focus Pillars.'
-              : 'Write your first evening brain-dump. Folio turns it into a readable article and tracks your natural pace over time.'}
+              ? t('Try clearing the search query or switching back to All Focus Pillars.')
+              : t('Write your first evening brain-dump. Folio turns it into a readable article and tracks your natural pace over time.')}
           </p>
           <div className="empty-archive-card__actions">
             {isFiltered ? (
@@ -470,7 +473,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                   setSelectedPillar('all')
                 }}
               >
-                Clear filters
+                {t('Clear filters')}
               </button>
             ) : (
               <>
@@ -480,7 +483,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                   onClick={() => onNavigate('/app')}
                   data-node-id="47:146"
                 >
-                  Write tonight&apos;s dump →
+                  {t('Write tonight’s dump →')}
                 </button>
                 <button
                   type="button"
@@ -488,7 +491,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                   disabled={seeding}
                   onClick={() => void handleLoadSample()}
                 >
-                  {seeding ? 'Loading…' : 'Load 20 sample days'}
+                  {seeding ? t('Loading…') : t('Load 20 sample days')}
                 </button>
               </>
             )}
@@ -503,8 +506,10 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
             <section key={group.monthLabel} className="log-month-group">
               <div className="log-month-header" data-node-id="31:175">
                 <span>
-                  {group.monthLabel} · {group.items.length} {!answer && 'LOGGED '}
-                  {group.items.length === 1 ? 'DAY' : 'DAYS'}
+                  {group.monthLabel} · {' '}
+                  {answer
+                    ? many(group.items.length, '{n} DAY', '{n} DAYS')
+                    : many(group.items.length, '{n} LOGGED DAY', '{n} LOGGED DAYS')}
                 </span>
               </div>
 
@@ -528,15 +533,15 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                           {formatShortDate(entry.date).toUpperCase()}
                         </span>
                         <span className="archive-score-box__pts">
-                          {entry.total_score.toFixed(1)} pts
+                          {pts(entry.total_score)}
                         </span>
                         <span className="archive-score-box__pace">
                           {entry.comparison
                             ? dayShort(entry.comparison, entry.date)
                             : entry.day_type === 'normal'
                               ? entry.total_score > 0
-                                ? 'First day'
-                                : 'No points'
+                                ? t('First day')
+                                : t('No points')
                               : entry.pace.short_label}
                         </span>
                       </div>
@@ -554,9 +559,9 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                               onNavigate(`/app/articles/${entry.id}`)
                             }}
                           >
-                            {entry.day_title || 'Evening Entry'}
+                            {entry.day_title || t('Evening Entry')}
                           </a>
-                          {entry.is_sample && <span className="sample-tag">Sample</span>}
+                          {entry.is_sample && <span className="sample-tag">{t('Sample')}</span>}
                         </h3>
                         <p className="archive-entry-excerpt">{entry.excerpt}</p>
 
@@ -571,30 +576,29 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                             />
                           ))}
                           <span className="archive-entry-counts">
-                            · {entry.items.length}{' '}
-                            {entry.items.length === 1 ? 'item' : 'items'}
+                            · {many(entry.items.length, '{n} item', '{n} items')}
                             {entry.total_duration_mins > 0
-                              ? ` · ${entry.total_duration_mins}m`
+                              ? ` · ${minutes(entry.total_duration_mins)}`
                               : ''}
                           </span>
                         </div>
                       </div>
 
                       <span className="archive-read-btn" aria-hidden="true" data-node-id="31:202">
-                        <span>Read article</span>
+                        <span>{t('Read article')}</span>
                         <span className="asset-box asset-box--14">
                           <img src={iconArrowUpRight} alt="" />
                         </span>
                       </span>
                       <ActionMenu
-                        label={`Actions for ${entry.day_title || 'this entry'}`}
+                        label={t('Actions for {name}', { name: entry.day_title || t('this entry') })}
                         actions={[
                           {
-                            label: 'Edit article',
+                            label: t('Edit article'),
                             onSelect: () => onNavigate(`/app/editor/${entry.id}`),
                           },
                           {
-                            label: 'Delete entry',
+                            label: t('Delete entry'),
                             danger: true,
                             onSelect: () => void handleDelete(entry),
                           },
@@ -614,7 +618,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
               disabled={loadingEarlier}
               onClick={() => void showEarlier()}
             >
-              {loadingEarlier ? 'Loading…' : 'Show earlier days'}
+              {loadingEarlier ? t('Loading…') : t('Show earlier days')}
             </button>
           )}
         </div>

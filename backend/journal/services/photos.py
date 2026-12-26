@@ -9,6 +9,7 @@ from typing import Any
 
 from rest_framework.exceptions import ValidationError
 
+from accounts.texts import tr, tr_many
 from journal.models import ChangelogPhoto, ProjectChangelog
 
 MAX_PHOTOS = 4
@@ -21,7 +22,7 @@ def read_photos(raw: Any) -> list[bytes | uuid.UUID]:
     if not isinstance(raw, list):
         return []
     if len(raw) > MAX_PHOTOS:
-        raise ValidationError({"detail": f"An update can have up to {MAX_PHOTOS} photos."})
+        raise ValidationError({"detail": tr_many(MAX_PHOTOS, "An update can have one photo.", "An update can have up to {n} photos.")})
     photos: list[bytes | uuid.UUID] = []
     for value in raw:
         value = str(value)
@@ -31,9 +32,9 @@ def read_photos(raw: Any) -> list[bytes | uuid.UUID]:
                 continue
             data = base64.b64decode(value.removeprefix(PREFIX), validate=True)
         except (ValueError, binascii.Error) as exc:
-            raise ValidationError({"detail": "This photo could not be read."}) from exc
+            raise ValidationError({"detail": tr("This photo could not be read.")}) from exc
         if not data.startswith(b"\xff\xd8\xff") or len(data) > MAX_BYTES:
-            raise ValidationError({"detail": "This photo could not be read or is too large."})
+            raise ValidationError({"detail": tr("This photo could not be read or is too large.")})
         photos.append(data)
     return photos
 

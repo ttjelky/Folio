@@ -12,6 +12,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
+from accounts.texts import tr
 from journal.models import ChangelogPhoto, DayNote, Project
 from journal.serializers import (
     ArchiveLogSerializer,
@@ -67,7 +68,7 @@ def day_notes_view(request):
         return Response({"notes": DayNoteSerializer(notes, many=True).data})
     text = str(request.data.get("text", "")).strip()
     if not text:
-        return Response({"detail": "Write something first."}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"detail": tr("Write something first.")}, status=status.HTTP_400_BAD_REQUEST)
     note = DayNote.objects.create(user=request.user, date=_parse_iso_date(request.data.get("date")), text=text)
     return Response(DayNoteSerializer(note).data, status=status.HTTP_201_CREATED)
 
@@ -102,7 +103,7 @@ def look_back_view(request):
 def ask_view(request):
     question = str(request.data.get("question", "")).strip()[:500]
     if not question:
-        return Response({"detail": "Write a question first."}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"detail": tr("Write a question first.")}, status=status.HTTP_400_BAD_REQUEST)
     result = ask_archive(request.user, question, timezone.localdate())
     return Response({**result, "logs": ArchiveLogSerializer(result["logs"], many=True).data})
 
@@ -123,7 +124,7 @@ def import_view(request):
     upload = request.FILES.get("file")
     if not upload or upload.size > MAX_FILE_BYTES:
         return Response(
-            {"detail": "Choose the zip file that Folio gave you."}, status=status.HTTP_400_BAD_REQUEST
+            {"detail": tr("Choose the zip file that Folio gave you.")}, status=status.HTTP_400_BAD_REQUEST
         )
     try:
         return Response(read_backup(request.user, upload))
@@ -136,7 +137,7 @@ def import_view(request):
 def project_commits_view(request, pk: int):
     project = get_object_or_404(Project.objects.select_related("user"), pk=pk, user=request.user)
     if not project.github_repo:
-        return Response({"detail": "Add a GitHub repository to this project first."}, status=status.HTTP_409_CONFLICT)
+        return Response({"detail": tr("Add a GitHub repository to this project first.")}, status=status.HTTP_409_CONFLICT)
     try:
         return Response(new_commits(project))
     except GitHubError as exc:

@@ -9,6 +9,7 @@ from typing import Any
 from django.utils import timezone
 
 from accounts import google
+from accounts.texts import number, short_date, tr
 from journal.models import DailyLog
 
 CALENDAR_SUMMARY = "Folio — Daily Log"
@@ -23,13 +24,13 @@ def create_calendar(user) -> None:
         "POST",
         API,
         {
-            "summary": CALENDAR_SUMMARY,
-            "description": "What you actually did, day by day. Synced from Folio.",
+            "summary": tr(CALENDAR_SUMMARY),
+            "description": tr("What you actually did, day by day. Synced from Folio."),
             "timeZone": user.timezone_name or "UTC",
         },
     )
     if not data.get("id"):
-        raise google.GoogleError("Google did not create the calendar.")
+        raise google.GoogleError(tr("Google did not create the calendar."))
     user.google_calendar_id = data["id"]
     user.save(update_fields=["google_calendar_id"])
     # Event ids belong to the calendar they were created in.
@@ -42,11 +43,11 @@ def _events_url(user, event_id: str = "") -> str:
 
 
 def _build_event(daily_log: DailyLog) -> dict[str, Any]:
-    title = daily_log.day_title or "Evening Log"
-    lines = [f"{daily_log.total_score:.1f} pts"]
+    title = daily_log.day_title or tr("Evening Log")
+    lines = [tr("{n} pts", n=number(daily_log.total_score))]
     if daily_log.delta_percent is not None:
-        before = daily_log.previous_date
-        lines[0] += f" ({daily_log.delta_percent:+.1f}% vs {before.strftime('%b')} {before.day})"
+        change = number(daily_log.delta_percent, "+")
+        lines[0] += f" ({tr('{change}% vs {date}', change=change, date=short_date(daily_log.previous_date))})"
     lines.append("")
     for item in daily_log.items.select_related("pillar"):
         if item.is_completed:
@@ -68,7 +69,7 @@ def sync_daily_log(daily_log: DailyLog) -> None:
     """Creates or updates the day's event. Raises GoogleError and marks nothing if Google fails."""
     user = daily_log.user
     if not user.google_calendar_connected:
-        raise google.GoogleError("Google Calendar is not connected. Connect it in Settings.")
+        raise google.GoogleError(tr("Google Calendar is not connected. Connect it in Settings."))
 
     event = _build_event(daily_log)
     event_id = daily_log.google_event_id

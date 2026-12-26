@@ -8,7 +8,8 @@ from typing import Any
 from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
-from django.utils import timezone
+from django.utils import timezone, translation
+from django.utils.formats import date_format
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import ValidationError
@@ -17,6 +18,7 @@ from rest_framework.response import Response
 
 from accounts import google
 from accounts.serializers import UserSerializer
+from accounts.texts import is_ukrainian, short_date, tr
 from journal.models import ChecklistItem, DailyLog, DayNote, Pillar, Project, ProjectChangelog, item_points
 from journal.serializers import (
     ChecklistItemSerializer,
@@ -31,6 +33,7 @@ from journal.services.demo import remove_sample_notebook, seed_sample_notebook
 from journal.services.gcal import delete_event, sync_daily_log, sync_outdated_events
 from journal.services.llm import (
     BUILTIN,
+    CHANGELOG_TAGS,
     sections_to_markdown,
     synthesize_daily_dump,
     synthesize_project_changelog,
@@ -60,14 +63,14 @@ def _parse_iso_date(raw: Any) -> date:
     try:
         return datetime.strptime(str(raw).strip()[:10], "%Y-%m-%d").date()
     except ValueError as exc:
-        raise ValidationError({"detail": "Use a date like 2026-12-24."}) from exc
+        raise ValidationError({"detail": tr("Use a date like 2026-12-24.")}) from exc
 
 
 def _parse_effort(raw: Any) -> int:
     try:
         return max(1, min(5, int(3 if raw in (None, "") else raw)))
     except (TypeError, ValueError) as exc:
-        raise ValidationError({"detail": "Effort must be a number from 1 to 5."}) from exc
+        raise ValidationError({"detail": tr("Effort must be a number from 1 to 5.")}) from exc
 
 
 def _parse_minutes(raw: Any) -> int | None:
@@ -76,9 +79,9 @@ def _parse_minutes(raw: Any) -> int | None:
     try:
         minutes = int(raw)
     except (TypeError, ValueError, OverflowError) as exc:
-        raise ValidationError({"detail": "Minutes must be a whole number."}) from exc
+        raise ValidationError({"detail": tr("Minutes must be a whole number.")}) from exc
     if minutes > 1440:
-        raise ValidationError({"detail": "A day only has 1440 minutes."})
+        raise ValidationError({"detail": tr("A day only has 1440 minutes.")})
     return minutes if minutes > 0 else None
 
 
@@ -88,7 +91,7 @@ def _find_pillar(user, raw: Any) -> Pillar | None:
     try:
         return Pillar.objects.filter(user=user, pk=int(raw)).first()
     except (TypeError, ValueError) as exc:
-        raise ValidationError({"detail": "Unknown Focus Pillar."}) from exc
+        raise ValidationError({"detail": tr("Unknown Focus Pillar.")}) from exc
 
 
 def _find_project(user, raw: Any) -> Project | None:
@@ -189,7 +192,7 @@ def pillars_bulk_update_view(request):
     incoming = request.data.get("pillars")
     if not isinstance(incoming, list) or len(incoming) == 0:
         return Response(
-            {"detail": "At least one Focus Pillar is required."},
+            {"detail": tr("At least one Focus Pillar is required.")},
             status=status.HTTP_400_BAD_REQUEST,
         )
 
@@ -206,7 +209,7 @@ def pillars_bulk_update_view(request):
             try:
                 weight = max(1.0, min(2.5, round(float(raw.get("weight") or 1.0), 1)))
             except (TypeError, ValueError) as exc:
-                raise ValidationError({"detail": "Weight must be a number from 1.0 to 2.5."}) from exc
+                raise ValidationError({"detail": tr("Weight must be a number from 1.0 to 2.5.")}) from exc
             theme = raw.get("theme") if raw.get("theme") in dict(Pillar.Theme.choices) else Pillar.Theme.ENG
             description = str(raw.get("description", "")).strip()[:220]
             sticker_slug = str(raw.get("sticker_slug", "pixel-cursor")).strip()[:64] or "pixel-cursor"
@@ -250,7 +253,7 @@ def pillar_detail_view(request, pk: int):
     if request.method == "DELETE":
         if Pillar.objects.filter(user=request.user, is_active=True).count() <= 1:
             return Response(
-                {"detail": "Keep at least one active Focus Pillar."},
+                {"detail": tr("Keep at least one active Focus Pillar.")},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         retire_pillars(Pillar.objects.filter(pk=pillar.pk))
@@ -309,7 +312,7 @@ def parse_daily_dump_view(request):
     raw_dump = str(request.data.get("raw_brain_dump", "")).strip()
     if not raw_dump:
         return Response(
-            {"detail": "Write a quick evening brain-dump before parsing."},
+            {"detail": tr("Write a quick evening brain-dump before parsing.")},
             status=status.HTTP_400_BAD_REQUEST,
         )
 
@@ -324,7 +327,7 @@ def parse_daily_dump_view(request):
     if written_by_hand and not request.data.get("overwrite"):
         return Response(
             {
-                "detail": "This day already has an article you wrote yourself. Structuring would replace it.",
+                "detail": tr("This day already has an article you wrote yourself. Structuring would replace it."),
                 "code": "manual_article_exists",
             },
             status=status.HTTP_409_CONFLICT,
@@ -392,7 +395,7 @@ def extract_items_preview_view(request):
         preview_items.append(
             {
                 "pillar_id": p.id if p else None,
-                "pillar_name": p.name if p else "General",
+                "pillar_name": p.name if p else tr("General"),
                 "pillar_theme": p.theme if p else "eng",
                 "pillar_weight": weight,
                 "project_id": item.get("project_id"),
@@ -419,16 +422,17 @@ def polish_manual_article_view(request):
     """Polish manual editor prose into clean editorial blocks via AI."""
     text = str(request.data.get("text", "")).strip()
     if not text:
-        return Response({"detail": "Add some text to polish first."}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"detail": tr("Add some text to polish first.")}, status=status.HTTP_400_BAD_REQUEST)
     pillars = list(
         Pillar.objects.filter(user=request.user, is_active=True).order_by("sort_order", "id")
     ) or ensure_default_pillars(request.user)
     synthesized = synthesize_daily_dump(request.user, text, pillars)
     if synthesized["source"] == BUILTIN:
         # Rules can split text but not edit it, so there is nothing to offer without a working model.
-        reason = synthesized["notice"].split(" This entry")[0] or "Polishing needs an AI model."
+        without_ai = tr("This entry was structured without AI.")
+        reason = synthesized["notice"].removesuffix(without_ai).strip() or tr("Polishing needs an AI model.")
         return Response(
-            {"detail": f"{reason} Check the AI key in Settings."},
+            {"detail": f"{reason} {tr('Check the AI key in Settings.')}"},
             status=status.HTTP_409_CONFLICT,
         )
     return Response(
@@ -459,7 +463,7 @@ def logs_list_create_view(request):
         if authoring_mode not in dict(DailyLog.AuthoringMode.choices):
             authoring_mode = DailyLog.AuthoringMode.MANUAL
 
-        day_title = str(request.data.get("day_title", "")).strip() or "Evening Entry"
+        day_title = str(request.data.get("day_title", "")).strip() or tr("Evening Entry")
         lead_subtitle = str(request.data.get("lead_subtitle", "")).strip()
         raw_brain_dump = str(request.data.get("raw_brain_dump", "")).strip()
         incoming_blocks = request.data.get("article_blocks")
@@ -574,7 +578,7 @@ def logs_list_create_view(request):
         {
             "id": lg.id,
             "date": lg.date.isoformat(),
-            "label": "Today" if lg.date == today else f"{lg.date.strftime('%b')} {lg.date.day}",
+            "label": tr("Today") if lg.date == today else short_date(lg.date),
             "day_title": lg.day_title,
             "day_type": lg.day_type,
             "total_score": round(lg.total_score, 1),
@@ -651,7 +655,7 @@ def log_detail_view(request, pk: int):
         try:
             delete_event(request.user, event_id)
         except google.GoogleError as exc:
-            sync_error = f"{exc} Its event is still in Google Calendar."
+            sync_error = tr("{error} Its event is still in Google Calendar.", error=exc)
         else:
             if request.user.auto_sync_calendar:
                 sync_outdated_events(request.user)
@@ -700,7 +704,7 @@ def regenerate_log_view(request, pk: int):
     daily_log = get_object_or_404(DailyLog, pk=pk, user=request.user)
     source_text = str(request.data.get("raw_brain_dump") or daily_log.raw_brain_dump or daily_log.article_markdown).strip()
     if not source_text:
-        return Response({"detail": "Nothing to regenerate."}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"detail": tr("Nothing to regenerate.")}, status=status.HTTP_400_BAD_REQUEST)
 
     pillars = list(
         Pillar.objects.filter(user=request.user, is_active=True).order_by("sort_order", "id")
@@ -737,7 +741,7 @@ def restore_log_view(request, pk: int):
     daily_log = get_object_or_404(DailyLog, pk=pk, user=request.user)
     if not daily_log.before_regenerate:
         return Response(
-            {"detail": "This entry has changed since, so it cannot be put back."},
+            {"detail": tr("This entry has changed since, so it cannot be put back.")},
             status=status.HTTP_409_CONFLICT,
         )
     with transaction.atomic():
@@ -759,7 +763,7 @@ def append_to_log_view(request, pk: int):
     daily_log = get_object_or_404(DailyLog, pk=pk, user=request.user)
     addition = str(request.data.get("text", "")).strip()
     if not addition:
-        return Response({"detail": "Write what you want to add first."}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"detail": tr("Write what you want to add first.")}, status=status.HTTP_400_BAD_REQUEST)
 
     pillars = list(
         Pillar.objects.filter(user=request.user, is_active=True).order_by("sort_order", "id")
@@ -833,7 +837,7 @@ def sync_log_to_calendar_view(request, pk: int):
     daily_log = get_object_or_404(DailyLog.objects.select_related("user"), pk=pk, user=request.user)
     if not daily_log.user.google_calendar_connected:
         return Response(
-            {"detail": "Connect Google Calendar in Settings first."},
+            {"detail": tr("Connect Google Calendar in Settings first.")},
             status=status.HTTP_409_CONFLICT,
         )
     try:
@@ -857,7 +861,7 @@ def log_items_create_view(request, pk: int):
     pillar = _find_pillar(request.user, request.data.get("pillar_id")) or pillars[0]
     title = str(request.data.get("title", "")).strip()
     if not title:
-        return Response({"detail": "Item title is required."}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"detail": tr("Item title is required.")}, status=status.HTTP_400_BAD_REQUEST)
     effort = _parse_effort(request.data.get("effort"))
     duration_mins = _parse_minutes(request.data.get("duration_mins"))
 
@@ -946,9 +950,9 @@ def calendar_month_view(request):
         year = int(request.query_params.get("year") or today.year)
         month = int(request.query_params.get("month") or today.month)
     except ValueError as exc:
-        raise ValidationError({"detail": "Year and month must be numbers."}) from exc
+        raise ValidationError({"detail": tr("Year and month must be numbers.")}) from exc
     if not (2000 <= year <= 2200 and 1 <= month <= 12):
-        raise ValidationError({"detail": "This month is out of range."})
+        raise ValidationError({"detail": tr("This month is out of range.")})
 
     cal = pycalendar.Calendar(firstweekday=0)  # Monday = 0
     month_weeks: list[list[date]] = cal.monthdatescalendar(year, month)
@@ -994,7 +998,7 @@ def calendar_month_view(request):
                 log_data = {
                     "id": lg.id,
                     "entry_number": lg.entry_number,
-                    "day_title": lg.day_title or "Evening Entry",
+                    "day_title": lg.day_title or tr("Evening Entry"),
                     "day_type": lg.day_type,
                     "total_score": round(lg.total_score, 1),
                     "baseline_score": round(lg.baseline_score, 1),
@@ -1019,10 +1023,12 @@ def calendar_month_view(request):
             )
 
         w_start, w_end = week_dates[0], week_dates[-1]
-        if w_start.month == w_end.month:
-            range_label = f"{w_start.strftime('%b')} {w_start.day} – {w_end.day}"
+        if w_start.month != w_end.month:
+            range_label = f"{short_date(w_start)} – {short_date(w_end)}"
+        elif is_ukrainian():
+            range_label = f"{w_start.day}–{short_date(w_end)}"
         else:
-            range_label = f"{w_start.strftime('%b')} {w_start.day} – {w_end.strftime('%b')} {w_end.day}"
+            range_label = f"{short_date(w_start)} – {w_end.day}"
 
         weeks_payload.append(
             {
@@ -1040,7 +1046,7 @@ def calendar_month_view(request):
         {
             "year": year,
             "month": month,
-            "month_name": date(year, month, 1).strftime("%B %Y"),
+            "month_name": date_format(date(year, month, 1), "F Y"),
             "today": today.isoformat(),
             "weeks": weeks_payload,
         }
@@ -1091,6 +1097,16 @@ def project_detail_view(request, pk: int):
     return Response(ProjectSerializer(project).data)
 
 
+# Words that may start a line; frontend/src/lib/changelogTags.ts knows the same ones.
+TAG_WORDS = {
+    **{tag: tag for tag in CHANGELOG_TAGS},
+    "ДОДАНО": "ADDED",
+    "КРАЩЕ": "IMPROVED",
+    "ВИПРАВЛЕНО": "FIXED",
+    "НОТАТКИ": "NOTES",
+}
+
+
 def _markdown_to_sections(text: str) -> list[dict[str, str]]:
     """Reads '- ADDED: text' lines; an untagged line counts as ADDED."""
     sections = []
@@ -1098,8 +1114,8 @@ def _markdown_to_sections(text: str) -> list[dict[str, str]]:
         cleaned = line.strip(" -•*\t")
         if not cleaned or cleaned.startswith("#"):
             continue
-        match = re.match(r"(ADDED|IMPROVED|FIXED|NOTES)\b[\s:*—-]*(.*)", cleaned, flags=re.IGNORECASE)
-        tag, body = (match[1].upper(), match[2]) if match else ("ADDED", cleaned)
+        match = re.match(rf"({'|'.join(TAG_WORDS)})\b[\s:*—-]*(.*)", cleaned, flags=re.IGNORECASE)
+        tag, body = (TAG_WORDS[match[1].upper()], match[2]) if match else ("ADDED", cleaned)
         if body:
             sections.append({"tag": tag, "text": body})
     return sections
@@ -1110,7 +1126,7 @@ def _clean_sections(raw: list[Any]) -> list[dict[str, str]]:
         {"tag": s["tag"], "text": str(s.get("text", "")).strip()}
         for s in raw
         if isinstance(s, dict)
-        and s.get("tag") in ("ADDED", "IMPROVED", "FIXED", "NOTES")
+        and s.get("tag") in CHANGELOG_TAGS
         and str(s.get("text", "")).strip()
     ]
 
@@ -1145,7 +1161,7 @@ def project_changelogs_view(request, pk: int):
         raw_input = str(request.data.get("raw_input", "")).strip()
         if not raw_input:
             return Response(
-                {"detail": "Dump raw update notes before structuring into a changelog."},
+                {"detail": tr("Dump raw update notes before structuring into a changelog.")},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         structured = synthesize_project_changelog(request.user, project.name, raw_input, version_or_tag)
@@ -1162,11 +1178,11 @@ def project_changelogs_view(request, pk: int):
         sections = request.data.get("sections") if isinstance(request.data.get("sections"), list) else []
         if not title and not content_markdown and not sections:
             return Response(
-                {"detail": "Provide a changelog title or patch notes."},
+                {"detail": tr("Provide a changelog title or patch notes.")},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         if not title:
-            title = f"Release {version_or_tag}"
+            title = tr("Release {version}", version=version_or_tag)
         if not sections and content_markdown:
             sections = _markdown_to_sections(content_markdown)
 
@@ -1217,7 +1233,7 @@ def project_changelog_detail_view(request, pk: int, changelog_id: int):
         if field in request.data:
             value = str(request.data[field]).strip()
             if field in limits and not value:
-                raise ValidationError({"detail": "An update needs a version and a title."})
+                raise ValidationError({"detail": tr("An update needs a version and a title.")})
             setattr(changelog, field, value[: limits.get(field)])
     if "sections" in request.data and isinstance(request.data["sections"], list):
         changelog.sections = _clean_sections(request.data["sections"])
@@ -1266,6 +1282,7 @@ def settings_view(request):
             "last_name",
             "email",
             "timezone_name",
+            "language",
             "llm_provider",
             "llm_model",
             "article_tone",
@@ -1276,6 +1293,9 @@ def settings_view(request):
         ):
             if field in v:
                 setattr(user, field, v[field])
+        if "language" in v:
+            # The answer is already in the new language.
+            translation.activate(v["language"])
         if "reminder_time" in v:
             user.reminder_time = v["reminder_time"]
             now = timezone.localtime()

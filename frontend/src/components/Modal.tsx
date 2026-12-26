@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type FormEvent, type ReactNode } from 'react'
 
+import { t } from '../lib/i18n'
 import { Island } from '../lib/island'
 
 interface ModalProps {
@@ -34,7 +35,7 @@ export function Modal({
   role = 'dialog',
   wide = false,
   saving = false,
-  doneLabel = 'Saved',
+  doneLabel = t('Saved'),
   view = '',
 }: ModalProps) {
   const ref = useRef<HTMLDialogElement | null>(null)

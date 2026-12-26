@@ -9,6 +9,7 @@
  * While it moves, the dialog itself already stands in its place, see-through, and lib/jelly.ts
  * draws its skin and clips the content to it.
  */
+import { t } from './i18n'
 import type { Box } from './inkMotion'
 import {
   Jelly,
@@ -384,7 +385,7 @@ export class Island {
     this.timer = window.setTimeout(() => {
       const motion = this.capture()
       this.stop()
-      this.shrink(motion, 'busy', 'Saving…')
+      this.shrink(motion, 'busy', t('Saving…'))
     }, PATIENCE_MS)
   }
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { toast } from './feedback'
+import { getLanguage, t } from './i18n'
 
 interface Recognition {
   lang: string
@@ -33,11 +34,11 @@ export function useDictation(onText: (text: string) => void) {
     const scope = window as unknown as Record<string, (new () => Recognition) | undefined>
     const SpeechRecognition = scope.SpeechRecognition ?? scope.webkitSpeechRecognition
     if (!SpeechRecognition) {
-      toast('This browser has no speech input. Try Chrome or Edge.', 'info')
+      toast(t('This browser has no speech input. Try Chrome or Edge.'), 'info')
       return
     }
     const recognition = new SpeechRecognition()
-    recognition.lang = navigator.language || 'en-US'
+    recognition.lang = getLanguage() === 'uk' ? 'uk-UA' : navigator.language || 'en-US'
     recognition.continuous = true
     recognition.interimResults = false
     recognition.onresult = (event) => {
@@ -53,15 +54,15 @@ export function useDictation(onText: (text: string) => void) {
       setListening(false)
     }
     recognition.onerror = ({ error }) => {
-      if (error === 'not-allowed') toast('Allow the microphone in your browser to dictate.', 'info')
-      else if (error !== 'aborted' && error !== 'no-speech') toast('Dictation stopped working.', 'error')
+      if (error === 'not-allowed') toast(t('Allow the microphone in your browser to dictate.'), 'info')
+      else if (error !== 'aborted' && error !== 'no-speech') toast(t('Dictation stopped working.'), 'error')
     }
     try {
       recognition.start()
       recognitionRef.current = recognition
       setListening(true)
     } catch {
-      toast('Dictation could not start.', 'error')
+      toast(t('Dictation could not start.'), 'error')
     }
   }, [])
 

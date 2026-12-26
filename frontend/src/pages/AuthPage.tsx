@@ -15,17 +15,18 @@ import { browserTimezone } from '../lib/dates'
 import { toastError } from '../lib/feedback'
 import { fetchGoogleAvailable } from '../lib/folioApi'
 import { goToGoogle } from '../lib/google'
+import { t, type Text } from '../lib/i18n'
 
 export type AuthMode = 'login' | 'register' | 'forgot' | 'reset'
 
-const TITLES: Record<AuthMode, string> = {
+const TITLES: Record<AuthMode, Text> = {
   login: 'Welcome back',
   register: 'Create your account',
   forgot: 'Forgot your password?',
   reset: 'Choose a new password',
 }
 
-const SUBMIT_LABELS: Record<AuthMode, string> = {
+const SUBMIT_LABELS: Record<AuthMode, Text> = {
   login: 'Sign in',
   register: 'Create account',
   forgot: 'Email me a link',
@@ -64,7 +65,7 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
     try {
       await goToGoogle('/app')
     } catch (err) {
-      toastError(err, 'Unable to open Google sign-in.')
+      toastError(err, t('Unable to open Google sign-in.'))
       setOpeningGoogle(false)
     }
   }
@@ -121,7 +122,7 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
         setFieldErrors(err.fieldErrors)
         setFormError(err.fieldErrors.detail ?? err.message)
       } else {
-        setFormError('Unable to reach the Folio server. Please try again in a moment.')
+        setFormError(t('Unable to reach the Folio server. Please try again in a moment.'))
       }
     } finally {
       setSubmitting(false)
@@ -145,7 +146,7 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
       </a>
 
       <main key={mode} className="auth-panel panel-swap">
-        <h1 className="auth-title">{TITLES[mode]}</h1>
+        <h1 className="auth-title">{t(TITLES[mode])}</h1>
 
         {googleAvailable && (mode === 'login' || isRegister) && (
           <>
@@ -158,9 +159,9 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
               <span className="asset-box asset-box--18" aria-hidden="true">
                 <img src={googleG} alt="" />
               </span>
-              <span>{openingGoogle ? 'Opening Google…' : 'Continue with Google'}</span>
+              <span>{openingGoogle ? t('Opening Google…') : t('Continue with Google')}</span>
             </button>
-            <p className="auth-divider">or</p>
+            <p className="auth-divider">{t('or')}</p>
           </>
         )}
 
@@ -168,7 +169,7 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
           {mode !== 'reset' && (
             <div className="auth-field">
               <label className="auth-label" htmlFor="auth-email">
-                Email
+                {t('Email')}
               </label>
               <input
                 id="auth-email"
@@ -202,7 +203,7 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
             <div className="auth-field">
               <div className="auth-label-row">
                 <label className="auth-label" htmlFor="auth-password">
-                  Password
+                  {t('Password')}
                 </label>
                 <button
                   type="button"
@@ -210,7 +211,7 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
                   onClick={() => setShowPassword((prev) => !prev)}
                   aria-pressed={showPassword}
                 >
-                  {showPassword ? 'Hide' : 'Show'}
+                  {showPassword ? t('Hide') : t('Show')}
                 </button>
               </div>
               <input
@@ -218,7 +219,7 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
                 name="password"
                 type={showPassword ? 'text' : 'password'}
                 className="auth-input"
-                placeholder={isNewPassword ? 'At least 8 characters' : ''}
+                placeholder={isNewPassword ? t('At least 8 characters') : ''}
                 autoComplete={isNewPassword ? 'new-password' : 'current-password'}
                 minLength={isNewPassword ? 8 : undefined}
                 enterKeyHint="done"
@@ -249,25 +250,25 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
 
           {linkSent && (
             <p className="auth-switch" role="status">
-              If this address has an account, the link is on its way. It works for one hour.
+              {t('If this address has an account, the link is on its way. It works for one hour.')}
             </p>
           )}
 
           <button type="submit" className="auth-submit-btn" disabled={submitting || linkSent}>
-            {submitting ? 'One moment…' : SUBMIT_LABELS[mode]}
+            {submitting ? t('One moment…') : t(SUBMIT_LABELS[mode])}
           </button>
         </form>
 
         <p className="auth-switch">
           {mode === 'login' ? (
             <>
-              <AuthLink path="/register" label="Create an account" onOpen={goTo} /> ·{' '}
-              <AuthLink path="/forgot" label="Forgot password?" onOpen={goTo} />
+              <AuthLink path="/register" label={t('Create an account')} onOpen={goTo} /> ·{' '}
+              <AuthLink path="/forgot" label={t('Forgot password?')} onOpen={goTo} />
             </>
           ) : (
             <>
-              {isRegister && 'Already have an account? '}
-              <AuthLink path="/login" label={isRegister ? 'Sign in' : 'Back to sign in'} onOpen={goTo} />
+              {isRegister && t('Already have an account? ')}
+              <AuthLink path="/login" label={isRegister ? t('Sign in') : t('Back to sign in')} onOpen={goTo} />
             </>
           )}
         </p>

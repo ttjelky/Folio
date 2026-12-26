@@ -1,5 +1,6 @@
 import { toast, toastError } from './feedback'
 import { ApiError, appendToDailyLog, fetchLogByDate, parseBrainDump } from './folioApi'
+import { t } from './i18n'
 
 /**
  * Notes sent without a connection. They wait in this browser, one text per day, and leave when the
@@ -54,9 +55,9 @@ async function sendAll(userId: number) {
   if (dates.length === 0) return
   try {
     for (const date of dates) await sendDay(userId, date)
-    toast('The notes you wrote offline are saved.')
+    toast(t('The notes you wrote offline are saved.'))
   } catch (err) {
-    if (!isOffline(err)) toastError(err, 'Your offline notes could not be sent yet.')
+    if (!isOffline(err)) toastError(err, t('Your offline notes could not be sent yet.'))
   } finally {
     window.dispatchEvent(new Event(OUTBOX_SENT))
   }

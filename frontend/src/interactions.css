@@ -1689,12 +1689,6 @@ button.onb-option:active:not(:disabled) {
       those keep the `:hover` written next to the button itself. */
 
 @media (hover: hover) {
-  /* 1. Each button names its colours; hovering swaps them. */
-  .pill-sun-action,
-  .btn-sun-large {
-    --btn-bg: var(--accent-sun);
-    --btn-ink: #000000;
-  }
 
   .ws-pillar-chip--lavender {
     --btn-bg: var(--nav-lavender-bg);
@@ -1779,8 +1773,6 @@ button.onb-option:active:not(:disabled) {
   }
 
   :is(
-      .pill-sun-action,
-      .btn-sun-large,
       .proj-structure-cta,
       .manual-extract-ai-btn,
       .rich-toolbar__btn--ai,
@@ -1815,8 +1807,6 @@ button.onb-option:active:not(:disabled) {
   }
 
   :is(
-      .pill-sun-action,
-      .btn-sun-large,
       .proj-structure-cta,
       .manual-extract-ai-btn,
       .rich-toolbar__btn--ai,

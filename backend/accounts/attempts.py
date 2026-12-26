@@ -8,6 +8,8 @@ from django.core.cache import cache
 from rest_framework.exceptions import Throttled
 from rest_framework.throttling import BaseThrottle
 
+from .texts import tr
+
 WINDOW_SECONDS = 15 * 60
 
 
@@ -24,7 +26,7 @@ class Attempts:
 
     def check(self) -> None:
         if any(cache.get(key, 0) >= limit for key, limit in self._limits.items()):
-            raise Throttled(detail="Too many attempts. Try again in 15 minutes.")
+            raise Throttled(detail=tr("Too many attempts. Try again in 15 minutes."))
 
     def add(self) -> None:
         for key in self._limits:

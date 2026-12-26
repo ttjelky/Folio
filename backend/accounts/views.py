@@ -8,6 +8,7 @@ from django.contrib.auth.tokens import default_token_generator
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import send_mail
 from django.shortcuts import redirect
+from django.utils import translation
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from django.views.decorators.csrf import ensure_csrf_cookie
@@ -25,6 +26,7 @@ from .middleware import is_valid_timezone
 from .models import PushDevice
 from .push import is_push_address
 from .serializers import LoginSerializer, RegisterSerializer, UserSerializer, build_unique_username
+from .texts import language_of_request, tr
 
 User = get_user_model()
 logger = logging.getLogger(__name__)
@@ -57,7 +59,7 @@ def current_user_view(request):
 @permission_classes([AllowAny])
 def register_view(request):
     """Create a new Folio account with first name, email, and password, and start a session."""
-    serializer = RegisterSerializer(data=request.data)
+    serializer = RegisterSerializer(data=request.data, context={"request": request})
     serializer.is_valid(raise_exception=True)
     user = serializer.save()
     login(request, user)
@@ -111,7 +113,7 @@ def delete_account_view(request):
         is_right, detail = user.check_password(answer), "This is not your password."
     else:
         is_right = bool(user.email) and answer.strip().lower() == user.email.lower()
-        detail = "This is not the email of your account."
+        detail = tr("This is not the email of your account.")
     if not is_right:
         attempts.add()
         return Response({"detail": detail}, status=status.HTTP_400_BAD_REQUEST)
@@ -132,7 +134,7 @@ def push_device_view(request):
         return Response(status=status.HTTP_204_NO_CONTENT)
     if len(endpoint) > 1000 or not is_push_address(endpoint):
         return Response(
-            {"detail": "This browser uses a notification service that Folio does not know."},
+            {"detail": tr("This browser uses a notification service that Folio does not know.")},
             status=status.HTTP_400_BAD_REQUEST,
         )
     # A browser belongs to whoever is signed in there now.
@@ -146,7 +148,7 @@ def password_forgot_view(request):
     """Emails a link for a new password. The answer never tells whether the account exists."""
     if not settings.EMAIL_AVAILABLE:
         return Response(
-            {"detail": "This server cannot send email yet."}, status=status.HTTP_503_SERVICE_UNAVAILABLE
+            {"detail": tr("This server cannot send email yet.")}, status=status.HTTP_503_SERVICE_UNAVAILABLE
         )
     email = str(request.data.get("email", "")).strip()
     attempts = Attempts("forgot", request, email, per_address=5, per_email=10)
@@ -157,16 +159,20 @@ def password_forgot_view(request):
         uid = urlsafe_base64_encode(force_bytes(user.pk))
         link = f"{settings.FRONTEND_URL}/reset?uid={uid}&token={default_token_generator.make_token(user)}"
         try:
-            send_mail(
-                "A new password for Folio",
-                f"Choose a new password here:\n{link}\n\n"
-                "The link works for one hour. If you did not ask for it, ignore this email.\n",
-                None,
-                [user.email],
-            )
+            with translation.override(user.language or translation.get_language()):
+                send_mail(
+                    tr("A new password for Folio"),
+                    tr(
+                        "Choose a new password here:\n{link}\n\n"
+                        "The link works for one hour. If you did not ask for it, ignore this email.\n",
+                        link=link,
+                    ),
+                    None,
+                    [user.email],
+                )
         except OSError:
             logger.exception("The password email could not be sent.")
-    return Response({"detail": "Check your email."})
+    return Response({"detail": tr("Check your email.")})
 
 
 @api_view(["POST"])
@@ -179,7 +185,7 @@ def password_reset_view(request):
         user = None
     if not user or not user.is_active or not default_token_generator.check_token(user, str(request.data.get("token", ""))):
         return Response(
-            {"detail": "This link has expired. Ask for a new one."}, status=status.HTTP_400_BAD_REQUEST
+            {"detail": tr("This link has expired. Ask for a new one.")}, status=status.HTTP_400_BAD_REQUEST
         )
     password = str(request.data.get("password", ""))
     try:
@@ -208,7 +214,7 @@ def google_start_view(request):
         return Response({"available": google.is_configured()})
     if not google.is_configured():
         return Response(
-            {"detail": "Google is not set up on this server yet."},
+            {"detail": tr("Google is not set up on this server yet.")},
             status=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
     next_path = request.data.get("next")
@@ -267,6 +273,7 @@ def google_callback_view(request):
             username=build_unique_username(email),
             email=email,
             first_name=str(claims.get("given_name", ""))[:150],
+            language=language_of_request(request),
         )
         if pending["timezone_name"]:
             user.timezone_name = pending["timezone_name"]

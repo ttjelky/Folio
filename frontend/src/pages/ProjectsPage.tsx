@@ -27,13 +27,21 @@ import {
   type Project,
   type ProjectChangelog,
 } from '../lib/folioApi'
+import { many, t, type Text } from '../lib/i18n'
+import { CHANGELOG_TAGS, translateTags } from '../lib/changelogTags'
+
+const STATUS_LABELS: Record<Project['status'], Text> = {
+  active: 'Active',
+  paused: 'Paused',
+  archived: 'Archived',
+}
 
 interface ProjectsPageProps {
   onUserUpdated: (user: FolioUser) => void
   onNavigate: (path: string) => void
 }
 
-const THEMES = [
+const THEMES: { value: string; label: Text }[] = [
   { value: 'lavender', label: 'Lavender' },
   { value: 'study', label: 'Rose' },
   { value: 'eng', label: 'Blue' },
@@ -57,9 +65,10 @@ function editableNotes(changelog: ProjectChangelog): string {
   const written = lines.join('\n').trim()
   const tagged = changelog.sections.map((section) => `- ${section.tag}: ${section.text}`).join('\n')
   const hasNotes = lines.some((line) => line.trim() && !line.trim().startsWith('#'))
-  return (hasNotes ? written : `${written}\n${tagged}`)
+  const notes = (hasNotes ? written : `${written}\n${tagged}`)
     .replace(/^(\s*[-*]\s+)?\*\*(ADDED|IMPROVED|FIXED|NOTES):?\*\*:?/gim, '$1$2:')
     .trim()
+  return translateTags(notes)
 }
 
 function formatChangelogDate(iso: string): string {
@@ -121,7 +130,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
       })
       .catch((err) => {
         if (!controller.signal.aborted) {
-          setLoadError(err instanceof Error ? err.message : 'Please try again.')
+          setLoadError(err instanceof Error ? err.message : t('Please try again.'))
         }
       })
       .finally(() => {
@@ -180,7 +189,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
       }
       setProjectDialogOpen(false)
     } catch (err) {
-      toastError(err, 'Unable to save this project.')
+      toastError(err, t('Unable to save this project.'))
     } finally {
       setSavingProject(false)
     }
@@ -189,13 +198,16 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
   const handleDeleteProject = async (project: Project) => {
     const count = project.changelogs.length
     const confirmed = await askConfirm({
-      title: `Delete “${project.name}”?`,
-      body: `${
+      title: t('Delete “{name}”?', { name: project.name }),
+      body:
         count === 0
-          ? 'The project will be deleted.'
-          : `The project and ${count === 1 ? 'its update' : `all ${count} of its updates`} will be deleted.`
-      } This cannot be undone.`,
-      confirmLabel: 'Delete project',
+          ? t('The project will be deleted. This cannot be undone.')
+          : many(
+              count,
+              'The project and its update will be deleted. This cannot be undone.',
+              'The project and all {n} of its updates will be deleted. This cannot be undone.',
+            ),
+      confirmLabel: t('Delete project'),
       danger: true,
     })
     if (!confirmed) return
@@ -207,9 +219,9 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
         setSelectedProjectId(rest[0]?.id ?? null)
         setVersionInput(rest[0]?.next_version_suggestion ?? '')
       }
-      toast('Project deleted.')
+      toast(t('Project deleted.'))
     } catch (err) {
-      toastError(err, 'Unable to delete this project.')
+      toastError(err, t('Unable to delete this project.'))
     }
   }
 
@@ -217,7 +229,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
     try {
       replaceProject(await updateProject(project.id, { status }))
     } catch (err) {
-      toastError(err, 'Unable to update the project status.')
+      toastError(err, t('Unable to update the project status.'))
     }
   }
 
@@ -248,7 +260,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
       setVersionInput(res.project.next_version_suggestion)
       setUpdateDialogOpen(false)
     } catch (err) {
-      toastError(err, 'Unable to save this update.')
+      toastError(err, t('Unable to save this update.'))
     } finally {
       setSavingUpdate(false)
     }
@@ -260,18 +272,21 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
       const res = await updateProjectChangelog(activeProject.id, changelog.id, { is_draft: isDraft })
       replaceProject(res.project)
       setVersionInput(res.project.next_version_suggestion)
-      toast(isDraft ? 'Moved back to drafts.' : `Published ${res.changelog.version_or_tag}.`)
+      toast(isDraft ? t('Moved back to drafts.') : t('Published {version}.', { version: res.changelog.version_or_tag }))
     } catch (err) {
-      toastError(err, 'Unable to change this update.')
+      toastError(err, t('Unable to change this update.'))
     }
   }
 
   const handleDeleteUpdate = async (changelog: ProjectChangelog) => {
     if (!activeProject) return
     const confirmed = await askConfirm({
-      title: 'Delete this update?',
-      body: `${changelog.version_or_tag} “${changelog.title}” will be deleted. This cannot be undone.`,
-      confirmLabel: 'Delete update',
+      title: t('Delete this update?'),
+      body: t('{version} “{title}” will be deleted. This cannot be undone.', {
+        version: changelog.version_or_tag,
+        title: changelog.title,
+      }),
+      confirmLabel: t('Delete update'),
       danger: true,
     })
     if (!confirmed) return
@@ -279,15 +294,15 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
       const project = await deleteProjectChangelog(activeProject.id, changelog.id)
       replaceProject(project)
       setVersionInput(project.next_version_suggestion)
-      toast('Update deleted.')
+      toast(t('Update deleted.'))
     } catch (err) {
-      toastError(err, 'Unable to delete this update.')
+      toastError(err, t('Unable to delete this update.'))
     }
   }
 
   const appendManualTagLine = (tag: PatchNoteSection['tag']) => {
     setManualMarkdown((prev) =>
-      prev.trim() ? `${prev.trim()}\n- ${tag}: ` : `- ${tag}: `,
+      prev.trim() ? `${prev.trim()}\n- ${t(tag)}: ` : `- ${t(tag)}: `,
     )
   }
 
@@ -309,11 +324,11 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
     try {
       const found = await fetchProjectCommits(activeProject.id)
       const lines = found.commits.filter((line) => !composerText.includes(line))
-      if (found.commits.length === 0) toast('No new commits since the last update.', 'info')
+      if (found.commits.length === 0) toast(t('No new commits since the last update.'), 'info')
       else if (lines.length > 0) addLines(lines)
       setCommits({ projectId: activeProject.id, sha: found.sha, lines: found.commits })
     } catch (err) {
-      toastError(err, 'Unable to load the commits.')
+      toastError(err, t('Unable to load the commits.'))
     } finally {
       setLoadingCommits(false)
     }
@@ -353,14 +368,17 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
       setPhotos([])
       if (res.notice) {
         toast(res.notice, 'info', {
-          label: 'AI settings',
+          label: t('AI settings'),
           onClick: () => onNavigate('/app/settings'),
         })
       } else {
-        toast(`${isDraft ? 'Saved draft' : 'Published'} ${res.changelog.version_or_tag}.`)
+        {
+          const version = res.changelog.version_or_tag
+          toast(isDraft ? t('Saved draft {version}.', { version }) : t('Published {version}.', { version }))
+        }
       }
     } catch (err) {
-      toastError(err, 'Unable to save this update.')
+      toastError(err, t('Unable to save this update.'))
     } finally {
       setSubmittingUpdate(false)
     }
@@ -372,9 +390,9 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
       const demo = await loadDemoNotebook()
       onUserUpdated(demo.user)
       setReloadCount((n) => n + 1)
-      toast('Sample projects and days added. You can remove them in Settings.')
+      toast(t('Sample projects and days added. You can remove them in Settings.'))
     } catch (err) {
-      toastError(err, 'Unable to load the sample projects.')
+      toastError(err, t('Unable to load the sample projects.'))
     } finally {
       setSeeding(false)
     }
@@ -393,10 +411,10 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
       <div className="proj-header-bar" data-node-id="30:76">
         <div className="proj-title-group" data-node-id="30:77">
           <h1 className="log-page-title" data-node-id="30:78">
-            Projects
+            {t('Projects')}
           </h1>
           <span className="log-meta-pill" data-node-id="30:79">
-            {projects.length} {projects.length === 1 ? 'project' : 'projects'}
+            {many(projects.length, '{n} project', '{n} projects')}
           </span>
         </div>
       </div>
@@ -408,7 +426,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
       ) : (
         <main className="proj-workspace" data-node-id="30:83">
           {/* Left Projects Sidebar (Figma node 30:84) */}
-          <aside className="proj-sidebar" aria-label="Projects list" data-node-id="30:84">
+          <aside className="proj-sidebar" aria-label={t('Projects list')} data-node-id="30:84">
             {projects.map((proj) => {
               const isSelected = activeProject?.id === proj.id
               return (
@@ -443,22 +461,21 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                           isSelected ? 'is-on-dark' : ''
                         }`}
                       >
-                        {proj.status[0].toUpperCase() + proj.status.slice(1)}
+                        {t(STATUS_LABELS[proj.status])}
                       </span>
                       <span className="proj-updates-label">
-                        {proj.updates_count}{' '}
-                        {proj.updates_count === 1 ? 'update' : 'updates'}
+                        {many(proj.updates_count, '{n} update', '{n} updates')}
                       </span>
                     </div>
                   </button>
                   <div className="proj-card__corner">
                     <ActionMenu
-                      label={`Actions for ${proj.name}`}
+                      label={t('Actions for {name}', { name: proj.name })}
                       onDark={isSelected}
                       actions={[
-                        { label: 'Edit project', onSelect: () => openProjectDialog(proj) },
+                        { label: t('Edit project'), onSelect: () => openProjectDialog(proj) },
                         {
-                          label: proj.share_token ? 'Public link' : 'Share project',
+                          label: proj.share_token ? t('Public link') : t('Share project'),
                           onSelect: () => {
                             setSharedProject(proj)
                             setShareOpen(true)
@@ -466,23 +483,23 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                         },
                         proj.status === 'active'
                           ? {
-                              label: 'Pause project',
+                              label: t('Pause project'),
                               onSelect: () => void handleSetStatus(proj, 'paused'),
                             }
                           : {
-                              label: 'Make active',
+                              label: t('Make active'),
                               onSelect: () => void handleSetStatus(proj, 'active'),
                             },
                         ...(proj.status === 'archived'
                           ? []
                           : [
                               {
-                                label: 'Archive project',
+                                label: t('Archive project'),
                                 onSelect: () => void handleSetStatus(proj, 'archived'),
                               },
                             ]),
                         {
-                          label: 'Delete project',
+                          label: t('Delete project'),
                           danger: true,
                           onSelect: () => void handleDeleteProject(proj),
                         },
@@ -499,7 +516,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
               onClick={() => openProjectDialog(null)}
               data-node-id="30:124"
             >
-              + Create new project
+              {t('+ Create new project')}
             </button>
           </aside>
 
@@ -507,13 +524,12 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
           <section className="proj-devlog-col" data-node-id="30:126">
             {!activeProject ? (
               <div className="empty-archive-card">
-                <p className="eyebrow-mono">NO PROJECTS YET</p>
+                <p className="eyebrow-mono">{t('NO PROJECTS YET')}</p>
                 <h2 className="empty-archive-card__title">
-                  Track the life of your projects with patch notes
+                  {t('Track the life of your projects with patch notes')}
                 </h2>
                 <p className="empty-archive-card__copy">
-                  Create a project and log what changed: from rough notes that Folio structures
-                  for you, or written by hand.
+                  {t('Create a project and log what changed: from rough notes that Folio structures for you, or written by hand.')}
                 </p>
                 <div className="empty-archive-card__actions">
                   <button
@@ -521,7 +537,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                     className="onb-continue-btn"
                     onClick={() => openProjectDialog(null)}
                   >
-                    + Create your first project
+                    {t('+ Create your first project')}
                   </button>
                   <button
                     type="button"
@@ -529,7 +545,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                     disabled={seeding}
                     onClick={() => void handleSeedDemoProjects()}
                   >
-                    {seeding ? 'Loading…' : 'Load the sample notebook'}
+                    {seeding ? t('Loading…') : t('Load the sample notebook')}
                   </button>
                 </div>
               </div>
@@ -552,9 +568,8 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                     </div>
 
                     <span className="proj-hero-card__meta" data-node-id="30:139">
-                      {activeProject.updates_count}{' '}
-                      {activeProject.updates_count === 1 ? 'update' : 'updates'}
-                      {activeProject.share_token && ' · public'}
+                      {many(activeProject.updates_count, '{n} update', '{n} updates')}
+                      {activeProject.share_token && t(' · public')}
                     </span>
                   </div>
 
@@ -568,7 +583,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                 {/* The next update: a sheet in the project's colour (Figma node 30:141) */}
                 <section
                   className={`proj-composer-card proj-composer-card--${activeProject.color_theme}`}
-                  aria-label="New update"
+                  aria-label={t('New update')}
                   data-node-id="30:141"
                 >
                   <PhotoArea photos={photos} onChange={setPhotos} className="proj-composer">
@@ -576,7 +591,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                       <>
                         <div className="proj-composer__head" data-node-id="30:142">
                           <label className="proj-composer__version">
-                            <span>Next update</span>
+                            <span>{t('Next update')}</span>
                             <input
                               type="text"
                               autoComplete="off"
@@ -585,17 +600,17 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                               size={Math.max(versionInput.length, 4)}
                               value={versionInput}
                               onChange={(e) => setVersionInput(e.target.value)}
-                              aria-label="Version tag"
+                              aria-label={t('Version tag')}
                               data-node-id="30:145"
                             />
                           </label>
 
                           <Segmented
-                            label="How to write this update"
+                            label={t('How to write this update')}
                             value={authoringMode}
                             options={[
-                              { value: 'ai_dump', label: 'From notes' },
-                              { value: 'manual', label: 'Write manually' },
+                              { value: 'ai_dump', label: t('From notes') },
+                              { value: 'manual', label: t('Write manually') },
                             ]}
                             onChange={setAuthoringMode}
                           />
@@ -607,8 +622,8 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                               id="proj-ai-dump-input"
                               className="proj-composer__text"
                               rows={3}
-                              aria-label="Raw update notes"
-                              placeholder="What changed? Rough notes are enough."
+                              aria-label={t('Raw update notes')}
+                              placeholder={t('What changed? Rough notes are enough.')}
                               value={rawDumpNotes}
                               onValue={setRawDumpNotes}
                             />
@@ -618,8 +633,8 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                             <AutoTextarea
                               oneLine
                               className="proj-composer__title"
-                              placeholder="Headline"
-                              aria-label="Changelog headline"
+                              placeholder={t('Headline')}
+                              aria-label={t('Changelog headline')}
                               maxLength={200}
                               value={manualTitle}
                               onValue={setManualTitle}
@@ -627,28 +642,28 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                             <AutoTextarea
                               oneLine
                               className="proj-composer__text"
-                              placeholder="Sum it up in a sentence"
-                              aria-label="Release summary"
+                              placeholder={t('Sum it up in a sentence')}
+                              aria-label={t('Release summary')}
                               value={manualSummary}
                               onValue={setManualSummary}
                             />
-                            <div className="proj-manual-tag-bar" role="group" aria-label="Add a line">
-                              {(['ADDED', 'IMPROVED', 'FIXED', 'NOTES'] as const).map((t) => (
+                            <div className="proj-manual-tag-bar" role="group" aria-label={t('Add a line')}>
+                              {CHANGELOG_TAGS.map((tag) => (
                                 <button
-                                  key={t}
+                                  key={tag}
                                   type="button"
-                                  className={`patch-tag patch-tag--${t.toLowerCase()} patch-tag--btn`}
-                                  onClick={() => appendManualTagLine(t)}
+                                  className={`patch-tag patch-tag--${tag.toLowerCase()} patch-tag--btn`}
+                                  onClick={() => appendManualTagLine(tag)}
                                 >
-                                  + {t}
+                                  + {t(tag)}
                                 </button>
                               ))}
                             </div>
                             <AutoTextarea
                               className="proj-composer__text proj-composer__text--mono"
                               rows={3}
-                              aria-label="Manual patch notes Markdown"
-                              placeholder={'- ADDED: what is new\n- FIXED: what works again'}
+                              aria-label={t('Manual patch notes Markdown')}
+                              placeholder={t('- ADDED: what is new\n- FIXED: what works again')}
                               value={manualMarkdown}
                               onValue={setManualMarkdown}
                             />
@@ -666,8 +681,11 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                                 className="proj-composer__items-btn"
                                 onClick={() => addLines(unusedItems.map((item) => item.title))}
                               >
-                                + {unusedItems.length} done{' '}
-                                {unusedItems.length === 1 ? 'item' : 'items'} from your days
+                                {many(
+                                  unusedItems.length,
+                                  '+ {n} done item from your days',
+                                  '+ {n} done items from your days',
+                                )}
                               </button>
                             )}
                             {activeProject.github_repo && (
@@ -677,7 +695,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                                 disabled={loadingCommits}
                                 onClick={() => void handleAddCommits()}
                               >
-                                {loadingCommits ? 'Loading…' : '+ New commits'}
+                                {loadingCommits ? t('Loading…') : t('+ New commits')}
                               </button>
                             )}
                           </div>
@@ -689,7 +707,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                               disabled={submittingUpdate || composerIsEmpty}
                               onClick={() => void handlePublishChangelog(true)}
                             >
-                              Save draft
+                              {t('Save draft')}
                             </button>
                             <button
                               type="button"
@@ -699,10 +717,10 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                               data-node-id="30:159"
                             >
                               {submittingUpdate
-                                ? 'Working…'
+                                ? t('Working…')
                                 : authoringMode === 'ai_dump'
-                                  ? 'Structure & publish'
-                                  : 'Publish update'}
+                                  ? t('Structure & publish')
+                                  : t('Publish update')}
                             </button>
                           </div>
                         </div>
@@ -715,7 +733,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                 <div key={activeProject.id} className="proj-changelogs-list panel-swap">
                   {activeProject.changelogs.length === 0 && (
                     <p className="proj-changelogs-empty">
-                      No updates yet. The first one you publish will appear here.
+                      {t('No updates yet. The first one you publish will appear here.')}
                     </p>
                   )}
                   {activeProject.changelogs.map((cl) => (
@@ -730,7 +748,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                           <span className="changelog-card__date">
                             {formatChangelogDate(cl.published_at)}
                           </span>
-                          {cl.is_draft && <span className="sample-tag">Draft</span>}
+                          {cl.is_draft && <span className="sample-tag">{t('Draft')}</span>}
                         </div>
 
                         <div className="changelog-card__right">
@@ -743,23 +761,23 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                               className="solid-btn"
                               onClick={() => void handleSetDraft(cl, false)}
                             >
-                              Publish
+                              {t('Publish')}
                             </button>
                           )}
                           <ActionMenu
-                            label={`Actions for ${cl.version_or_tag}`}
+                            label={t('Actions for {name}', { name: cl.version_or_tag })}
                             actions={[
-                              { label: 'Edit update', onSelect: () => openUpdateDialog(cl) },
+                              { label: t('Edit update'), onSelect: () => openUpdateDialog(cl) },
                               ...(cl.is_draft
                                 ? []
                                 : [
                                     {
-                                      label: 'Move to drafts',
+                                      label: t('Move to drafts'),
                                       onSelect: () => void handleSetDraft(cl, true),
                                     },
                                   ]),
                               {
-                                label: 'Delete update',
+                                label: t('Delete update'),
                                 danger: true,
                                 onSelect: () => void handleDeleteUpdate(cl),
                               },
@@ -788,11 +806,11 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
 
       <Modal
         open={projectDialogOpen}
-        title={editedProject ? 'Edit project' : 'Create new project'}
+        title={editedProject ? t('Edit project') : t('Create new project')}
         onClose={() => setProjectDialogOpen(false)}
         onSubmit={() => void handleSaveProject()}
         saving={savingProject}
-        doneLabel={editedProject ? 'Saved' : 'Created'}
+        doneLabel={editedProject ? t('Saved') : t('Created')}
         actions={
           <>
             <button
@@ -800,27 +818,27 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
               className="btn-secondary-outline"
               onClick={() => setProjectDialogOpen(false)}
             >
-              Cancel
+              {t('Cancel')}
             </button>
             <button
               type="submit"
               className="onb-continue-btn"
               disabled={savingProject || !projectDraft.name.trim()}
             >
-              {savingProject ? 'Saving…' : editedProject ? 'Save project' : 'Create project'}
+              {savingProject ? t('Saving…') : editedProject ? t('Save project') : t('Create project')}
             </button>
           </>
         }
       >
         <div className="auth-field">
           <label className="auth-label" htmlFor="proj-name">
-            Project name
+            {t('Project name')}
           </label>
           <input
             id="proj-name"
             type="text"
             className="auth-input"
-            placeholder="e.g. Folio, Math Prep, Shader Sketchbook"
+            placeholder={t('e.g. Folio, Math Prep, Shader Sketchbook')}
             autoComplete="off"
             maxLength={120}
             required
@@ -831,13 +849,13 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
         </div>
         <div className="auth-field">
           <label className="auth-label" htmlFor="proj-desc">
-            Short description
+            {t('Short description')}
           </label>
           <AutoTextarea
             oneLine
             id="proj-desc"
             className="auth-input"
-            placeholder="What are you building?"
+            placeholder={t('What are you building?')}
             value={projectDraft.description}
             onValue={(description) => setProjectDraft((prev) => ({ ...prev, description }))}
           />
@@ -845,7 +863,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
         <div className="folio-dialog__row">
           <div className="auth-field">
             <label className="auth-label" htmlFor="proj-version">
-              {editedProject ? 'Current version' : 'First version'}
+              {editedProject ? t('Current version') : t('First version')}
             </label>
             <input
               id="proj-version"
@@ -861,7 +879,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
           </div>
           <div className="auth-field">
             <label className="auth-label" htmlFor="proj-theme">
-              Colour
+              {t('Colour')}
             </label>
             <select
               id="proj-theme"
@@ -871,7 +889,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
             >
               {THEMES.map((theme) => (
                 <option key={theme.value} value={theme.value}>
-                  {theme.label}
+                  {t(theme.label)}
                 </option>
               ))}
             </select>
@@ -879,7 +897,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
         </div>
         <div className="auth-field">
           <label className="auth-label" htmlFor="proj-github">
-            GitHub repository
+            {t('GitHub repository')}
           </label>
           <input
             id="proj-github"
@@ -899,7 +917,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
       <Modal
         wide
         open={updateDialogOpen}
-        title="Edit update"
+        title={t('Edit update')}
         onClose={() => setUpdateDialogOpen(false)}
         onSubmit={() => void handleSaveUpdate()}
         saving={savingUpdate}
@@ -910,14 +928,14 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
               className="btn-secondary-outline"
               onClick={() => setUpdateDialogOpen(false)}
             >
-              Cancel
+              {t('Cancel')}
             </button>
             <button
               type="submit"
               className="onb-continue-btn"
               disabled={savingUpdate || !updateDraft.title.trim() || !updateDraft.version.trim()}
             >
-              {savingUpdate ? 'Saving…' : 'Save update'}
+              {savingUpdate ? t('Saving…') : t('Save update')}
             </button>
           </>
         }
@@ -925,7 +943,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
         <div className="folio-dialog__row folio-dialog__row--version">
           <div className="auth-field">
             <label className="auth-label" htmlFor="update-version">
-              Version
+              {t('Version')}
             </label>
             <input
               id="update-version"
@@ -939,7 +957,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
           </div>
           <div className="auth-field">
             <label className="auth-label" htmlFor="update-title">
-              Title
+              {t('Title')}
             </label>
             <input
               id="update-title"
@@ -955,7 +973,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
         </div>
         <div className="auth-field">
           <label className="auth-label" htmlFor="update-summary">
-            Summary
+            {t('Summary')}
           </label>
           <AutoTextarea
             oneLine
@@ -967,7 +985,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
         </div>
         <div className="auth-field">
           <label className="auth-label" htmlFor="update-notes">
-            Patch notes
+            {t('Patch notes')}
           </label>
           <AutoTextarea
             id="update-notes"
@@ -977,7 +995,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
             onValue={(notes) => setUpdateDraft((prev) => ({ ...prev, notes }))}
           />
           <p className="auth-footer-note">
-            Start a line with ADDED, IMPROVED, FIXED or NOTES to tag it.
+            {t('Start a line with ADDED, IMPROVED, FIXED or NOTES to tag it.')}
           </p>
         </div>
         <PhotoArea

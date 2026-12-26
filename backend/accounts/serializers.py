@@ -9,6 +9,7 @@ from rest_framework import serializers
 from .google import is_configured
 from .middleware import is_valid_timezone
 from .push import public_key
+from .texts import language_of_request, tr
 
 User = get_user_model()
 
@@ -40,6 +41,7 @@ class UserSerializer(serializers.ModelSerializer):
             "username",
             "onboarding_completed",
             "timezone_name",
+            "language",
             "llm_provider",
             "llm_model",
             "has_custom_api_key",
@@ -90,7 +92,7 @@ class RegisterSerializer(serializers.Serializer):
     def validate_email(self, value: str) -> str:
         normalized = value.strip().lower()
         if User.objects.filter(email__iexact=normalized).exists():
-            raise serializers.ValidationError("An account with this email already exists.")
+            raise serializers.ValidationError(tr("An account with this email already exists."))
         return normalized
 
     def validate(self, attrs: dict) -> dict:
@@ -112,6 +114,7 @@ class RegisterSerializer(serializers.Serializer):
             email=email,
             first_name=validated_data.get("first_name", ""),
             password=validated_data["password"],
+            language=language_of_request(self.context["request"]),
             **({"timezone_name": validated_data["timezone_name"]} if "timezone_name" in validated_data else {}),
         )
 
@@ -133,7 +136,7 @@ class LoginSerializer(serializers.Serializer):
         )
         if user is None:
             raise serializers.ValidationError(
-                {"detail": "Invalid email or password."}
+                {"detail": tr("Invalid email or password.")}
             )
         attrs["user"] = user
         return attrs

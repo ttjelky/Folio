@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { toast, toastError } from '../lib/feedback'
+import { many, t } from '../lib/i18n'
 import { readPhoto } from '../lib/photos'
 
 const MAX_PHOTOS = 4
@@ -37,7 +38,7 @@ export function PhotoArea({ photos, onChange, className = '', children }: PhotoA
   const room = MAX_PHOTOS - photos.length - reading
 
   const add = async (files: File[]) => {
-    if (files.length > room) toast(`An update holds up to ${MAX_PHOTOS} photos.`)
+    if (files.length > room) toast(many(MAX_PHOTOS, 'An update holds one photo.', 'An update holds up to {n} photos.'))
     const taken = files.slice(0, Math.max(room, 0))
     if (taken.length === 0) return
     setReading((n) => n + taken.length)
@@ -47,7 +48,7 @@ export function PhotoArea({ photos, onChange, className = '', children }: PhotoA
       // The same picture twice is one photo.
       now.onChange([...new Set([...now.photos, ...added])].slice(0, MAX_PHOTOS))
     } catch (err) {
-      toastError(err, 'Unable to read this photo.')
+      toastError(err, t('Unable to read this photo.'))
     } finally {
       setReading((n) => n - taken.length)
     }
@@ -57,8 +58,8 @@ export function PhotoArea({ photos, onChange, className = '', children }: PhotoA
     <button
       type="button"
       className="photo-add-btn"
-      aria-label="Add photos"
-      title="Add photos, or drop and paste them here"
+      aria-label={t('Add photos')}
+      title={t('Add photos, or drop and paste them here')}
       disabled={room <= 0}
       onClick={() => inputRef.current?.click()}
     >
@@ -71,15 +72,15 @@ export function PhotoArea({ photos, onChange, className = '', children }: PhotoA
   )
 
   const prints = photos.length + reading > 0 && (
-    <ul className="photo-prints" aria-label="Photos">
+    <ul className="photo-prints" aria-label={t('Photos')}>
       {photos.map((photo, index) => (
         <li key={photo} className="photo-print">
-          <img src={photoSrc(photo)} alt={`Photo ${index + 1}`} />
+          <img src={photoSrc(photo)} alt={t('Photo {n}', { n: index + 1 })} />
           <button
             type="button"
             className="photo-print__remove"
-            aria-label={`Remove photo ${index + 1}`}
-            title="Remove"
+            aria-label={t('Remove photo {n}', { n: index + 1 })}
+            title={t('Remove')}
             onClick={() => onChange(photos.filter((other) => other !== photo))}
           >
             <svg viewBox="0 0 12 12" aria-hidden="true">
@@ -89,7 +90,7 @@ export function PhotoArea({ photos, onChange, className = '', children }: PhotoA
         </li>
       ))}
       {Array.from({ length: reading }, (_, index) => (
-        <li key={`reading-${index}`} className="photo-print is-reading" aria-label="Reading photo" />
+        <li key={`reading-${index}`} className="photo-print is-reading" aria-label={t('Reading photo')} />
       ))}
     </ul>
   )
@@ -147,7 +148,7 @@ export function PhotoGrid({ photos, title }: { photos: string[]; title: string }
     <div className={`update-photos ${photos.length === 1 ? 'is-single' : ''}`}>
       {photos.map((photo, index) => (
         <a key={photo} href={photoSrc(photo)} target="_blank" rel="noreferrer">
-          <img src={photoSrc(photo)} alt={`${title}, photo ${index + 1}`} loading="lazy" />
+          <img src={photoSrc(photo)} alt={t('{title}, photo {n}', { title, n: index + 1 })} loading="lazy" />
         </a>
       ))}
     </div>

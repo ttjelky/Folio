@@ -11,6 +11,7 @@ from typing import Any
 
 from django.utils import timezone
 
+from accounts.texts import tr
 from journal.models import DailyLog, Pillar, ProjectChangelog, YearReview
 from journal.services import providers
 from journal.services.llm import WRITING_RULES, _object
@@ -69,7 +70,7 @@ def _effort(user, logs: list[DailyLog]) -> list[dict[str, Any]]:
         if points.get(p.id)
     ]
     if points.get(None):
-        rows.append({"name": "General", "theme": "eng", "share": round(points[None] / whole * 100)})
+        rows.append({"name": tr("General"), "theme": "eng", "share": round(points[None] / whole * 100)})
     return sorted(rows, key=lambda row: -row["share"])
 
 
@@ -83,7 +84,7 @@ def _months(logs: list[DailyLog]) -> list[dict[str, Any]]:
         scored = [log for log in days if is_scored(log)]
         best = max(scored or days, key=lambda log: log.total_score)
         rows.append(
-            {"id": best.id, "date": best.date.isoformat(), "day_title": best.day_title or "Evening Entry", "days": len(days)}
+            {"id": best.id, "date": best.date.isoformat(), "day_title": best.day_title or tr("Evening Entry"), "days": len(days)}
         )
     return rows
 
@@ -141,7 +142,7 @@ def write_year_text(user, year: int) -> None:
     )
     text = providers.generate(user, system, prompt, REVIEW_SCHEMA).get("text")
     if not isinstance(text, str) or not text.strip():
-        raise providers.ProviderError("The AI model returned an empty text.")
+        raise providers.ProviderError(tr("The AI model returned an empty text."))
     YearReview.objects.update_or_create(
         user=user, year=year, defaults={"text": text.strip(), "facts": _fingerprint(logs, updates)}
     )

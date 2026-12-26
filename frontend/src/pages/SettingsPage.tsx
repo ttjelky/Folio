@@ -26,6 +26,7 @@ import {
   type SettingsResponse,
 } from '../lib/folioApi'
 import { goToGoogle } from '../lib/google'
+import { LANGUAGES, getLanguage, many, num, rich, t, times, type Language, type Text } from '../lib/i18n'
 import { forgetPush, pushState, turnPushOff, turnPushOn, type PushState } from '../lib/push'
 
 interface SettingsPageProps {
@@ -44,7 +45,7 @@ type Editing =
 
 const MAX_PILLARS = 8
 
-const THEMES: Array<{ value: PillarTheme; label: string }> = [
+const THEMES: Array<{ value: PillarTheme; label: Text }> = [
   { value: 'eng', label: 'Blue' },
   { value: 'study', label: 'Rose' },
   { value: 'health', label: 'Mint' },
@@ -56,7 +57,7 @@ const PROVIDERS: Array<{ value: Provider; label: string }> = [
   { value: 'gemini', label: 'Gemini' },
   { value: 'openai', label: 'OpenAI' },
   { value: 'anthropic', label: 'Claude' },
-  { value: 'local', label: 'No AI' },
+  { value: 'local', label: '' },
 ]
 
 const MODEL_PRESETS: Record<Provider, string[]> = {
@@ -75,8 +76,11 @@ function zoneLabel(zone: string): string {
   return zone.replaceAll('_', ' ')
 }
 
-function count(n: number, one: string): string {
-  return `${n} ${one}${n === 1 ? '' : 's'}`
+function sampleCounts(days: number, projects: number) {
+  return {
+    days: many(days, '{n} day', '{n} days'),
+    projects: many(projects, '{n} project', '{n} projects'),
+  }
 }
 
 /** Every setting is one row with its value; pressing the row opens only that setting. */
@@ -117,7 +121,7 @@ export default function SettingsPage({
       })
       .catch((err) => {
         if (!controller.signal.aborted) {
-          setLoadError(err instanceof Error ? err.message : 'Please try again.')
+          setLoadError(err instanceof Error ? err.message : t('Please try again.'))
         }
       })
     return () => controller.abort()
@@ -140,7 +144,7 @@ export default function SettingsPage({
     try {
       await save(input)
     } catch (err) {
-      toastError(err, 'Unable to save this setting.')
+      toastError(err, t('Unable to save this setting.'))
     }
   }
 
@@ -150,7 +154,7 @@ export default function SettingsPage({
       await (on ? turnPushOn(user.push_key) : turnPushOff())
       return true
     } catch (err) {
-      toastError(err, 'Unable to change notifications on this device.')
+      toastError(err, t('Unable to change notifications on this device.'))
       return false
     } finally {
       setPush(await pushState().catch(() => 'unavailable' as const))
@@ -170,16 +174,22 @@ export default function SettingsPage({
       const added = await importNotebook(file)
       await refresh()
       const parts = [
-        added.days && count(added.days, 'day'),
-        added.projects && count(added.projects, 'project'),
-        added.updates && count(added.updates, 'update'),
+        added.days && many(added.days, '{n} day', '{n} days'),
+        added.projects && many(added.projects, '{n} project', '{n} projects'),
+        added.updates && many(added.updates, '{n} update', '{n} updates'),
       ].filter(Boolean)
       toast(
-        (parts.length ? `Added ${parts.join(', ')}.` : 'Nothing new in this file.') +
-          (added.skipped_days ? ` ${count(added.skipped_days, 'day')} you already have stayed as they are.` : ''),
+        (parts.length ? t('Added {what}.', { what: parts.join(', ') }) : t('Nothing new in this file.')) +
+          (added.skipped_days
+            ? ` ${many(
+                added.skipped_days,
+                '{n} day you already have stayed as it is.',
+                '{n} days you already have stayed as they are.',
+              )}`
+            : ''),
       )
     } catch (err) {
-      toastError(err, 'Unable to read this file.')
+      toastError(err, t('Unable to read this file.'))
     } finally {
       setImporting(false)
     }
@@ -198,16 +208,16 @@ export default function SettingsPage({
     try {
       await goToGoogle('/app/settings')
     } catch (err) {
-      toastError(err, 'Unable to open Google sign-in.')
+      toastError(err, t('Unable to open Google sign-in.'))
       setTogglingCal(false)
     }
   }
 
   const handleDisconnectCalendar = async () => {
     const confirmed = await askConfirm({
-      title: 'Disconnect Google Calendar?',
-      body: 'Events that are already in your calendar stay there. New entries will no longer be added.',
-      confirmLabel: 'Disconnect',
+      title: t('Disconnect Google Calendar?'),
+      body: t('Events that are already in your calendar stay there. New entries will no longer be added.'),
+      confirmLabel: t('Disconnect'),
       danger: true,
     })
     if (!confirmed) return
@@ -215,9 +225,9 @@ export default function SettingsPage({
     try {
       const res = await disconnectGoogleCalendar()
       onUserUpdated(res.user)
-      toast('Google Calendar disconnected.')
+      toast(t('Google Calendar disconnected.'))
     } catch (err) {
-      toastError(err, 'Unable to disconnect Google Calendar.')
+      toastError(err, t('Unable to disconnect Google Calendar.'))
     } finally {
       setTogglingCal(false)
     }
@@ -235,9 +245,9 @@ export default function SettingsPage({
       const res = await loadDemoNotebook()
       onUserUpdated(res.user)
       await refresh()
-      toast(`Added ${res.logs_created} sample days and ${res.projects_created} projects.`)
+      toast(t('Added {days} and {projects}.', sampleCounts(res.logs_created, res.projects_created)))
     } catch (err) {
-      toastError(err, 'Unable to load the sample data.')
+      toastError(err, t('Unable to load the sample data.'))
     } finally {
       setChangingSamples(false)
     }
@@ -245,11 +255,12 @@ export default function SettingsPage({
 
   const handleRemoveSamples = async () => {
     const confirmed = await askConfirm({
-      title: 'Remove the sample data?',
-      body: `${stats?.sample_logs_count ?? 0} sample days and ${
-        stats?.sample_projects_count ?? 0
-      } sample projects will be deleted. Everything you wrote yourself stays.`,
-      confirmLabel: 'Remove samples',
+      title: t('Remove the sample data?'),
+      body: t(
+        'The sample days and projects ({days}, {projects}) will be deleted. Everything you wrote yourself stays.',
+        sampleCounts(stats?.sample_logs_count ?? 0, stats?.sample_projects_count ?? 0),
+      ),
+      confirmLabel: t('Remove samples'),
       danger: true,
     })
     if (!confirmed) return
@@ -257,9 +268,9 @@ export default function SettingsPage({
     try {
       const res = await removeSampleNotebook()
       await refresh()
-      toast(`Removed ${res.logs_removed} sample days and ${res.projects_removed} projects.`)
+      toast(t('Removed {days} and {projects}.', sampleCounts(res.logs_removed, res.projects_removed)))
     } catch (err) {
-      toastError(err, 'Unable to remove the sample data.')
+      toastError(err, t('Unable to remove the sample data.'))
     } finally {
       setChangingSamples(false)
     }
@@ -276,7 +287,7 @@ export default function SettingsPage({
       <WorkspaceNav active="settings" onNavigate={onNavigate} />
 
       <div className="settings-page">
-        <h1 className="log-page-title">Settings</h1>
+        <h1 className="log-page-title">{t('Settings')}</h1>
 
         {loadError ? (
           <LoadError message={loadError} onRetry={() => setReloadCount((n) => n + 1)} />
@@ -284,63 +295,63 @@ export default function SettingsPage({
           <PageSkeleton shape="list" />
         ) : (
           <main className="settings-sections">
-            <Section title="Focus pillars" copy="A pillar with 2× adds twice as much to your daily score.">
+            <Section title={t('Focus pillars')} copy={t('A pillar with 2× adds twice as much to your daily score.')}>
               {pillars.map((pillar) => (
                 <Row
                   key={pillar.id}
                   dot={pillar.theme}
                   label={pillar.name}
-                  value={`${pillar.weight}×`}
+                  value={times(pillar.weight)}
                   onClick={() => edit({ kind: 'pillar', pillar })}
                 />
               ))}
               {pillars.length < MAX_PILLARS && (
-                <Row label="+ Add pillar" quiet onClick={() => edit({ kind: 'pillar', pillar: null })} />
+                <Row label={t('+ Add pillar')} quiet onClick={() => edit({ kind: 'pillar', pillar: null })} />
               )}
             </Section>
 
-            <Section title="Articles">
-              <Row label="Style">
+            <Section title={t('Articles')}>
+              <Row label={t('Style')}>
                 <Segmented<Tone>
-                  label="Article style"
+                  label={t('Article style')}
                   value={user.article_tone || 'editorial'}
                   options={[
-                    { value: 'editorial', label: 'Editorial' },
-                    { value: 'concise', label: 'Short' },
-                    { value: 'reflective', label: 'Reflective' },
+                    { value: 'editorial', label: t('Editorial') },
+                    { value: 'concise', label: t('Short') },
+                    { value: 'reflective', label: t('Reflective') },
                   ]}
                   onChange={(article_tone) => void saveNow({ article_tone })}
                 />
               </Row>
               <Row
-                label="AI"
+                label={t('AI')}
                 value={
                   provider.value === 'local'
-                    ? 'Off'
+                    ? t('Off')
                     : user.has_custom_api_key
                       ? provider.label
-                      : 'No key yet'
+                      : t('No key yet')
                 }
                 onClick={() => edit({ kind: 'ai' })}
               />
             </Section>
 
-            <Section title="Google Calendar">
+            <Section title={t('Google Calendar')}>
               {user.google_calendar_connected ? (
                 <>
-                  <Row label="Connected" hint={user.google_connected_email}>
+                  <Row label={t('Connected')} hint={user.google_connected_email}>
                     <button
                       type="button"
                       className="parsed-action-pill"
                       disabled={togglingCal}
                       onClick={() => void handleDisconnectCalendar()}
                     >
-                      Disconnect
+                      {t('Disconnect')}
                     </button>
                   </Row>
-                  <Row label="Add new days automatically">
+                  <Row label={t('Add new days automatically')}>
                     <Switch
-                      label="Add new days automatically"
+                      label={t('Add new days automatically')}
                       checked={user.auto_sync_calendar ?? true}
                       onChange={(auto_sync_calendar) => void saveNow({ auto_sync_calendar })}
                     />
@@ -348,11 +359,11 @@ export default function SettingsPage({
                 </>
               ) : (
                 <Row
-                  label="Not connected"
+                  label={t('Not connected')}
                   hint={
                     user.google_available
-                      ? 'Folio only uses its own separate calendar.'
-                      : 'This server has no Google keys yet. The README explains how to add them.'
+                      ? t('Folio only uses its own separate calendar.')
+                      : t('This server has no Google keys yet. The README explains how to add them.')
                   }
                 >
                   {user.google_available && (
@@ -362,35 +373,43 @@ export default function SettingsPage({
                       disabled={togglingCal}
                       onClick={() => void handleConnectCalendar()}
                     >
-                      {togglingCal ? 'Opening…' : 'Connect'}
+                      {togglingCal ? t('Opening…') : t('Connect')}
                     </button>
                   )}
                 </Row>
               )}
             </Section>
 
-            <Section title="Account">
+            <Section title={t('Account')}>
+              <Row label={t('Language')}>
+                <Segmented<Language>
+                  label={t('Language')}
+                  value={getLanguage()}
+                  options={LANGUAGES}
+                  onChange={(language) => void saveNow({ language })}
+                />
+              </Row>
               <Row
-                label="Name"
-                value={user.first_name || 'Add'}
+                label={t('Name')}
+                value={user.first_name || t('Add')}
                 onClick={() => edit({ kind: 'name' })}
               />
-              <Row label="Email" value={user.email} onClick={() => edit({ kind: 'email' })} />
+              <Row label={t('Email')} value={user.email} onClick={() => edit({ kind: 'email' })} />
               <Row
-                label="Time zone"
+                label={t('Time zone')}
                 value={zoneLabel(timezone)}
                 onClick={() => edit({ kind: 'timezone' })}
               />
               <Row
-                label="Evening reminder"
+                label={t('Evening reminder')}
                 hint={
                   user.reminder_time
                     ? undefined
                     : canRemind
-                      ? 'When the day is still empty.'
+                      ? t('When the day is still empty.')
                       : push === 'blocked'
-                        ? 'Notifications for Folio are blocked in this browser.'
-                        : 'On a phone, add Folio to the home screen and open it from there.'
+                        ? t('Notifications for Folio are blocked in this browser.')
+                        : t('On a phone, add Folio to the home screen and open it from there.')
                 }
               >
                 {user.reminder_time && (
@@ -398,7 +417,7 @@ export default function SettingsPage({
                     key={user.reminder_time}
                     type="time"
                     className="auth-input settings-time"
-                    aria-label="Reminder time"
+                    aria-label={t('Reminder time')}
                     required
                     defaultValue={user.reminder_time}
                     onBlur={(e) => {
@@ -408,16 +427,16 @@ export default function SettingsPage({
                   />
                 )}
                 <Switch
-                  label="Evening reminder"
+                  label={t('Evening reminder')}
                   checked={Boolean(user.reminder_time)}
                   disabled={changingReminder || (!canRemind && !user.reminder_time)}
                   onChange={(on) => void handleReminder(on)}
                 />
               </Row>
               {user.reminder_time && user.email_available && (
-                <Row label="Remind by email">
+                <Row label={t('Remind by email')}>
                   <Switch
-                    label="Remind by email"
+                    label={t('Remind by email')}
                     checked={user.reminder_by_email}
                     onChange={(reminder_by_email) => void saveNow({ reminder_by_email })}
                   />
@@ -425,15 +444,15 @@ export default function SettingsPage({
               )}
               {user.reminder_time && push !== 'unavailable' && (
                 <Row
-                  label="Remind on this device"
+                  label={t('Remind on this device')}
                   hint={
                     push === 'blocked'
-                      ? 'Notifications for Folio are blocked in this browser.'
+                      ? t('Notifications for Folio are blocked in this browser.')
                       : undefined
                   }
                 >
                   <Switch
-                    label="Remind on this device"
+                    label={t('Remind on this device')}
                     checked={push === 'on'}
                     disabled={changingReminder || push === 'blocked'}
                     onChange={(on) => void handlePush(on)}
@@ -441,22 +460,22 @@ export default function SettingsPage({
                 </Row>
               )}
               <Row
-                label="GitHub token"
-                hint="Only for commits of private repositories."
-                value={user.has_github_token ? 'Saved' : 'Add'}
+                label={t('GitHub token')}
+                hint={t('Only for commits of private repositories.')}
+                value={user.has_github_token ? t('Saved') : t('Add')}
                 onClick={() => edit({ kind: 'github' })}
               />
-              <Row label="Your data" hint="All days and projects as Markdown and JSON.">
+              <Row label={t('Your data')} hint={t('All days and projects as Markdown and JSON.')}>
                 <a className="parsed-action-pill" href="/api/settings/export/" download>
-                  Download
+                  {t('Download')}
                 </a>
               </Row>
-              <Row label="Bring days back" hint="From a file you downloaded here. Nothing you have is replaced.">
+              <Row label={t('Bring days back')} hint={t('From a file you downloaded here. Nothing you have is replaced.')}>
                 <input
                   ref={importRef}
                   type="file"
                   accept=".zip,application/zip"
-                  aria-label="File from Folio"
+                  aria-label={t('File from Folio')}
                   hidden
                   onChange={(e) => {
                     const file = e.target.files?.[0]
@@ -470,15 +489,15 @@ export default function SettingsPage({
                   disabled={importing}
                   onClick={() => importRef.current?.click()}
                 >
-                  {importing ? 'Reading…' : 'Choose file'}
+                  {importing ? t('Reading…') : t('Choose file')}
                 </button>
               </Row>
               <Row
-                label="Sample data"
+                label={t('Sample data')}
                 hint={
                   hasSamples
-                    ? `${stats.sample_logs_count} days and ${stats.sample_projects_count} projects`
-                    : 'Example days to look around with'
+                    ? t('{days} and {projects}', sampleCounts(stats.sample_logs_count, stats.sample_projects_count))
+                    : t('Example days to look around with')
                 }
               >
                 <button
@@ -487,17 +506,17 @@ export default function SettingsPage({
                   disabled={changingSamples}
                   onClick={() => void (hasSamples ? handleRemoveSamples() : handleAddSamples())}
                 >
-                  {changingSamples ? 'Working…' : hasSamples ? 'Remove' : 'Add'}
+                  {changingSamples ? t('Working…') : hasSamples ? t('Remove') : t('Add')}
                 </button>
               </Row>
             </Section>
 
             <div className="settings-leave">
               <button type="button" className="btn-secondary-outline" onClick={() => void onLogout()}>
-                Sign out
+                {t('Sign out')}
               </button>
               <button type="button" className="text-btn" onClick={() => edit({ kind: 'delete' })}>
-                Delete account
+                {t('Delete account')}
               </button>
             </div>
           </main>
@@ -524,11 +543,11 @@ export default function SettingsPage({
         <FieldDialog
           key={dialogKey}
           {...dialogProps}
-          title="GitHub token"
+          title={t('GitHub token')}
           copy={
             user.has_github_token
-              ? 'A token is saved. Paste a new one, or save an empty field to remove it.'
-              : 'A fine-grained token that may read Contents of your repositories is enough.'
+              ? t('A token is saved. Paste a new one, or save an empty field to remove it.')
+              : t('A fine-grained token that may read Contents of your repositories is enough.')
           }
           initial=""
           onSave={(github_token) => save({ github_token })}
@@ -537,7 +556,7 @@ export default function SettingsPage({
             <input
               type="password"
               className="auth-input"
-              aria-label="GitHub token"
+              aria-label={t('GitHub token')}
               autoComplete="off"
               maxLength={255}
               data-autofocus
@@ -551,7 +570,7 @@ export default function SettingsPage({
         <FieldDialog
           key={dialogKey}
           {...dialogProps}
-          title="Name"
+          title={t('Name')}
           initial={user.first_name}
           onSave={(first_name) => save({ first_name })}
         >
@@ -559,7 +578,7 @@ export default function SettingsPage({
             <input
               type="text"
               className="auth-input"
-              aria-label="Name"
+              aria-label={t('Name')}
               autoComplete="given-name"
               maxLength={150}
               data-autofocus
@@ -573,8 +592,8 @@ export default function SettingsPage({
         <FieldDialog
           key={dialogKey}
           {...dialogProps}
-          title="Email"
-          copy="You sign in with this address."
+          title={t('Email')}
+          copy={t('You sign in with this address.')}
           initial={user.email}
           onSave={(email) => save({ email })}
         >
@@ -582,7 +601,7 @@ export default function SettingsPage({
             <input
               type="email"
               className="auth-input"
-              aria-label="Email"
+              aria-label={t('Email')}
               autoComplete="email"
               required
               data-autofocus
@@ -596,15 +615,15 @@ export default function SettingsPage({
         <FieldDialog
           key={dialogKey}
           {...dialogProps}
-          title="Time zone"
-          copy="Decides when your day ends."
+          title={t('Time zone')}
+          copy={t('Decides when your day ends.')}
           initial={timezone}
           onSave={(timezone_name) => save({ timezone_name })}
         >
           {(value, setValue) => (
             <select
               className="auth-input"
-              aria-label="Time zone"
+              aria-label={t('Time zone')}
               data-autofocus
               value={value}
               onChange={(e) => setValue(e.target.value)}
@@ -685,10 +704,10 @@ function DialogActions({
   return (
     <>
       <button type="button" className="btn-secondary-outline" onClick={onClose}>
-        Cancel
+        {t('Cancel')}
       </button>
       <button type="submit" className="onb-continue-btn" disabled={saving || disabled}>
-        {saving ? 'Saving…' : 'Save'}
+        {saving ? t('Saving…') : t('Save')}
       </button>
     </>
   )
@@ -718,7 +737,7 @@ function FieldDialog({
       await onSave(value.trim())
       onClose()
     } catch (err) {
-      toastError(err, 'Unable to save this setting.')
+      toastError(err, t('Unable to save this setting.'))
     } finally {
       setSaving(false)
     }
@@ -748,7 +767,7 @@ function DeleteAccountDialog({ open, onClose, user }: DialogProps & { user: Foli
     try {
       await deleteAccount(confirm)
     } catch (err) {
-      toastError(err, 'Unable to delete the account.')
+      toastError(err, t('Unable to delete the account.'))
       setDeleting(false)
       return
     }
@@ -761,32 +780,37 @@ function DeleteAccountDialog({ open, onClose, user }: DialogProps & { user: Foli
   return (
     <Modal
       open={open}
-      title="Delete your account?"
+      title={t('Delete your account?')}
       onClose={onClose}
       onSubmit={() => void handleSubmit()}
       saving={deleting}
-      doneLabel="Deleted"
+      doneLabel={t('Deleted')}
       actions={
         <>
           <button type="button" className="btn-secondary-outline" onClick={onClose}>
-            Cancel
+            {t('Cancel')}
           </button>
           <button type="submit" className="onb-continue-btn is-danger" disabled={deleting || !confirm}>
-            Delete everything
+            {t('Delete everything')}
           </button>
         </>
       }
     >
       <p className="folio-dialog__copy">
-        All your days, projects and settings will be deleted. This cannot be undone, so{' '}
-        <a href="/api/settings/export/" download>
-          download a copy
-        </a>{' '}
-        first. Events in your Google Calendar stay there.
+        {rich(
+          'All your days, projects and settings will be deleted. This cannot be undone, so {link} first. Events in your Google Calendar stay there.',
+          {
+            link: (
+              <a href="/api/settings/export/" download>
+                {t('download a copy')}
+              </a>
+            ),
+          },
+        )}
       </p>
       <div className="auth-field">
         <label className="auth-label" htmlFor="delete-confirm">
-          {user.has_password ? 'Your password' : 'Type your email to confirm'}
+          {user.has_password ? t('Your password') : t('Type your email to confirm')}
         </label>
         <input
           id="delete-confirm"
@@ -833,7 +857,7 @@ function PillarDialog({
       onSaved(pillar ? await updatePillar(pillar.id, input) : await createPillar(input))
       onClose()
     } catch (err) {
-      toastError(err, 'Unable to save this pillar.')
+      toastError(err, t('Unable to save this pillar.'))
     } finally {
       setSaving(false)
     }
@@ -847,7 +871,7 @@ function PillarDialog({
       onRemoved(pillar.id)
       onClose()
     } catch (err) {
-      toastError(err, 'Unable to remove this pillar.')
+      toastError(err, t('Unable to remove this pillar.'))
     } finally {
       setSaving(false)
     }
@@ -858,11 +882,11 @@ function PillarDialog({
       <Modal
         open={open}
         view="remove"
-        title={`Remove “${pillar.name}”?`}
+        title={t('Remove “{name}”?', { name: pillar.name })}
         onClose={() => setAsking(false)}
         onSubmit={() => void handleRemove()}
         saving={saving}
-        doneLabel="Removed"
+        doneLabel={t('Removed')}
         actions={
           <>
             <button
@@ -871,16 +895,16 @@ function PillarDialog({
               data-autofocus
               onClick={() => setAsking(false)}
             >
-              Cancel
+              {t('Cancel')}
             </button>
             <button type="submit" className="onb-continue-btn is-danger" disabled={saving}>
-              Remove
+              {t('Remove')}
             </button>
           </>
         }
       >
         <p className="folio-dialog__copy">
-          New items can no longer use it. Past items keep it, so older scores stay the same.
+          {t('New items can no longer use it. Past items keep it, so older scores stay the same.')}
         </p>
       </Modal>
     )
@@ -889,7 +913,7 @@ function PillarDialog({
   return (
     <Modal
       open={open}
-      title={pillar ? 'Edit pillar' : 'New pillar'}
+      title={pillar ? t('Edit pillar') : t('New pillar')}
       onClose={onClose}
       onSubmit={() => void handleSubmit()}
       saving={saving}
@@ -902,7 +926,7 @@ function PillarDialog({
               disabled={saving}
               onClick={() => setAsking(true)}
             >
-              Remove
+              {t('Remove')}
             </button>
           )}
           <DialogActions saving={saving} disabled={!name.trim()} onClose={onClose} />
@@ -911,7 +935,7 @@ function PillarDialog({
     >
       <div className="auth-field">
         <label className="auth-label" htmlFor="pillar-name">
-          Name
+          {t('Name|pillar')}
         </label>
         <input
           id="pillar-name"
@@ -927,40 +951,40 @@ function PillarDialog({
       </div>
       <div className="auth-field">
         <label className="auth-label" htmlFor="pillar-description">
-          What belongs here
+          {t('What belongs here')}
         </label>
         <AutoTextarea
           oneLine
           id="pillar-description"
           className="auth-input"
-          placeholder="e.g. workouts, walks, sleep"
+          placeholder={t('e.g. workouts, walks, sleep')}
           maxLength={220}
           value={description}
           onValue={setDescription}
         />
       </div>
       <div className="settings-choice">
-        <span className="auth-label">Counts</span>
+        <span className="auth-label">{t('Counts')}</span>
         <Segmented
-          label="How much it counts"
+          label={t('How much it counts')}
           value={String(weight)}
-          options={weights.map((w) => ({ value: String(w), label: `${w}×` }))}
+          options={weights.map((w) => ({ value: String(w), label: getLanguage() === 'uk' ? `×${num(w, w % 1 ? 1 : 0)}` : `${w}×` }))}
           onChange={(value) => setWeight(Number(value))}
         />
       </div>
       <fieldset className="settings-choice">
-        <legend className="visually-hidden">Colour</legend>
+        <legend className="visually-hidden">{t('Colour')}</legend>
         <span className="auth-label" aria-hidden="true">
-          Colour
+          {t('Colour')}
         </span>
         <span className="theme-picker">
           {THEMES.map((option) => (
-            <label key={option.value} title={option.label}>
+            <label key={option.value} title={t(option.label)}>
               <input
                 type="radio"
                 name="pillar-theme"
                 className="visually-hidden"
-                aria-label={option.label}
+                aria-label={t(option.label)}
                 checked={theme === option.value}
                 onChange={() => setTheme(option.value)}
               />
@@ -1006,7 +1030,7 @@ function AiDialog({
       })
       onClose()
     } catch (err) {
-      toastError(err, 'Unable to save AI settings.')
+      toastError(err, t('Unable to save AI settings.'))
     } finally {
       setSaving(false)
     }
@@ -1015,44 +1039,44 @@ function AiDialog({
   return (
     <Modal
       open={open}
-      title="AI"
+      title={t('AI')}
       onClose={onClose}
       onSubmit={() => void handleSubmit()}
       saving={saving}
       actions={<DialogActions saving={saving} onClose={onClose} />}
     >
       <Segmented
-        label="Provider"
+        label={t('Provider')}
         className="settings-providers"
         value={provider}
-        options={PROVIDERS}
+        options={PROVIDERS.map((p) => ({ ...p, label: p.label || t('No AI') }))}
         onChange={changeProvider}
       />
       <p className="folio-dialog__copy">
         {provider === 'local'
-          ? 'Folio lists what you did in your own words. Nothing leaves this server.'
-          : 'Your notes are sent to this provider, which writes the article and the list.'}
-        {hasKey && !sameProvider && ' Your saved key will be removed.'}
+          ? t('Folio lists what you did in your own words. Nothing leaves this server.')
+          : t('Your notes are sent to this provider, which writes the article and the list.')}
+        {hasKey && !sameProvider && t(' Your saved key will be removed.')}
       </p>
       {provider !== 'local' && (
         <>
           <div className="auth-field">
             <label className="auth-label" htmlFor="ai-key">
-              API key
+              {t('API key')}
             </label>
             <input
               id="ai-key"
               type="password"
               className="auth-input"
               autoComplete="off"
-              placeholder={hasKey && sameProvider ? 'Saved. Paste a new one to replace it' : 'Paste your key'}
+              placeholder={hasKey && sameProvider ? t('Saved. Paste a new one to replace it') : t('Paste your key')}
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
             />
           </div>
           <div className="auth-field">
             <label className="auth-label" htmlFor="ai-model">
-              Model
+              {t('Model')}
             </label>
             <input
               id="ai-model"

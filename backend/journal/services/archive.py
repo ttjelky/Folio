@@ -8,6 +8,7 @@ import re
 from datetime import date
 from typing import Any
 
+from accounts.texts import is_ukrainian, short_date, tr, tr_many
 from journal.models import DailyLog
 from journal.serializers import ArchiveLogSerializer
 from journal.services import providers
@@ -108,11 +109,16 @@ def _ask_with_words(question: str, logs: list[DailyLog]) -> dict[str, Any]:
             found.setdefault(hits, []).append(log)
     best = found[max(found)] if found else []
     if not best:
-        return {"answer": "Nothing in your archive mentions this.", "logs": []}
+        return {"answer": tr("Nothing in your archive mentions this."), "logs": []}
     newest = best[0].date
-    days = f"{len(best)} days mention" if len(best) > 1 else "1 day mentions"
+    last = f"{short_date(newest)} {newest.year}" if is_ukrainian() else f"{short_date(newest)}, {newest.year}"
     return {
-        "answer": f"{days} this, last on {newest.strftime('%b')} {newest.day}, {newest.year}.",
+        "answer": tr_many(
+            len(best),
+            "{n} day mentions this, last on {date}.",
+            "{n} days mention this, last on {date}.",
+            date=last,
+        ),
         "logs": best[:MAX_FOUND],
     }
 
@@ -203,7 +209,7 @@ def _ask_with_ai(user, question: str, logs: list[DailyLog], today: date) -> dict
     data = providers.generate(user, system, prompt, ASK_SCHEMA)
     answer, ids = data.get("answer"), data.get("entry_ids")
     if not isinstance(answer, str) or not answer.strip() or not isinstance(ids, list):
-        raise providers.ProviderError("The AI model returned an incomplete answer.")
+        raise providers.ProviderError(tr("The AI model returned an incomplete answer."))
     by_id = {log.id: log for log in logs}
     unique = dict.fromkeys(i for i in ids if isinstance(i, int) and i in by_id)
     return {"answer": answer.strip(), "logs": [by_id[i] for i in unique][:MAX_FOUND]}
@@ -220,7 +226,7 @@ def ask_archive(user, question: str, today: date) -> dict[str, Any]:
         try:
             return {**_ask_with_ai(user, question, logs, today), "notice": ""}
         except providers.ProviderError as exc:
-            notice = f"{exc} Searched by words instead."
+            notice = f"{exc} {tr('Searched by words instead.')}"
     return {**_ask_with_words(question, logs), "notice": notice}
 
 
@@ -242,5 +248,5 @@ def find_memory(user, today: date) -> dict[str, Any] | None:
             .first()
         )
         if log:
-            return {"id": log.id, "label": label, "day_title": log.day_title}
+            return {"id": log.id, "label": tr(label), "day_title": log.day_title}
     return None

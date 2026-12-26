@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { formatDate } from '../lib/dates'
 import { toast, toastError } from '../lib/feedback'
 import { fetchYear, writeYearText, type YearReview } from '../lib/folioApi'
+import { many, t } from '../lib/i18n'
 import { Modal } from './Modal'
 import { Segmented } from './Segmented'
 
@@ -31,7 +32,7 @@ export function useYearDialog(onNavigate: (path: string) => void) {
     } catch (err) {
       if (signal.aborted) return
       setWriting(false)
-      toastError(err, 'Unable to load this year.')
+      toastError(err, t('Unable to load this year.'))
     }
   }
 
@@ -45,12 +46,12 @@ export function useYearDialog(onNavigate: (path: string) => void) {
   const dialog = (
     <Modal
       open={open}
-      title={year ? `Your ${year.year}` : 'Year'}
+      title={year ? t('Your {year}', { year: year.year }) : t('Year')}
       onClose={close}
       view={`${year?.year} ${writing ? 'writing' : 'ready'}`}
       actions={
         <button type="button" className="onb-continue-btn" onClick={close}>
-          Done
+          {t('Done')}
         </button>
       }
     >
@@ -59,7 +60,7 @@ export function useYearDialog(onNavigate: (path: string) => void) {
           {year.years.length > 1 && (
             <div className="year-review__years">
               <Segmented
-                label="Year"
+                label={t('Year')}
                 value={String(year.year)}
                 options={year.years.map((y) => ({ value: String(y), label: y }))}
                 onChange={(y) => void openYear(Number(y))}
@@ -68,19 +69,21 @@ export function useYearDialog(onNavigate: (path: string) => void) {
           )}
           {(year.text || writing) && (
             <p className="week-review__text" aria-live="polite">
-              {writing ? 'Writing a few words about this year…' : year.text}
+              {writing ? t('Writing a few words about this year…') : year.text}
             </p>
           )}
           <p className="week-review__numbers">
             {year.logged_days === 0
-              ? 'No entries in this year yet'
-              : `${year.logged_days} ${year.logged_days === 1 ? 'day' : 'days'} written down, ${
-                  year.items_done
-                } ${year.items_done === 1 ? 'thing' : 'things'} done`}
+              ? t('No entries in this year yet')
+              : `${many(year.logged_days, '{n} day written down', '{n} days written down')}, ${many(
+                  year.items_done,
+                  '{n} thing done',
+                  '{n} things done',
+                )}`}
           </p>
           {year.months.length > 0 && (
             <section>
-              <h3 className="year-review__title">The fullest day of each month</h3>
+              <h3 className="year-review__title">{t('The fullest day of each month')}</h3>
               <ul className="year-review__list">
                 {year.months.map((month) => (
                   <li key={month.id}>
@@ -102,7 +105,7 @@ export function useYearDialog(onNavigate: (path: string) => void) {
           )}
           {year.effort.length > 0 && (
             <section>
-              <h3 className="year-review__title">Where the effort went</h3>
+              <h3 className="year-review__title">{t('Where the effort went')}</h3>
               <ul className="week-balance">
                 {year.effort.map((pillar) => (
                   <li key={pillar.name}>
@@ -121,13 +124,13 @@ export function useYearDialog(onNavigate: (path: string) => void) {
           )}
           {year.projects.length > 0 && (
             <section>
-              <h3 className="year-review__title">Projects</h3>
+              <h3 className="year-review__title">{t('Projects')}</h3>
               <ul className="year-review__list year-review__list--projects">
                 {year.projects.map((project) => (
                   <li key={project.name}>
                     <span>{project.name}</span>
                     <span>
-                      {project.updates} {project.updates === 1 ? 'update' : 'updates'},{' '}
+                      {many(project.updates, '{n} update', '{n} updates')},{' '}
                       {project.first_version === project.last_version
                         ? project.last_version
                         : `${project.first_version} → ${project.last_version}`}

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { formatShortDate } from '../lib/dates'
 import { toast, toastError } from '../lib/feedback'
 import { fetchWeek, writeWeekText, type WeekReview } from '../lib/folioApi'
+import { many, num, pts, rich, t } from '../lib/i18n'
 import { weekLong } from '../lib/score'
 import { Modal } from './Modal'
 
@@ -34,7 +35,7 @@ export function useWeekDialog(onNavigate: (path: string) => void) {
     } catch (err) {
       if (signal.aborted) return
       setWriting(false)
-      toastError(err, 'Unable to load this week.')
+      toastError(err, t('Unable to load this week.'))
     }
   }
 
@@ -49,12 +50,12 @@ export function useWeekDialog(onNavigate: (path: string) => void) {
   const dialog = (
     <Modal
       open={open}
-      title={week ? `${formatShortDate(week.start)} – ${formatShortDate(week.end)}` : 'Week'}
+      title={week ? `${formatShortDate(week.start)} – ${formatShortDate(week.end)}` : t('Week')}
       onClose={close}
       view={writing ? 'writing' : 'ready'}
       actions={
         <button type="button" className="onb-continue-btn" onClick={close}>
-          Done
+          {t('Done')}
         </button>
       }
     >
@@ -62,35 +63,38 @@ export function useWeekDialog(onNavigate: (path: string) => void) {
         <div className="week-review">
           {(week.text || writing) && (
             <p className="week-review__text" aria-live="polite">
-              {writing ? 'Writing a few words about this week…' : week.text}
+              {writing ? t('Writing a few words about this week…') : week.text}
             </p>
           )}
           <p className="week-review__numbers">
             {week.scored_days > 0
-              ? `${week.total_pts.toFixed(1)} pts in ${week.scored_days} scored ${
-                  week.scored_days === 1 ? 'day' : 'days'
-                }`
-              : 'No scored days in this week'}
+              ? many(week.scored_days, '{points} in {n} scored day', '{points} in {n} scored days', {
+                  points: pts(week.total_pts),
+                })
+              : t('No scored days in this week')}
             {week.comparison && <span>{weekLong(week.comparison, week.is_this_week)}</span>}
             {best && (
               <span>
-                Best day:{' '}
-                <a
-                  href={`/app/articles/${best.id}`}
-                  onClick={(e) => {
-                    e.preventDefault()
-                    close()
-                    onNavigate(`/app/articles/${best.id}`)
-                  }}
-                >
-                  {best.day_title}
-                </a>
-                , {best.total_score.toFixed(1)} pts
+                {rich('Best day: {day}, {score}', {
+                  day: (
+                    <a
+                      href={`/app/articles/${best.id}`}
+                      onClick={(e) => {
+                        e.preventDefault()
+                        close()
+                        onNavigate(`/app/articles/${best.id}`)
+                      }}
+                    >
+                      {best.day_title}
+                    </a>
+                  ),
+                  score: pts(best.total_score),
+                })}
               </span>
             )}
           </p>
           {week.balance.length > 0 && (
-            <ul className="week-balance" aria-label="Points per pillar">
+            <ul className="week-balance" aria-label={t('Points per pillar')}>
               {week.balance.map((pillar) => (
                 <li key={pillar.name}>
                   <span className="week-balance__name">{pillar.name}</span>
@@ -102,13 +106,13 @@ export function useWeekDialog(onNavigate: (path: string) => void) {
                           style={{ width: `${(pillar.points / most) * 100}%` }}
                         />
                       </span>
-                      <span className="week-balance__points">{pillar.points.toFixed(1)}</span>
+                      <span className="week-balance__points">{num(pillar.points)}</span>
                     </>
                   ) : (
                     <span className="week-balance__quiet">
                       {pillar.last_date
-                        ? `Nothing since ${formatShortDate(pillar.last_date)}`
-                        : 'Nothing yet'}
+                        ? t('Nothing since {date}', { date: formatShortDate(pillar.last_date) })
+                        : t('Nothing yet')}
                     </span>
                   )}
                 </li>

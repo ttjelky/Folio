@@ -1,3 +1,5 @@
+import { t } from '../lib/i18n'
+
 interface LoadErrorProps {
   message: string
   onRetry: () => void
@@ -6,10 +8,10 @@ interface LoadErrorProps {
 export function LoadError({ message, onRetry }: LoadErrorProps) {
   return (
     <main className="page-state" role="alert">
-      <h2 className="page-state__title">This page did not load</h2>
+      <h2 className="page-state__title">{t('This page did not load')}</h2>
       <p className="page-state__copy">{message}</p>
       <button type="button" className="onb-continue-btn" onClick={onRetry}>
-        Try again
+        {t('Try again')}
       </button>
     </main>
   )
@@ -20,7 +22,7 @@ export function PageSkeleton({ shape }: { shape: 'hero' | 'split' | 'list' | 'ar
   const blocks = { hero: 3, split: 2, list: 4, article: 6 }[shape]
   return (
     <main className={`skeleton skeleton--${shape}`} aria-busy="true">
-      <span className="visually-hidden">Loading…</span>
+      <span className="visually-hidden">{t('Loading…')}</span>
       {Array.from({ length: blocks }, (_, i) => (
         <span key={i} className="skeleton__block" />
       ))}

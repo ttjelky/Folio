@@ -12,6 +12,7 @@ import { PillarChip, WorkspaceNav } from '../components/WorkspaceNav'
 import { formatDate, formatShortDate, todayIso } from '../lib/dates'
 import { confirmDeleteEntry, describeSource } from '../lib/entries'
 import { fetchLogDetail, type DailyLog } from '../lib/folioApi'
+import { entryNumber, many, minutes, num, pts, t } from '../lib/i18n'
 import { amount, changeTone, dayLong, dayShort } from '../lib/score'
 
 interface ArticleReadPageProps {
@@ -21,9 +22,9 @@ interface ArticleReadPageProps {
   onNavigate: (path: string) => void
 }
 
-function formatMonthBreadcrumb(isoDate: string, entryNumber: number): string {
+function formatMonthBreadcrumb(isoDate: string, entry: number): string {
   const monthYear = formatDate(isoDate, { month: 'long', year: 'numeric' })
-  return `${monthYear}  /  Entry #${String(entryNumber).padStart(3, '0')}`
+  return `${monthYear}  /  ${t('Entry #{n}', { n: entryNumber(entry) })}`
 }
 
 function formatHeroDate(isoDate: string): string {
@@ -38,7 +39,7 @@ function formatHeroDate(isoDate: string): string {
 
 export default function ArticleReadPage({
   logId,
-  backLabel = 'Calendar',
+  backLabel = t('Calendar'),
   backPath = '/app/calendar',
   onNavigate,
 }: ArticleReadPageProps) {
@@ -58,7 +59,7 @@ export default function ArticleReadPage({
       })
       .catch((err) => {
         if (!controller.signal.aborted) {
-          setError(err instanceof Error ? err.message : 'Entry not found.')
+          setError(err instanceof Error ? err.message : t('Entry not found.'))
         }
       })
       .finally(() => {
@@ -87,7 +88,7 @@ export default function ArticleReadPage({
     items.push({
       id: 'sec-accomplished',
       num: String(counter).padStart(2, '0'),
-      title: `Accomplished checklist (${log.items.length})`,
+      title: t('Accomplished checklist ({n})', { n: log.items.length }),
     })
     return items
   }, [log])
@@ -166,10 +167,10 @@ export default function ArticleReadPage({
                   <img src={dotSync6} alt="" />
                 </span>
                 <span>
-                  {log.total_score.toFixed(1)} pts
+                  {pts(log.total_score)}
                   <span className="reader-score-pill__delta">
                     {' '}
-                    · {log.comparison.points ? amount(log.comparison) : 'same'}
+                    · {log.comparison.points ? amount(log.comparison) : t('same')}
                   </span>
                 </span>
               </span>
@@ -178,30 +179,30 @@ export default function ArticleReadPage({
                 <span className="asset-box asset-box--6" aria-hidden="true">
                   <img src={dotSync6} alt="" />
                 </span>
-                <span>{log.total_score.toFixed(1)} pts</span>
+                <span>{pts(log.total_score)}</span>
               </span>
             )}
 
             <button
               type="button"
               className="reader-edit-btn"
-              aria-label="Edit"
+              aria-label={t('Edit')}
               onClick={() => onNavigate(`/app/editor/${log.id}`)}
               data-node-id="55:109"
             >
               <span className="asset-box asset-box--13" aria-hidden="true">
                 <img src={iconPen} alt="" />
               </span>
-              <span className="reader-edit-btn__label">Edit</span>
+              <span className="reader-edit-btn__label">{t('Edit')}</span>
             </button>
             <ActionMenu
-              label="More actions for this entry"
+              label={t('More actions for this entry')}
               actions={[
                 {
-                  label: 'Open in Dump',
+                  label: t('Open in Dump'),
                   onSelect: () => onNavigate(`/app?date=${log.date}`),
                 },
-                { label: 'Delete entry', danger: true, onSelect: () => void handleDelete() },
+                { label: t('Delete entry'), danger: true, onSelect: () => void handleDelete() },
               ]}
             />
           </div>
@@ -212,15 +213,15 @@ export default function ArticleReadPage({
         <PageSkeleton shape="article" />
       ) : error || !log ? (
         <LoadError
-          message={error ?? 'This entry does not exist.'}
+          message={error ?? t('This entry does not exist.')}
           onRetry={() => setReloadCount((n) => n + 1)}
         />
       ) : (
         <main className="reader-container" data-node-id="55:113">
           {/* Left sticky Table of Contents */}
-          <aside className="reader-toc" aria-label="Article outline" data-node-id="55:114">
+          <aside className="reader-toc" aria-label={t('Article outline')} data-node-id="55:114">
             <p className="reader-toc__heading" data-node-id="55:115">
-              IN THIS ENTRY
+              {t('IN THIS ENTRY')}
             </p>
             <div className="reader-toc__list">
               {tocSections.map((sec) => (
@@ -238,16 +239,16 @@ export default function ArticleReadPage({
             </div>
             <div className="parsed-divider" />
             <div className="reader-toc__stats" data-node-id="55:129">
-              <p>{log.total_score.toFixed(1)} pts earned</p>
+              <p>{t('{n} pts earned', { n: num(log.total_score) })}</p>
               <p>
                 {log.day_type !== 'normal'
-                  ? `${log.pace.label}, not compared`
+                  ? t('{label}, not compared', { label: log.pace.label })
                   : log.baseline_score > 0
-                    ? `${log.baseline_score.toFixed(1)} pts is your usual`
-                    : 'Still learning your pace'}
+                    ? t('{n} pts is your usual', { n: num(log.baseline_score) })
+                    : t('Still learning your pace')}
               </p>
               <p>{describeSource(log)}</p>
-              <p>{log.google_event_id ? 'Synced to Google Calendar' : 'Saved in Folio'}</p>
+              <p>{log.google_event_id ? t('Synced to Google Calendar') : t('Saved in Folio')}</p>
             </div>
           </aside>
 
@@ -258,11 +259,12 @@ export default function ArticleReadPage({
                 {formatHeroDate(log.date)}
                 <span className="phone-hide">
                   {' '}
-                  · ENTRY #{String(log.entry_number).padStart(3, '0')} · {log.read_time_mins} MIN READ
+                  · {t('ENTRY #{n}', { n: entryNumber(log.entry_number) })} ·{' '}
+                {t('{n} MIN READ', { n: log.read_time_mins })}
                 </span>
               </p>
               <h1 className="reader-display-title" data-node-id="55:133">
-                {log.day_title || 'Evening Entry'}
+                {log.day_title || t('Evening Entry')}
               </h1>
               {log.lead_subtitle && (
                 <p className="reader-lead-subtitle" data-node-id="55:134">
@@ -298,11 +300,11 @@ export default function ArticleReadPage({
             >
               <div className="reader-accomplished-card__head" data-node-id="55:188">
                 <h2 className="reader-accomplished-card__title">
-                  Accomplished on {formatShortDate(log.date)} · {log.items.length}{' '}
-                  {log.items.length === 1 ? 'item' : 'items'}
+                  {t('Accomplished on {date}', { date: formatShortDate(log.date) })} ·{' '}
+                  {many(log.items.length, '{n} item', '{n} items')}
                 </h2>
                 <span className={`reader-accomplished-card__score ${changeTone(log.comparison)}`}>
-                  {log.total_score.toFixed(1)} pts
+                  {pts(log.total_score)}
                   {log.comparison && ` · ${dayShort(log.comparison, log.date)}`}
                 </span>
               </div>
@@ -324,8 +326,8 @@ export default function ArticleReadPage({
                         size="sm"
                       />
                       <span className="reader-accomplished-row__pts">
-                        {item.duration_mins ? `${item.duration_mins}m · ` : ''}
-                        {item.points.toFixed(1)} pts
+                        {item.duration_mins ? `${minutes(item.duration_mins)} · ` : ''}
+                        {pts(item.points)}
                       </span>
                     </div>
                   </div>
@@ -343,7 +345,7 @@ export default function ArticleReadPage({
                   data-node-id="55:228"
                 >
                   <span className="reader-neighbor-card__eyebrow">
-                    ← PREVIOUS · {formatShortDate(log.prev_entry.date).toUpperCase()}
+                    ← {t('PREVIOUS')} · {formatShortDate(log.prev_entry.date).toUpperCase()}
                   </span>
                   <span className="reader-neighbor-card__title">{log.prev_entry.day_title}</span>
                 </button>
@@ -359,7 +361,7 @@ export default function ArticleReadPage({
                   data-node-id="55:231"
                 >
                   <span className="reader-neighbor-card__eyebrow">
-                    NEXT · {formatShortDate(log.next_entry.date).toUpperCase()} →
+                    {t('NEXT')} · {formatShortDate(log.next_entry.date).toUpperCase()} →
                   </span>
                   <span className="reader-neighbor-card__title">{log.next_entry.day_title}</span>
                 </button>
@@ -369,8 +371,8 @@ export default function ArticleReadPage({
                   className="reader-neighbor-card reader-neighbor-card--right"
                   onClick={() => onNavigate('/app')}
                 >
-                  <span className="reader-neighbor-card__eyebrow">NEXT · TODAY →</span>
-                  <span className="reader-neighbor-card__title">Log evening dump</span>
+                  <span className="reader-neighbor-card__eyebrow">{t('NEXT · TODAY →')}</span>
+                  <span className="reader-neighbor-card__title">{t('Log evening dump')}</span>
                 </button>
               )}
             </footer>

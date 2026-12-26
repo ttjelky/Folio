@@ -10,6 +10,7 @@ import {
   type PillarTheme,
 } from '../lib/folioApi'
 import { goToGoogle } from '../lib/google'
+import { t, type Text } from '../lib/i18n'
 
 interface OnboardingPageProps {
   user: FolioUser
@@ -27,7 +28,7 @@ interface Area {
 
 type Step = 'areas' | 'focus' | 'calendar'
 
-const AREAS: Area[] = [
+const AREAS: Array<Area & { name: Text; description: Text }> = [
   {
     name: 'Study',
     description: 'Exams, lectures, courses & reading',
@@ -73,7 +74,10 @@ const FOCUS_WEIGHT = 2
 /** One question per screen: what fills the days, what matters most, then the first entry. */
 export default function OnboardingPage({ user, onUserUpdated, onNavigate }: OnboardingPageProps) {
   const [step, setStep] = useState<Step>('areas')
-  const [areas, setAreas] = useState<Area[]>(AREAS)
+  const [areas, setAreas] = useState<Area[]>(() =>
+    // The names become the user's own pillars, so they are saved in their language.
+    AREAS.map((area) => ({ ...area, name: t(area.name), description: t(area.description) })),
+  )
   const [picked, setPicked] = useState<string[]>([])
   const [focus, setFocus] = useState<string | null>(null)
   const [customName, setCustomName] = useState<string | null>(null)
@@ -132,13 +136,13 @@ export default function OnboardingPage({ user, onUserUpdated, onNavigate }: Onbo
           await goToGoogle('/app')
           return
         } catch (err) {
-          toastError(err, 'Unable to open Google sign-in. You can connect it later in Settings.')
+          toastError(err, t('Unable to open Google sign-in. You can connect it later in Settings.'))
         }
       }
       onUserUpdated(updated)
       onNavigate('/app')
     } catch (err) {
-      toastError(err, 'Unable to save your setup.')
+      toastError(err, t('Unable to save your setup.'))
       setSaving(false)
     }
   }
@@ -171,7 +175,7 @@ export default function OnboardingPage({ user, onUserUpdated, onNavigate }: Onbo
         <div
           className="onb-progress"
           role="img"
-          aria-label={`Step ${steps.indexOf(step) + 1} of ${steps.length}`}
+          aria-label={t('Step {n} of {all}', { n: steps.indexOf(step) + 1, all: steps.length })}
         >
           {steps.map((name) => (
             <span
@@ -186,15 +190,15 @@ export default function OnboardingPage({ user, onUserUpdated, onNavigate }: Onbo
           disabled={saving}
           onClick={() => void finish(false)}
         >
-          Skip
+          {t('Skip')}
         </button>
       </header>
 
       {step === 'areas' &&
         renderStep(
-          'What fills your days?',
-          'Pick a few. Folio will sort what you write into these.',
-          <div className="onb-options" role="group" aria-label="Areas of your life">
+          t('What fills your days?'),
+          t('Pick a few. Folio will sort what you write into these.'),
+          <div className="onb-options" role="group" aria-label={t('Areas of your life')}>
             {areas.map((area) => {
               const isPicked = picked.includes(area.name)
               return (
@@ -217,14 +221,14 @@ export default function OnboardingPage({ user, onUserUpdated, onNavigate }: Onbo
                 disabled={picked.length >= MAX_AREAS}
                 onClick={() => setCustomName('')}
               >
-                + Something else
+                {t('+ Something else')}
               </button>
             ) : (
               <input
                 type="text"
                 className="onb-option onb-option--input"
-                aria-label="Name of your own area"
-                placeholder="Name it, press Enter"
+                aria-label={t('Name of your own area')}
+                placeholder={t('Name it, press Enter')}
                 autoComplete="off"
                 autoFocus
                 maxLength={40}
@@ -244,15 +248,15 @@ export default function OnboardingPage({ user, onUserUpdated, onNavigate }: Onbo
             disabled={saving || picked.length === 0}
             onClick={() => (picked.length === 1 ? continueFromFocus() : setStep('focus'))}
           >
-            Continue
+            {t('Continue')}
           </button>,
         )}
 
       {step === 'focus' &&
         renderStep(
-          'What matters most right now?',
-          'It will count double in your daily score.',
-          <div className="onb-options" role="radiogroup" aria-label="Main focus">
+          t('What matters most right now?'),
+          t('It will count double in your daily score.'),
+          <div className="onb-options" role="radiogroup" aria-label={t('Main focus')}>
             {[...chosen, null].map((area) => (
               <button
                 key={area?.name ?? 'equal'}
@@ -264,7 +268,7 @@ export default function OnboardingPage({ user, onUserUpdated, onNavigate }: Onbo
                 }`}
                 onClick={() => setFocus(area?.name ?? null)}
               >
-                {area?.name ?? 'All the same'}
+                {area?.name ?? t('All the same')}
               </button>
             ))}
           </div>,
@@ -275,7 +279,7 @@ export default function OnboardingPage({ user, onUserUpdated, onNavigate }: Onbo
               disabled={saving}
               onClick={() => setStep('areas')}
             >
-              Back
+              {t('Back')}
             </button>
             <button
               type="button"
@@ -283,15 +287,15 @@ export default function OnboardingPage({ user, onUserUpdated, onNavigate }: Onbo
               disabled={saving}
               onClick={continueFromFocus}
             >
-              {saving ? 'Saving…' : user.google_available ? 'Continue' : 'Write my first day'}
+              {saving ? t('Saving…') : user.google_available ? t('Continue') : t('Write my first day')}
             </button>
           </>,
         )}
 
       {step === 'calendar' &&
         renderStep(
-          'See your days in Google Calendar?',
-          'Folio adds them to a separate calendar and cannot see your other ones.',
+          t('See your days in Google Calendar?'),
+          t('Folio adds them to a separate calendar and cannot see your other ones.'),
           null,
           <>
             <button
@@ -300,7 +304,7 @@ export default function OnboardingPage({ user, onUserUpdated, onNavigate }: Onbo
               disabled={saving}
               onClick={() => void finish(false)}
             >
-              Not now
+              {t('Not now')}
             </button>
             <button
               type="button"
@@ -308,7 +312,7 @@ export default function OnboardingPage({ user, onUserUpdated, onNavigate }: Onbo
               disabled={saving}
               onClick={() => void finish(true)}
             >
-              {saving ? 'One moment…' : 'Connect Google Calendar'}
+              {saving ? t('One moment…') : t('Connect Google Calendar')}
             </button>
           </>,
         )}

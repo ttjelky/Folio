@@ -2,6 +2,7 @@ import { useState } from 'react'
 
 import { toastError } from '../lib/feedback'
 import { setProjectShared, type Project } from '../lib/folioApi'
+import { t } from '../lib/i18n'
 import { Modal } from './Modal'
 
 interface ShareDialogProps {
@@ -23,7 +24,7 @@ export function ShareDialog({ open, project, onClose, onChanged }: ShareDialogPr
       onChanged(await setProjectShared(project.id, shared))
       setCopied(false)
     } catch (err) {
-      toastError(err, 'Unable to change who sees this project.')
+      toastError(err, t('Unable to change who sees this project.'))
     } finally {
       setBusy(false)
     }
@@ -34,14 +35,14 @@ export function ShareDialog({ open, project, onClose, onChanged }: ShareDialogPr
       await navigator.clipboard.writeText(link)
       setCopied(true)
     } catch (err) {
-      toastError(err, 'Copy the link by hand: this browser did not allow it.')
+      toastError(err, t('Copy the link by hand: this browser did not allow it.'))
     }
   }
 
   return (
     <Modal
       open={open}
-      title={`Share ${project.name}`}
+      title={t('Share {name}', { name: project.name })}
       view={link ? 'shared' : 'private'}
       onClose={() => {
         setCopied(false)
@@ -56,16 +57,16 @@ export function ShareDialog({ open, project, onClose, onChanged }: ShareDialogPr
               disabled={busy}
               onClick={() => void setShared(false)}
             >
-              Stop sharing
+              {t('Stop sharing')}
             </button>
             <button type="button" className="onb-continue-btn" onClick={() => void copy()}>
-              {copied ? 'Copied' : 'Copy link'}
+              {copied ? t('Copied') : t('Copy link')}
             </button>
           </>
         ) : (
           <>
             <button type="button" className="btn-secondary-outline" onClick={onClose}>
-              Cancel
+              {t('Cancel')}
             </button>
             <button
               type="button"
@@ -73,20 +74,19 @@ export function ShareDialog({ open, project, onClose, onChanged }: ShareDialogPr
               disabled={busy}
               onClick={() => void setShared(true)}
             >
-              {busy ? 'Creating…' : 'Create link'}
+              {busy ? t('Creating…') : t('Create link')}
             </button>
           </>
         )
       }
     >
       <p className="folio-dialog__copy">
-        Anyone with the link can read the description and the published updates with their photos.
-        Drafts and your notes stay private.
+        {t('Anyone with the link can read the description and the published updates with their photos. Drafts and your notes stay private.')}
       </p>
       {link && (
         <input
           className="auth-input"
-          aria-label="Public link"
+          aria-label={t('Public link')}
           readOnly
           value={link}
           onFocus={(e) => e.target.select()}

@@ -235,3 +235,23 @@ test('a downloaded copy comes back and an account can be deleted', async ({ page
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await expect(page).toHaveURL(/login/)
 })
+
+test('the first page and the account speak Ukrainian', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('What did you do today?')
+  await page.getByRole('button', { name: 'Українська' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Що ви сьогодні зробили?')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'uk')
+
+  await page.getByRole('link', { name: 'Почати писати' }).first().click()
+  await page.getByLabel('Пошта').fill(`${test.info().project.name}-uk-${Date.now()}@example.com`)
+  await page.getByLabel('Пароль', { exact: true }).fill('QuietNotebook!2026')
+  await page.getByRole('button', { name: 'Створити акаунт' }).click()
+  await page.waitForURL('**/onboarding')
+
+  await page.goto('/app/settings')
+  await page.getByText('English', { exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+})

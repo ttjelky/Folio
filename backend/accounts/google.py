@@ -14,6 +14,8 @@ from typing import Any
 from django.conf import settings
 from django.utils import timezone
 
+from .texts import tr
+
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 REVOKE_URL = "https://oauth2.googleapis.com/revoke"
@@ -58,14 +60,14 @@ def _send(req: urllib.request.Request) -> dict[str, Any]:
             body = resp.read()
     except urllib.error.HTTPError as exc:
         logger.warning("Google answered with error %s", exc.code)
-        raise GoogleError(f"Google Calendar rejected the request ({exc.code}).", exc.code) from exc
+        raise GoogleError(tr("Google Calendar rejected the request ({code}).", code=exc.code), exc.code) from exc
     except OSError as exc:
         logger.warning("Google could not be reached: %s", exc)
-        raise GoogleError("Google could not be reached. Try again in a moment.") from exc
+        raise GoogleError(tr("Google could not be reached. Try again in a moment.")) from exc
     try:
         return json.loads(body) if body else {}
     except json.JSONDecodeError as exc:
-        raise GoogleError("Google returned an unreadable response.") from exc
+        raise GoogleError(tr("Google returned an unreadable response.")) from exc
 
 
 def _post_form(url: str, data: dict[str, str]) -> dict[str, Any]:
@@ -128,7 +130,7 @@ def _access_token(user) -> str:
     if user.google_access_token and user.google_token_expires_at and user.google_token_expires_at > timezone.now():
         return user.google_access_token
     if not user.google_refresh_token:
-        raise GoogleError("Google Calendar is not connected. Connect it in Settings.")
+        raise GoogleError(tr("Google Calendar is not connected. Connect it in Settings."))
     try:
         tokens = _post_form(
             TOKEN_URL,
@@ -142,7 +144,7 @@ def _access_token(user) -> str:
     except GoogleError as exc:
         if exc.status == 400:  # invalid_grant: access was revoked or has expired
             clear_tokens(user)
-            raise GoogleError("Google access has expired. Reconnect Google Calendar in Settings.") from exc
+            raise GoogleError(tr("Google access has expired. Reconnect Google Calendar in Settings.")) from exc
         raise
     store_tokens(user, tokens)
     return user.google_access_token

@@ -39,6 +39,7 @@ import {
   type PillarTheme,
   type Project,
 } from '../lib/folioApi'
+import { entryNumber, many, minutes, pts, t, type Text } from '../lib/i18n'
 import { PHOTO_GALLERY, readPhoto, resolvePhotoSrc } from '../lib/photos'
 import { changeTone, compareDay, dayShort, itemPoints } from '../lib/score'
 
@@ -61,7 +62,7 @@ interface EditableItem extends ItemDraft {
 
 type BlockType = ArticleBlock['type']
 
-const INSERT_OPTIONS: Array<{ type: BlockType; mark: string; label: string }> = [
+const INSERT_OPTIONS: Array<{ type: BlockType; mark: string; label: Text }> = [
   { type: 'paragraph', mark: '¶', label: 'Paragraph' },
   { type: 'h2', mark: 'H2', label: 'Heading' },
   { type: 'h3', mark: 'H3', label: 'Small heading' },
@@ -71,7 +72,7 @@ const INSERT_OPTIONS: Array<{ type: BlockType; mark: string; label: string }> = 
   { type: 'photo', mark: '▣', label: 'Photo' },
 ]
 
-const PLACEHOLDERS: Partial<Record<BlockType, string>> = {
+const PLACEHOLDERS: Partial<Record<BlockType, Text>> = {
   list: 'One item per line…',
   tasks: 'One item per line…',
   code: 'Paste code…',
@@ -215,7 +216,7 @@ export default function ManualEditorPage({
     loadData()
       .then(() => setDirty(false))
       .catch((err) => {
-        if (!signal.aborted) setLoadError(err instanceof Error ? err.message : 'Please try again.')
+        if (!signal.aborted) setLoadError(err instanceof Error ? err.message : t('Please try again.'))
       })
       .finally(() => {
         if (!signal.aborted) setLoading(false)
@@ -228,10 +229,10 @@ export default function ManualEditorPage({
     if (!dirty) return
     setLeaveGuard(() =>
       askConfirm({
-        title: 'Leave without saving?',
-        body: 'Your latest changes to this article are not saved yet.',
-        confirmLabel: 'Leave',
-        cancelLabel: 'Keep writing',
+        title: t('Leave without saving?'),
+        body: t('Your latest changes to this article are not saved yet.'),
+        confirmLabel: t('Leave'),
+        cancelLabel: t('Keep writing'),
         danger: true,
       }),
     )
@@ -299,7 +300,7 @@ export default function ManualEditorPage({
     })
     const removed = before.find((block) => block.id === id)
     if (removed && (removed.type === 'photo' || blockText(removed).trim())) {
-      toast('Block removed.', 'info', { label: 'Undo', onClick: () => setBlocks(before) })
+      toast(t('Block removed.'), 'info', { label: t('Undo'), onClick: () => setBlocks(before) })
     }
   }
 
@@ -318,7 +319,7 @@ export default function ManualEditorPage({
     const field = document.activeElement
     const block = blocks.find((b) => field?.id === `block-${b.id}`)
     if (!(field instanceof HTMLTextAreaElement) || !block || block.type === 'h2' || block.type === 'h3') {
-      toast('Select some text in a paragraph first.', 'info')
+      toast(t('Select some text in a paragraph first.'), 'info')
       return
     }
     const { selectionStart: start, selectionEnd: end, value } = field
@@ -344,7 +345,7 @@ export default function ManualEditorPage({
     try {
       choosePhoto(await readPhoto(file))
     } catch (err) {
-      toastError(err, 'Unable to add this photo.')
+      toastError(err, t('Unable to add this photo.'))
     } finally {
       setReadingPhoto(false)
     }
@@ -359,7 +360,7 @@ export default function ManualEditorPage({
   const handlePolish = async () => {
     const text = collectPlainText()
     if (!text) {
-      toast('Write a few lines first.', 'info')
+      toast(t('Write a few lines first.'), 'info')
       return
     }
     const before = { blocks, dayTitle, leadSubtitle }
@@ -372,8 +373,8 @@ export default function ManualEditorPage({
         ...polished.article_blocks.map((block) => ({ ...block, id: newKey('b') })),
         ...prev.filter((block) => block.type === 'photo'),
       ])
-      toast('Article polished.', 'done', {
-        label: 'Undo',
+      toast(t('Article polished.'), 'done', {
+        label: t('Undo'),
         onClick: () => {
           setBlocks(before.blocks)
           setDayTitle(before.dayTitle)
@@ -381,7 +382,7 @@ export default function ManualEditorPage({
         },
       })
     } catch (err) {
-      toastError(err, 'Unable to polish this article.')
+      toastError(err, t('Unable to polish this article.'))
     } finally {
       setPolishing(false)
     }
@@ -390,7 +391,7 @@ export default function ManualEditorPage({
   const handleExtractItems = async () => {
     const text = collectPlainText()
     if (!text) {
-      toast('Write something in your article first.', 'info')
+      toast(t('Write something in your article first.'), 'info')
       return
     }
     const before = items
@@ -398,19 +399,19 @@ export default function ManualEditorPage({
     try {
       const extracted = await extractItemsPreview(text)
       if (extracted.items.length === 0) {
-        toast('No accomplishments found in the text.', 'info')
+        toast(t('No accomplishments found in the text.'), 'info')
         return
       }
       setItems(extracted.items.map((item) => ({ ...toEditableItem(item), is_completed: true })))
       setDirty(true)
-      const count = `${extracted.items.length} ${extracted.items.length === 1 ? 'item' : 'items'}`
       toast(
-        extracted.notice || `Found ${count} in your text.`,
+        extracted.notice ||
+          many(extracted.items.length, 'Found {n} item in your text.', 'Found {n} items in your text.'),
         extracted.notice ? 'info' : 'done',
-        before.length > 0 ? { label: 'Undo', onClick: () => setItems(before) } : undefined,
+        before.length > 0 ? { label: t('Undo'), onClick: () => setItems(before) } : undefined,
       )
     } catch (err) {
-      toastError(err, 'Unable to extract items.')
+      toastError(err, t('Unable to extract items.'))
     } finally {
       setExtracting(false)
     }
@@ -422,7 +423,7 @@ export default function ManualEditorPage({
     const keepsPillar = !pillar && editedItem !== null && editedItem.pillar_id === draft.pillar_id
     const details = {
       ...draft,
-      pillar_name: pillar?.name ?? (keepsPillar ? editedItem.pillar_name : 'General'),
+      pillar_name: pillar?.name ?? (keepsPillar ? editedItem.pillar_name : t('General')),
       pillar_theme: pillar?.theme ?? (keepsPillar ? editedItem.pillar_theme : ('eng' as const)),
       pillar_weight: pillar?.weight ?? (keepsPillar ? editedItem.pillar_weight : 1),
       project_name: projects.find((p) => p.id === draft.project_id)?.name ?? null,
@@ -439,13 +440,13 @@ export default function ManualEditorPage({
     const before = items
     setItems((prev) => prev.filter((x) => x.key !== item.key))
     setDirty(true)
-    toast('Item removed.', 'info', { label: 'Undo', onClick: () => setItems(before) })
+    toast(t('Item removed.'), 'info', { label: t('Undo'), onClick: () => setItems(before) })
   }
 
   const persist = useCallback(
     async (openAfter: boolean) => {
       const content = {
-        day_title: dayTitle.trim() || 'Evening Entry',
+        day_title: dayTitle.trim() || t('Evening Entry'),
         lead_subtitle: leadSubtitle.trim(),
         authoring_mode: 'manual' as const,
         article_blocks: cleanBlocks(blocks),
@@ -460,7 +461,7 @@ export default function ManualEditorPage({
         is_published: true,
       }
       if (!dayTitle.trim() && content.article_blocks.length === 0 && items.length === 0) {
-        toast('There is nothing to save yet.', 'info')
+        toast(t('There is nothing to save yet.'), 'info')
         return
       }
       setSaving(true)
@@ -477,14 +478,14 @@ export default function ManualEditorPage({
           try {
             onUserUpdated((await syncLogToCalendar(saved.id)).user)
           } catch (err) {
-            syncProblem = err instanceof Error ? err.message : 'Google Calendar did not answer.'
+            syncProblem = err instanceof Error ? err.message : t('Google Calendar did not answer.')
           }
         }
-        if (syncProblem) toast(`Saved in Folio, but not in Google Calendar. ${syncProblem}`, 'error')
-        else toast(syncToCalendar ? 'Saved and stamped into Google Calendar.' : 'Entry saved.')
+        if (syncProblem) toast(t('Saved in Folio, but not in Google Calendar. {problem}', { problem: syncProblem }), 'error')
+        else toast(syncToCalendar ? t('Saved and stamped into Google Calendar.') : t('Entry saved.'))
         if (openAfter) onNavigate(`/app/articles/${saved.id}`)
       } catch (err) {
-        toastError(err, 'Unable to save this article.')
+        toastError(err, t('Unable to save this article.'))
       } finally {
         setSaving(false)
       }
@@ -515,22 +516,22 @@ export default function ManualEditorPage({
     dayType === 'normal' ? compareDay(totalPoints, previous.score, previous.date) : null
 
   const status = saving
-    ? 'Saving…'
+    ? t('Saving…')
     : dirty
-      ? 'Unsaved changes'
+      ? t('Unsaved changes')
       : savedLog
-        ? 'All changes saved'
-        : 'New entry'
+        ? t('All changes saved')
+        : t('New entry')
 
   // Keeps the text selection while a toolbar button is pressed.
   const keepSelection = (e: MouseEvent) => e.preventDefault()
 
-  const renderTools = (block: ArticleBlock, index: number, name: string) => (
+  const renderTools = (block: ArticleBlock, index: number, name: 'photo' | 'heading' | 'quote' | 'block') => (
     <div className="block-tools">
       <button
         type="button"
-        aria-label={`Move ${name} up`}
-        title="Move up"
+        aria-label={t('Move {name} up', { name: t(name) })}
+        title={t('Move up')}
         disabled={index === 0}
         onClick={() => moveBlock(block.id, -1)}
       >
@@ -538,8 +539,8 @@ export default function ManualEditorPage({
       </button>
       <button
         type="button"
-        aria-label={`Move ${name} down`}
-        title="Move down"
+        aria-label={t('Move {name} down', { name: t(name) })}
+        title={t('Move down')}
         disabled={index === blocks.length - 1}
         onClick={() => moveBlock(block.id, 1)}
       >
@@ -548,8 +549,8 @@ export default function ManualEditorPage({
       <button
         type="button"
         className="is-danger"
-        aria-label={`Remove ${name}`}
-        title="Remove"
+        aria-label={t('Remove {name}', { name: t(name) })}
+        title={t('Remove')}
         onClick={() => removeBlock(block.id)}
       >
         ×
@@ -571,7 +572,7 @@ export default function ManualEditorPage({
           data-node-id="57:152"
         >
           <div className="manual-photo-block__controls" data-node-id="57:153">
-            <span className="manual-photo-block__label">FIG. {String(figure).padStart(2, '0')}</span>
+            <span className="manual-photo-block__label">{t('FIG. {n}', { n: String(figure).padStart(2, '0') })}</span>
             <div className="manual-photo-block__btns">
               <button
                 type="button"
@@ -579,7 +580,7 @@ export default function ManualEditorPage({
                 className={`manual-photo-pill ${isSplit ? '' : 'is-active'}`}
                 onClick={() => updateBlock(block.id, { layout: 'full' })}
               >
-                Full width
+                {t('Full width')}
               </button>
               <button
                 type="button"
@@ -587,14 +588,14 @@ export default function ManualEditorPage({
                 className={`manual-photo-pill ${isSplit ? 'is-active' : ''}`}
                 onClick={() => updateBlock(block.id, { layout: 'split' })}
               >
-                With notes
+                {t('With notes')}
               </button>
               <button
                 type="button"
                 className="manual-photo-pill"
                 onClick={() => setPhotoTarget(block.id)}
               >
-                Change photo
+                {t('Change photo')}
               </button>
               {renderTools(block, index, 'photo')}
             </div>
@@ -605,8 +606,8 @@ export default function ManualEditorPage({
               <AutoTextarea
                 className="manual-photo-block__split-notes"
                 rows={5}
-                aria-label="Notes beside the photo"
-                placeholder="Notes beside the photo, one per line…"
+                aria-label={t('Notes beside the photo')}
+                placeholder={t('Notes beside the photo, one per line…')}
                 value={(block.notes ?? []).join('\n')}
                 onValue={(notes) => updateBlock(block.id, { notes: notes.split('\n') })}
               />
@@ -616,8 +617,8 @@ export default function ManualEditorPage({
             id={fieldId}
             type="text"
             className="manual-photo-block__caption"
-            aria-label="Photo caption"
-            placeholder="Add a caption…"
+            aria-label={t('Photo caption')}
+            placeholder={t('Add a caption…')}
             value={block.caption ?? ''}
             onChange={(e) => updateBlock(block.id, { caption: e.target.value })}
           />
@@ -633,8 +634,8 @@ export default function ManualEditorPage({
             id={fieldId}
             rows={1}
             className={`manual-heading-input manual-heading-input--${block.type}`}
-            aria-label="Heading"
-            placeholder="Heading…"
+            aria-label={t('Heading')}
+            placeholder={t('Heading…')}
             value={block.text ?? ''}
             onFocus={() => setFocusedBlockId(block.id)}
             onChange={(e) => updateBlock(block.id, { text: e.target.value.replace(/\n+/g, ' ') })}
@@ -659,7 +660,7 @@ export default function ManualEditorPage({
         ) : (
           !isPlain && (
             <span className="manual-heading-tag">
-              {block.type === 'code' ? 'CODE' : 'LIST'}
+              {block.type === 'code' ? t('CODE') : t('LIST')}
             </span>
           )
         )}
@@ -671,11 +672,11 @@ export default function ManualEditorPage({
               : `manual-para-input ${block.type === 'code' ? 'manual-para-input--code' : ''}`
           }
           rows={isPlain || isQuote ? 2 : 3}
-          aria-label={isQuote ? 'Quote' : isPlain ? 'Paragraph' : block.type}
+          aria-label={isQuote ? t('Quote') : isPlain ? t('Paragraph') : block.type}
           placeholder={
             isQuote
-              ? 'A line worth remembering…'
-              : (PLACEHOLDERS[block.type] ?? 'Write, or type / to add a block…')
+              ? t('A line worth remembering…')
+              : t(PLACEHOLDERS[block.type] ?? 'Write, or type / to add a block…')
           }
           value={blockText(block)}
           onFocus={() => setFocusedBlockId(block.id)}
@@ -709,7 +710,7 @@ export default function ManualEditorPage({
             <span className="asset-box asset-box--14" aria-hidden="true">
               <img src={iconBackArrow} alt="" />
             </span>
-            <span>Dump</span>
+            <span>{t('Dump')}</span>
           </button>
           <span
             className={`editor-save-indicator ${dirty ? 'is-dirty' : ''}`}
@@ -732,7 +733,7 @@ export default function ManualEditorPage({
             onClick={() => setPreviewing((prev) => !prev)}
             data-node-id="57:113"
           >
-            {previewing ? 'Edit' : 'Preview'}
+            {previewing ? t('Edit') : t('Preview')}
           </button>
           <button
             type="button"
@@ -741,7 +742,7 @@ export default function ManualEditorPage({
             disabled={saving || !dirty}
             onClick={() => void persist(false)}
           >
-            Save
+            {t('Save')}
           </button>
           <button
             type="button"
@@ -750,7 +751,7 @@ export default function ManualEditorPage({
             onClick={() => void persist(true)}
             data-node-id="57:115"
           >
-            {syncToCalendar ? 'Publish & sync' : 'Publish'}
+            {syncToCalendar ? t('Publish & sync') : t('Publish')}
           </button>
         </div>
       </header>
@@ -763,8 +764,8 @@ export default function ManualEditorPage({
         <main className="editor-preview panel-swap">
           <article className="reader-editorial-col">
             <header className="reader-hero-header">
-              <p className="reader-hero-eyebrow">PREVIEW · {formatShortDate(entryDate)}</p>
-              <h1 className="reader-display-title">{dayTitle || 'Evening Entry'}</h1>
+              <p className="reader-hero-eyebrow">{t('PREVIEW · {date}', { date: formatShortDate(entryDate) })}</p>
+              <h1 className="reader-display-title">{dayTitle || t('Evening Entry')}</h1>
               {leadSubtitle && <p className="reader-lead-subtitle">{leadSubtitle}</p>}
             </header>
             <div className="parsed-divider" />
@@ -778,33 +779,33 @@ export default function ManualEditorPage({
           <div
             className="rich-toolbar"
             role="toolbar"
-            aria-label="Formatting"
+            aria-label={t('Formatting')}
             onMouseDown={keepSelection}
             data-node-id="57:117"
           >
             <button
               type="button"
               className="rich-toolbar__btn rich-toolbar__btn--bold"
-              title="Bold (Ctrl/Cmd + B)"
-              aria-label="Bold"
+              title={t('Bold (Ctrl/Cmd + B)')}
+              aria-label={t('Bold')}
               onClick={() => applyInlineFormat('**')}
             >
-              B
+              {t('B')}
             </button>
             <button
               type="button"
               className="rich-toolbar__btn rich-toolbar__btn--italic"
-              title="Italic (Ctrl/Cmd + I)"
-              aria-label="Italic"
+              title={t('Italic (Ctrl/Cmd + I)')}
+              aria-label={t('Italic')}
               onClick={() => applyInlineFormat('*')}
             >
-              I
+              {t('I')}
             </button>
             <button
               type="button"
               className="rich-toolbar__btn rich-toolbar__btn--mono"
-              title="Inline code"
-              aria-label="Inline code"
+              title={t('Inline code')}
+              aria-label={t('Inline code')}
               onClick={() => applyInlineFormat('`')}
             >
               {'</>'}
@@ -819,7 +820,7 @@ export default function ManualEditorPage({
                 }`}
                 onClick={() => chooseInsert(option.type)}
               >
-                {option.type === 'photo' ? '+ Photo' : option.label}
+                {option.type === 'photo' ? t('+ Photo') : t(option.label)}
               </button>
             ))}
             <button
@@ -828,7 +829,7 @@ export default function ManualEditorPage({
               disabled={polishing}
               onClick={() => void handlePolish()}
             >
-              {polishing ? 'Polishing…' : 'Polish with AI'}
+              {polishing ? t('Polishing…') : t('Polish with AI')}
             </button>
           </div>
 
@@ -845,17 +846,17 @@ export default function ManualEditorPage({
                   year: 'numeric',
                 }).toUpperCase()}{' '}
                 ·{' '}
-                {savedLog ? `ENTRY #${String(savedLog.entry_number).padStart(3, '0')}` : 'NEW ENTRY'}
+                {savedLog ? t('ENTRY #{n}', { n: entryNumber(savedLog.entry_number) }) : t('NEW ENTRY')}
               </p>
 
               <label className="visually-hidden" htmlFor="manual-day-title">
-                Day title
+                {t('Day title')}
               </label>
               <textarea
                 id="manual-day-title"
                 rows={1}
                 className="manual-sheet__title-input"
-                placeholder="Name this day"
+                placeholder={t('Name this day')}
                 autoComplete="off"
                 maxLength={160}
                 value={dayTitle}
@@ -872,14 +873,14 @@ export default function ManualEditorPage({
               />
 
               <label className="visually-hidden" htmlFor="manual-lead-subtitle">
-                Lead summary
+                {t('Lead summary')}
               </label>
               <textarea
                 id="manual-lead-subtitle"
                 className="manual-sheet__lead-input"
                 rows={1}
                 maxLength={320}
-                placeholder="Sum it up in a sentence…"
+                placeholder={t('Sum it up in a sentence…')}
                 value={leadSubtitle}
                 onChange={(e) => {
                   setLeadSubtitle(e.target.value)
@@ -901,17 +902,17 @@ export default function ManualEditorPage({
                   data-node-id="57:173"
                 >
                   <span className="slash-keycap">/</span>
-                  <span>Add a heading, photo, quote or list</span>
+                  <span>{t('Add a heading, photo, quote or list')}</span>
                 </button>
                 {showInsertMenu && (
-                  <div className="slash-menu-grid" role="group" aria-label="Insert block">
+                  <div className="slash-menu-grid" role="group" aria-label={t('Insert block')}>
                     {INSERT_OPTIONS.map((option) => (
                       <button
                         key={option.type}
                         type="button"
                         onClick={() => chooseInsert(option.type)}
                       >
-                        <strong>{option.mark}</strong> {option.label}
+                        <strong>{option.mark}</strong> {t(option.label)}
                       </button>
                     ))}
                   </div>
@@ -921,24 +922,24 @@ export default function ManualEditorPage({
 
             <aside className="manual-sidebar" data-node-id="57:177">
               <section className={`live-score-card ${changeTone(comparison)}`} data-node-id="57:178">
-                <p className="live-score-card__eyebrow">DAY SCORE · FROM THE ITEMS BELOW</p>
+                <p className="live-score-card__eyebrow">{t('DAY SCORE · FROM THE ITEMS BELOW')}</p>
                 <div className="live-score-card__values">
                   <span className="live-score-card__delta">
-                    <AnimatedNumber value={totalPoints} /> pts
+                    <AnimatedNumber value={totalPoints} /> {t('pts')}
                   </span>
                   <span className="live-score-card__pts">
                     {comparison
                       ? dayShort(comparison, entryDate)
                       : dayType === 'normal'
-                        ? 'Nothing to compare yet'
-                        : 'Not compared'}
+                        ? t('Nothing to compare yet')
+                        : t('Not compared')}
                   </span>
                 </div>
               </section>
 
               <section className="manual-checklist-card" data-node-id="57:183">
                 <div className="manual-checklist-card__head">
-                  <h2 className="manual-checklist-card__title">Accomplished items</h2>
+                  <h2 className="manual-checklist-card__title">{t('Accomplished items')}</h2>
                   <button
                     type="button"
                     className="checklist-add-btn"
@@ -947,14 +948,14 @@ export default function ManualEditorPage({
                       setItemDialogOpen(true)
                     }}
                   >
-                    + Add
+                    {t('+ Add')}
                   </button>
                 </div>
 
                 <div className="manual-checklist-card__list">
                   {items.length === 0 && (
                     <p className="manual-checklist-empty">
-                      Nothing yet. Add items yourself, or let Folio find them in your text.
+                      {t('Nothing yet. Add items yourself, or let Folio find them in your text.')}
                     </p>
                   )}
                   {items.map((item) => (
@@ -980,7 +981,7 @@ export default function ManualEditorPage({
                           <span className="done-text">{item.title}</span>
                         </span>
                         <span className="checklist-task-card__pts">
-                          {pointsOf(item).toFixed(1)} pts
+                          {pts(pointsOf(item))}
                         </span>
                       </label>
                       <div className="checklist-task-card__meta">
@@ -991,20 +992,20 @@ export default function ManualEditorPage({
                           size="xs"
                         />
                         <span className="checklist-duration-mono">
-                          effort {item.effort}
-                          {item.duration_mins ? ` · ${item.duration_mins}m` : ''}
+                          {t('effort {n}', { n: item.effort })}
+                          {item.duration_mins ? ` · ${minutes(item.duration_mins)}` : ''}
                         </span>
                         <ActionMenu
-                          label={`Actions for ${item.title}`}
+                          label={t('Actions for {name}', { name: item.title })}
                           actions={[
                             {
-                              label: 'Edit item',
+                              label: t('Edit item'),
                               onSelect: () => {
                                 setEditedItem(item)
                                 setItemDialogOpen(true)
                               },
                             },
-                            { label: 'Remove', danger: true, onSelect: () => handleRemoveItem(item) },
+                            { label: t('Remove'), danger: true, onSelect: () => handleRemoveItem(item) },
                           ]}
                         />
                       </div>
@@ -1020,18 +1021,18 @@ export default function ManualEditorPage({
                   data-node-id="57:212"
                 >
                   {extracting
-                    ? 'Reading your text…'
+                    ? t('Reading your text…')
                     : items.length > 0
-                      ? 'Replace with items from my text'
-                      : 'Find items in my text'}
+                      ? t('Replace with items from my text')
+                      : t('Find items in my text')}
                 </button>
               </section>
 
               <section className="publish-options-card" data-node-id="57:214">
                 <div className="publish-options-card__row">
-                  <span className="publish-options-card__label">Sync to Google Calendar</span>
+                  <span className="publish-options-card__label">{t('Sync to Google Calendar')}</span>
                   <Switch
-                    label="Sync to Google Calendar"
+                    label={t('Sync to Google Calendar')}
                     checked={syncToCalendar}
                     disabled={!user.google_calendar_connected}
                     onChange={setSyncToCalendar}
@@ -1039,14 +1040,14 @@ export default function ManualEditorPage({
                 </div>
                 <p className="publish-options-card__hint">
                   {user.google_calendar_connected ? (
-                    `Adds an event on ${formatShortDate(entryDate)}`
+                    t('Adds an event on {date}', { date: formatShortDate(entryDate) })
                   ) : (
                     <button
                       type="button"
                       className="inline-link"
                       onClick={() => onNavigate('/app/settings')}
                     >
-                      Connect Google Calendar in Settings
+                      {t('Connect Google Calendar in Settings')}
                     </button>
                   )}
                 </p>
@@ -1067,7 +1068,7 @@ export default function ManualEditorPage({
 
       <Modal
         open={photoTarget !== null}
-        title="Choose a photo"
+        title={t('Choose a photo')}
         onClose={() => setPhotoTarget(null)}
         actions={
           <>
@@ -1076,7 +1077,7 @@ export default function ManualEditorPage({
               className="btn-secondary-outline"
               onClick={() => setPhotoTarget(null)}
             >
-              Cancel
+              {t('Cancel')}
             </button>
             <button
               type="button"
@@ -1085,17 +1086,17 @@ export default function ManualEditorPage({
               disabled={readingPhoto}
               onClick={() => fileInputRef.current?.click()}
             >
-              {readingPhoto ? 'Preparing photo…' : 'Upload your own'}
+              {readingPhoto ? t('Preparing photo…') : t('Upload your own')}
             </button>
           </>
         }
       >
-        <div className="photo-picker" role="group" aria-label="Folio pictures">
+        <div className="photo-picker" role="group" aria-label={t('Folio pictures')}>
           {PHOTO_GALLERY.map((photo) => (
             <button
               key={photo.key}
               type="button"
-              aria-label={photo.label}
+              aria-label={t(photo.label)}
               onClick={() => choosePhoto(photo.key)}
             >
               <img src={photo.src} alt="" />

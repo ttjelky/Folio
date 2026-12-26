@@ -1,7 +1,7 @@
 import type { ProjectChangelog } from '../lib/folioApi'
+import { readTag } from '../lib/changelogTags'
+import { t } from '../lib/i18n'
 import { RichText } from './RichText'
-
-const TAGGED = /^(ADDED|IMPROVED|FIXED|NOTES)\b[\s:*—-]*(.*)$/i
 
 /** Patch notes: tagged rows, plus the headings, lists and paragraphs of a hand-written update. */
 export function ChangelogBody({
@@ -30,15 +30,15 @@ export function ChangelogBody({
         }
         const isBullet = /^[-•*]\s/.test(line)
         const text = line.replace(/^[-•*]\s+/, '')
-        const match = text.replace(/^\*\*(\w+):?\*\*/, '$1').match(TAGGED)
-        if (match?.[2]) {
+        const match = readTag(text)
+        if (match?.text) {
           return (
             <div key={index} className="patch-note-row">
-              <span className={`patch-tag patch-tag--${match[1].toLowerCase()}`}>
-                {match[1].toUpperCase()}
+              <span className={`patch-tag patch-tag--${match.tag.toLowerCase()}`}>
+                {t(match.tag)}
               </span>
               <p className="patch-note-row__text">
-                <RichText text={match[2]} />
+                <RichText text={match.text} />
               </p>
             </div>
           )

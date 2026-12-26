@@ -1,7 +1,8 @@
 import { toast } from './feedback'
 import { startGoogleConnect } from './folioApi'
+import { t, type Text } from './i18n'
 
-const RESULTS: Record<string, { text: string; tone: 'done' | 'info' | 'error' }> = {
+const RESULTS: Record<string, { text: Text; tone: 'done' | 'info' | 'error' }> = {
   connected: { text: 'Google Calendar is connected.', tone: 'done' },
   no_calendar: {
     text: 'Signed in, but Folio was not allowed to manage its calendar. Connect it in Settings.',
@@ -25,7 +26,7 @@ export function reportGoogleResult() {
   url.searchParams.delete('google')
   window.history.replaceState({}, '', `${url.pathname}${url.search}`)
   const message = RESULTS[result]
-  if (message) toast(message.text, message.tone)
+  if (message) toast(t(message.text), message.tone)
 }
 
 /** Leaves the app for Google's consent page; `next` is where the user comes back to. */

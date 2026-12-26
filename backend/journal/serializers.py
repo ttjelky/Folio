@@ -8,6 +8,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from accounts.middleware import is_valid_timezone
+from accounts.texts import LANGUAGES, short_date, tr
 from journal.models import ChecklistItem, DailyLog, DayNote, Pillar, Project, ProjectChangelog
 from journal.services.github import read_repo
 from journal.services.providers import LABELS
@@ -39,7 +40,7 @@ class PillarSerializer(serializers.ModelSerializer):
     def validate_weight(self, value: float) -> float:
         w = round(float(value), 1)
         if w < 1.0 or w > 2.5:
-            raise serializers.ValidationError("Weight multiplier must be between 1.0x and 2.5x.")
+            raise serializers.ValidationError(tr("Weight multiplier must be between 1.0x and 2.5x."))
         return w
 
 
@@ -76,7 +77,7 @@ class ChecklistItemSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "project_id", "pillar_name", "pillar_theme", "pillar_weight", "points"]
 
     def get_pillar_name(self, obj: ChecklistItem) -> str:
-        return obj.pillar.name if obj.pillar else "General"
+        return obj.pillar.name if obj.pillar else tr("General")
 
     def get_pillar_theme(self, obj: ChecklistItem) -> str:
         return obj.pillar.theme if obj.pillar else "eng"
@@ -195,9 +196,8 @@ class DailyLogSerializer(serializers.ModelSerializer):
         return result
 
     def get_calendar_event_preview(self, obj: DailyLog) -> str:
-        month_abbr = obj.date.strftime("%b")
-        title = obj.day_title or "Evening Log"
-        return f'Folio — Daily Log · {month_abbr} {obj.date.day} · "{title}"'
+        title = obj.day_title or tr("Evening Log")
+        return f'{tr("Folio — Daily Log")} · {short_date(obj.date)} · "{title}"'
 
     def get_prev_entry(self, obj: DailyLog) -> dict | None:
         if not self.context.get("include_neighbors"):
@@ -213,7 +213,7 @@ class DailyLogSerializer(serializers.ModelSerializer):
         return {
             "id": prev_log.id,
             "date": prev_log.date.isoformat(),
-            "day_title": prev_log.day_title or "Untitled Entry",
+            "day_title": prev_log.day_title or tr("Untitled Entry"),
         }
 
     def get_next_entry(self, obj: DailyLog) -> dict | None:
@@ -230,7 +230,7 @@ class DailyLogSerializer(serializers.ModelSerializer):
         return {
             "id": next_log.id,
             "date": next_log.date.isoformat(),
-            "day_title": next_log.day_title or "Untitled Entry",
+            "day_title": next_log.day_title or tr("Untitled Entry"),
         }
 
 
@@ -284,8 +284,8 @@ class ProjectChangelogSerializer(serializers.ModelSerializer):
     def get_authoring_badge(self, obj: ProjectChangelog) -> str:
         if obj.authoring_mode == ProjectChangelog.AuthoringMode.AI_DUMP:
             label = LABELS.get(obj.synthesis_source)
-            return f"Structured by {label}" if label else "Structured automatically"
-        return "Written manually"
+            return tr("Structured by {ai}", ai=label) if label else tr("Structured automatically")
+        return tr("Written manually")
 
 
 def bump_patch_version(version_str: str) -> str:
@@ -298,18 +298,18 @@ def bump_patch_version(version_str: str) -> str:
 
 def humanize_days_ago(target_date: date | None) -> str:
     if not target_date:
-        return "No updates"
+        return tr("No updates")
     today = timezone.localdate()
     diff = (today - target_date).days
     if diff <= 0:
-        return "Today"
+        return tr("Today")
     if diff == 1:
-        return "Yesterday"
+        return tr("Yesterday")
     if diff < 7:
-        return f"{diff}d ago"
+        return tr("{n}d ago", n=diff)
     if diff < 30:
-        return f"{max(1, diff // 7)}w ago"
-    return target_date.strftime("%b %d")
+        return tr("{n}w ago", n=max(1, diff // 7))
+    return short_date(target_date)
 
 
 class ProjectSerializer(serializers.ModelSerializer):
@@ -403,6 +403,7 @@ class SettingsUpdateSerializer(serializers.Serializer):
     last_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
     email = serializers.EmailField(max_length=254, required=False)
     timezone_name = serializers.CharField(max_length=64, required=False)
+    language = serializers.ChoiceField(choices=LANGUAGES, required=False)
     llm_provider = serializers.ChoiceField(choices=User.LLMProvider.choices, required=False)
     llm_model = serializers.CharField(max_length=80, required=False)
     llm_api_key = serializers.CharField(max_length=255, required=False, allow_blank=True)
@@ -418,10 +419,10 @@ class SettingsUpdateSerializer(serializers.Serializer):
         normalized = value.strip().lower()
         user = self.context["user"]
         if User.objects.filter(email__iexact=normalized).exclude(pk=user.pk).exists():
-            raise serializers.ValidationError("Another account already uses this email.")
+            raise serializers.ValidationError(tr("Another account already uses this email."))
         return normalized
 
     def validate_timezone_name(self, value: str) -> str:
         if not is_valid_timezone(value):
-            raise serializers.ValidationError("Unknown time zone.")
+            raise serializers.ValidationError(tr("Unknown time zone."))
         return value

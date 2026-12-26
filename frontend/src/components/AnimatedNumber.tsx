@@ -1,5 +1,8 @@
 import { useEffect, useRef } from 'react'
 
+import { num } from '../lib/i18n'
+
+
 interface AnimatedNumberProps {
   value: number
   digits?: number
@@ -8,7 +11,7 @@ interface AnimatedNumberProps {
 }
 
 function format(value: number, digits: number, signed: boolean): string {
-  return `${signed && value >= 0 ? '+' : ''}${value.toFixed(digits)}`
+  return `${signed && value >= 0 ? '+' : ''}${num(value, digits)}`
 }
 
 /** Counts from the previous value to the new one, so a changed score is noticed. */

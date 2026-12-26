@@ -12,6 +12,7 @@ import glyphStudy7 from '../assets/figma/glyph-study-7.svg'
 import glyphStudy11 from '../assets/figma/glyph-study-11.svg'
 import logoFolioMark from '../assets/brand/folio-mark-bare.svg'
 import type { PillarTheme } from '../lib/folioApi'
+import { t, times } from '../lib/i18n'
 import { NavLinks, type WorkspaceTab } from './NavLinks'
 
 interface WorkspaceNavProps {
@@ -24,7 +25,7 @@ export function WorkspaceNav({ active, onNavigate, className = '' }: WorkspaceNa
   return (
     <>
       <header className={`ws-top-nav-wrap ${className}`.trim()}>
-        <nav className="ws-top-nav" aria-label="Workspace" data-node-id="13:137">
+        <nav className="ws-top-nav" aria-label={t('Workspace')} data-node-id="13:137">
           <a
             href="/app"
             className="ws-top-nav__brand"
@@ -50,7 +51,7 @@ export function WorkspaceNav({ active, onNavigate, className = '' }: WorkspaceNa
         </nav>
       </header>
 
-      <nav className="ws-mobile-nav" aria-label="Mobile workspace" data-node-id="46:93">
+      <nav className="ws-mobile-nav" aria-label={t('Mobile workspace')} data-node-id="46:93">
         <NavLinks
           active={active}
           linkClass="ws-mobile-nav__tab"
@@ -115,7 +116,7 @@ export function PillarChip({
         : 'asset-box--6-5'
   const displayLabel = shortName && name === 'Engineering' ? 'Eng' : name
   const weightSuffix = typeof weight === 'number' && (
-    <span className="pillar-weight"> {weight.toFixed(1)}x</span>
+    <span className="pillar-weight"> {times(weight)}</span>
   )
 
   if (onClick) {

@@ -15,6 +15,7 @@ import iconParseSubmit from '../assets/figma/icon-parse-submit.svg'
 import iconPillars from '../assets/figma/icon-pillars.svg'
 import iconVoice from '../assets/figma/icon-voice.svg'
 import type { DayNote, Pillar } from '../lib/folioApi'
+import { many, t } from '../lib/i18n'
 import { PillarChip } from './WorkspaceNav'
 
 interface DumpComposerProps {
@@ -138,7 +139,7 @@ export function DumpComposer({
       <PromptField
         id={id}
         label={label}
-        placeholder={notes.length > 0 ? 'Anything else?' : placeholder}
+        placeholder={notes.length > 0 ? t('Anything else?') : placeholder}
         rows={rows}
         value={value}
         readOnly={busy}
@@ -148,14 +149,14 @@ export function DumpComposer({
         onLines={handleLines}
       >
         {notes.length > 0 && (
-          <ul className="day-notes" aria-label="Kept notes">
+          <ul className="day-notes" aria-label={t('Kept notes')}>
             {notes.map((note) => (
               <li key={note.id}>
                 <time>{note.created_at}</time>
                 <span>{note.text}</span>
                 <button
                   type="button"
-                  aria-label={`Remove the note from ${note.created_at}`}
+                  aria-label={t('Remove the note from {time}', { time: note.created_at })}
                   disabled={busy}
                   onClick={() => onRemoveNote(note)}
                 >
@@ -195,13 +196,13 @@ export function DumpComposer({
                 <img src={iconPillars} alt="" />
               </span>
               <span>
-                {pillars.length} {pillars.length === 1 ? 'Pillar' : 'Pillars'}
-                <span className="dump-pillars-selector__more"> active</span>
+                {many(pillars.length, '{n} Pillar', '{n} Pillars')}
+                <span className="dump-pillars-selector__more">{t(' active')}</span>
               </span>
             </button>
 
             {showPillars && (
-              <div className="dump-pillars-dropdown" role="region" aria-label="Active Focus Pillars">
+              <div className="dump-pillars-dropdown" role="region" aria-label={t('Active Focus Pillars')}>
                 <div className="dump-pillars-dropdown__list">
                   {pillars.map((p) => (
                     <PillarChip key={p.id} name={p.name} weight={p.weight} theme={p.theme} size="sm" />
@@ -212,7 +213,7 @@ export function DumpComposer({
                   className="dump-pillars-dropdown__edit"
                   onClick={() => onNavigate('/app/settings')}
                 >
-                  Edit weights in Settings →
+                  {t('Edit weights in Settings →')}
                 </button>
               </div>
             )}
@@ -226,27 +227,27 @@ export function DumpComposer({
 
         <div className="dump-composer-right" data-node-id="4:41">
           <span className="dump-word-count" data-node-id="4:42">
-            {wordCount} {wordCount === 1 ? 'word' : 'words'}
+            {many(wordCount, '{n} word', '{n} words')}
           </span>
 
           {wordCount > 0 && (
             <button
               type="button"
               className="dump-keep-btn"
-              title="Keep it as a note for the evening (Ctrl/Cmd + S)"
+              title={t('Keep it as a note for the evening (Ctrl/Cmd + S)')}
               disabled={busy || keeping}
               onClick={onKeep}
             >
-              Keep
+              {t('Keep')}
             </button>
           )}
 
           <button
             type="button"
             className={`dump-icon-btn ${listening ? 'is-listening' : ''}`}
-            aria-label={listening ? 'Stop dictation' : 'Dictate'}
+            aria-label={listening ? t('Stop dictation') : t('Dictate')}
             aria-pressed={listening}
-            title={listening ? 'Stop dictation' : 'Dictate'}
+            title={listening ? t('Stop dictation') : t('Dictate')}
             onClick={onVoice}
             data-node-id="4:43"
           >
@@ -391,8 +392,9 @@ function PromptField({
     field.style.setProperty('--fade-bottom', `${below > 1 ? Math.min(FADE, below) : 0}px`)
   }, [onLines])
 
-  // The big sheet may have a scrollbar, which changes how the text wraps.
-  useLayoutEffect(placeCaret, [placeCaret, value, big])
+  // The big sheet may have a scrollbar, which changes how the text wraps. An empty field is as high
+  // as its placeholder; measured late, the bar would move away from under a click on its buttons.
+  useLayoutEffect(placeCaret, [placeCaret, value, placeholder, big])
 
   useEffect(() => {
     const field = fieldRef.current

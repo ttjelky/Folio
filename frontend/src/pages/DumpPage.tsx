@@ -51,6 +51,7 @@ import {
   type Project,
 } from '../lib/folioApi'
 import { goToGoogle } from '../lib/google'
+import { getLanguage, many, minutes, num, pts, t } from '../lib/i18n'
 import { isOffline, keepForLater, OUTBOX_SENT, sendWaiting, waitingText } from '../lib/outbox'
 import { resolvePhotoSrc } from '../lib/photos'
 import { dayLong } from '../lib/score'
@@ -69,17 +70,23 @@ interface DumpPageProps {
   onNavigate: (path: string) => void
 }
 
-const SAMPLE_PROMPTS = [
-  'Shipped the DRF serializer tests for DailyLog in 90m, solved 35 NMT math problems without checking solutions, and ran 5km before the rain started.',
-  'Built the Calendar heatmap grid and weekly sparklines, read two chapters of linear algebra, and did a 30m mobility session.',
-  'Закрив серіалізатори Django для DailyLog, розв’язав 35 задач з математики НМТ і пробіг 5 км перед дощем.',
-]
+const SAMPLE_PROMPTS = {
+  en: [
+    'Shipped the DRF serializer tests for DailyLog in 90m, solved 35 NMT math problems without checking solutions, and ran 5km before the rain started.',
+    'Built the Calendar heatmap grid and weekly sparklines, read two chapters of linear algebra, and did a 30m mobility session.',
+  ],
+  uk: [
+    'За 90 хв закрив тести для застосунку, розв’язав 35 задач з математики НМТ і пробіг 5 км перед дощем.',
+    'Дописала розділ курсової, дві години готувалася до іспиту. Увечері довга прогулянка з подругою.',
+    'Провів дві зустрічі з клієнтами, надіслав звіт і приготував вечерю на всю родину.',
+  ],
+}
 
 function getGreeting(): string {
   const hour = currentHour()
-  if (hour >= 5 && hour < 12) return 'Good morning'
-  if (hour >= 12 && hour < 17) return 'Good afternoon'
-  return 'Good evening'
+  if (hour >= 5 && hour < 12) return t('Good morning')
+  if (hour >= 12 && hour < 17) return t('Good afternoon')
+  return t('Good evening')
 }
 
 function formatSubtitleDate(isoDate: string): string {
@@ -92,13 +99,13 @@ function formatArticleEyebrowDate(isoDate: string): string {
 
 /** What the pill says; it replaces a toast. */
 function describeNew(items: ChecklistItem[], isAddition: boolean): string {
-  const points = items.reduce((sum, item) => sum + item.points, 0).toFixed(1)
+  const points = pts(items.reduce((sum, item) => sum + item.points, 0))
   if (isAddition) {
-    if (!items.length) return 'Added to your entry'
-    return `Added ${items.length} ${items.length === 1 ? 'item' : 'items'}, +${points} pts`
+    if (!items.length) return t('Added to your entry')
+    return many(items.length, 'Added {n} item, +{points}', 'Added {n} items, +{points}', { points })
   }
-  if (!items.length) return 'Your article is ready'
-  return `${items.length} ${items.length === 1 ? 'thing' : 'things'} done, ${points} pts`
+  if (!items.length) return t('Your article is ready')
+  return many(items.length, '{n} thing done, {points}', '{n} things done, {points}', { points })
 }
 
 function joinText(before: string, added: string): string {
@@ -178,7 +185,7 @@ export default function DumpPage({
           setLoadedOffline(true)
           return
         }
-        setLoadError(err instanceof Error ? err.message : 'Please try again.')
+        setLoadError(err instanceof Error ? err.message : t('Please try again.'))
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoadingInitial(false)
@@ -201,7 +208,7 @@ export default function DumpPage({
     fetchDayNotes(activeDate, controller.signal)
       .then(setNotes)
       .catch((err) => {
-        if (!controller.signal.aborted && !isOffline(err)) toastError(err, 'Unable to load your kept notes.')
+        if (!controller.signal.aborted && !isOffline(err)) toastError(err, t('Unable to load your kept notes.'))
       })
     return () => controller.abort()
   }, [activeDate, reloadCount])
@@ -223,7 +230,7 @@ export default function DumpPage({
         saveDraft(user.id, activeDate, '')
       }
     } catch (err) {
-      toastError(err, 'Unable to keep this note.')
+      toastError(err, t('Unable to keep this note.'))
     } finally {
       setKeeping(false)
     }
@@ -233,7 +240,7 @@ export default function DumpPage({
     try {
       await deleteDayNote(note.id)
     } catch (err) {
-      toastError(err, 'Unable to remove this note.')
+      toastError(err, t('Unable to remove this note.'))
       return
     }
     setNotes((prev) => prev.filter((other) => other.id !== note.id))
@@ -242,10 +249,10 @@ export default function DumpPage({
         const again = await keepDayNote(note.date, note.text)
         setNotes((prev) => [...prev, again])
       } catch (err) {
-        toastError(err, 'Unable to put this note back.')
+        toastError(err, t('Unable to put this note back.'))
       }
     }
-    toast('Note removed.', 'info', { label: 'Undo', onClick: () => void putBack() })
+    toast(t('Note removed.'), 'info', { label: t('Undo'), onClick: () => void putBack() })
   }
 
   /** What goes to the AI: the kept notes in their order, then what is in the field. */
@@ -311,7 +318,7 @@ export default function DumpPage({
 
   const showNotice = (notice: string) => {
     if (!notice) return
-    toast(notice, 'info', { label: 'AI settings', onClick: () => onNavigate('/app/settings') })
+    toast(notice, 'info', { label: t('AI settings'), onClick: () => onNavigate('/app/settings') })
   }
 
   const syncEntry = async (logId: number) => {
@@ -320,9 +327,9 @@ export default function DumpPage({
       const res = await syncLogToCalendar(logId)
       setLog(res.log)
       onUserUpdated(res.user)
-      toast('Stamped into Google Calendar.')
+      toast(t('Stamped into Google Calendar.'))
     } catch (err) {
-      toastError(err, 'Unable to sync to Google Calendar.')
+      toastError(err, t('Unable to sync to Google Calendar.'))
     } finally {
       setSyncing(false)
     }
@@ -348,7 +355,7 @@ export default function DumpPage({
         .catch((err: unknown) => {
           // The entry may have been deleted in the meantime.
           if (!(err instanceof ApiError && err.status === 404)) {
-            toastError(err, 'Unable to update Google Calendar.')
+            toastError(err, t('Unable to update Google Calendar.'))
           }
         })
     }, 1500)
@@ -395,9 +402,9 @@ export default function DumpPage({
     } catch (err) {
       if (err instanceof ApiError && err.code === 'manual_article_exists') {
         const confirmed = await askConfirm({
-          title: 'Replace your own article?',
+          title: t('Replace your own article?'),
           body: err.message,
-          confirmLabel: 'Replace it',
+          confirmLabel: t('Replace it'),
           danger: true,
         })
         if (confirmed) await handleParseSubmit(true)
@@ -405,7 +412,7 @@ export default function DumpPage({
       }
       // Kept notes are on the server already, so only the rest has to wait.
       if (own && keepOffline(err, own)) return changeDraft('')
-      toastError(err, 'Unable to structure your notes.')
+      toastError(err, t('Unable to structure your notes.'))
     }
   }
 
@@ -435,12 +442,13 @@ export default function DumpPage({
       syncAutomatically(updated.id)
     } catch (err) {
       if (own && keepOffline(err, own)) return setAdditionText('')
-      toastError(err, 'Unable to add to this entry.')
+      toastError(err, t('Unable to add to this entry.'))
     }
   }
 
   const handleInsertSamplePrompt = () => {
-    changeDraft(SAMPLE_PROMPTS[Math.floor(Math.random() * SAMPLE_PROMPTS.length)])
+    const examples = SAMPLE_PROMPTS[getLanguage()]
+    changeDraft(examples[Math.floor(Math.random() * examples.length)])
   }
 
   const handleDayTypeChange = async (nextType: DayType) => {
@@ -452,7 +460,7 @@ export default function DumpPage({
       syncEditsSoon(log.id)
     } catch (err) {
       setLog(previous)
-      toastError(err, 'Unable to update the day type.')
+      toastError(err, t('Unable to update the day type.'))
     }
   }
 
@@ -460,9 +468,9 @@ export default function DumpPage({
     if (!log || regenerating) return
     if (log.authoring_mode === 'manual') {
       const confirmed = await askConfirm({
-        title: 'Replace your own article?',
-        body: 'You wrote this article yourself. Regenerating replaces its text; the items you changed stay.',
-        confirmLabel: 'Regenerate',
+        title: t('Replace your own article?'),
+        body: t('You wrote this article yourself. Regenerating replaces its text; the items you changed stay.'),
+        confirmLabel: t('Regenerate'),
         danger: true,
       })
       if (!confirmed) return
@@ -474,13 +482,13 @@ export default function DumpPage({
       setDraftText(updated.raw_brain_dump)
       setArticleTab('article')
       showNotice(updated.notice)
-      toast('Rebuilt from your notes. The items you changed stayed.', 'done', {
-        label: 'Undo',
+      toast(t('Rebuilt from your notes. The items you changed stayed.'), 'done', {
+        label: t('Undo'),
         onClick: () => void handleRestore(log.id),
       })
       syncEditsSoon(log.id)
     } catch (err) {
-      toastError(err, 'Unable to regenerate this entry.')
+      toastError(err, t('Unable to regenerate this entry.'))
     } finally {
       setRegenerating(false)
     }
@@ -493,7 +501,7 @@ export default function DumpPage({
       setDraftText(restored.raw_brain_dump || restored.article_markdown)
       syncEditsSoon(logId)
     } catch (err) {
-      toastError(err, 'Unable to put the entry back.')
+      toastError(err, t('Unable to put the entry back.'))
     }
   }
 
@@ -511,7 +519,7 @@ export default function DumpPage({
       syncEditsSoon(log.id)
     } catch (err) {
       setLog((current) => flip(current, item.is_completed))
-      toastError(err, 'Unable to update this item.')
+      toastError(err, t('Unable to update this item.'))
     }
   }
 
@@ -525,7 +533,7 @@ export default function DumpPage({
       )
       syncEditsSoon(log.id)
     } catch (err) {
-      toastError(err, 'Unable to save this item.')
+      toastError(err, t('Unable to save this item.'))
       throw err
     }
   }
@@ -537,7 +545,7 @@ export default function DumpPage({
       setLog(await deleteChecklistItem(logId, item.id))
       syncEditsSoon(logId)
     } catch (err) {
-      toastError(err, 'Unable to remove this item.')
+      toastError(err, t('Unable to remove this item.'))
       return
     }
     const restore = async () => {
@@ -551,10 +559,10 @@ export default function DumpPage({
         )
         syncEditsSoon(logId)
       } catch (err) {
-        toastError(err, 'Unable to restore this item.')
+        toastError(err, t('Unable to restore this item.'))
       }
     }
-    toast('Item removed.', 'info', { label: 'Undo', onClick: () => void restore() })
+    toast(t('Item removed.'), 'info', { label: t('Undo'), onClick: () => void restore() })
   }
 
   const openItemDialog = (item: ChecklistItem | null) => {
@@ -563,7 +571,7 @@ export default function DumpPage({
   }
 
   const handleDeleteEntry = async () => {
-    if (!log || !(await confirmDeleteEntry(log, isToday ? 'today’s dump' : 'this dump'))) return
+    if (!log || !(await confirmDeleteEntry(log, isToday ? 'today' : 'another day'))) return
     setLog(null)
     setDraftText('')
     setAdditionText('')
@@ -571,14 +579,14 @@ export default function DumpPage({
   }
 
   const calendarLabel = syncing
-    ? 'Syncing…'
+    ? t('Syncing…')
     : !user.google_calendar_connected
       ? user.google_available
-        ? 'Connect Calendar'
-        : 'Set up Calendar'
+        ? t('Connect Calendar')
+        : t('Set up Calendar')
       : log?.google_event_id
-        ? 'Update Calendar'
-        : 'Sync to Calendar'
+        ? t('Update Calendar')
+        : t('Sync to Calendar')
 
   const handleCalendar = async () => {
     if (!log || syncing) return
@@ -587,7 +595,7 @@ export default function DumpPage({
     try {
       await goToGoogle('/app')
     } catch (err) {
-      toastError(err, 'Unable to open Google sign-in.')
+      toastError(err, t('Unable to open Google sign-in.'))
     }
   }
 
@@ -595,9 +603,9 @@ export default function DumpPage({
     if (!log) return
     try {
       setLog(await updateDailyLog(log.id, { raw_brain_dump: draftText }))
-      toast('Notes saved. The article stays as it was.')
+      toast(t('Notes saved. The article stays as it was.'))
     } catch (err) {
-      toastError(err, 'Unable to save your notes.')
+      toastError(err, t('Unable to save your notes.'))
     }
   }
 
@@ -651,19 +659,19 @@ export default function DumpPage({
   }
 
   const isToday = activeDate === todayIso()
-  const waitingNote = waiting && 'Your notes are kept here and will be sent once you are online'
+  const waitingNote = waiting && t('Your notes are kept here and will be sent once you are online')
   // One line only: what is waiting comes before what is over.
   const lookBackTo = !lookBack
     ? null
     : lookBack.notes_date
       ? {
-          label: `Notes from ${formatDate(lookBack.notes_date, { weekday: 'long', month: 'short', day: 'numeric' })} are waiting`,
+          label: t('Notes from {date} are waiting', { date: formatSubtitleDate(lookBack.notes_date) }),
           open: () => onNavigate(`/app?date=${lookBack.notes_date}`),
         }
       : lookBack.year
-        ? { label: `Look back at ${lookBack.year}`, open: () => openYear(lookBack.year!) }
+        ? { label: t('Look back at {year}', { year: lookBack.year }), open: () => openYear(lookBack.year!) }
         : lookBack.week_start
-          ? { label: 'Look back at your week', open: () => openWeek(lookBack.week_start!) }
+          ? { label: t('Look back at your week'), open: () => openWeek(lookBack.week_start!) }
           : lookBack.memory
             ? {
                 label: `${lookBack.memory.label}: ${lookBack.memory.day_title}`,
@@ -713,23 +721,25 @@ export default function DumpPage({
               <p className="hero-studio-subtitle" data-node-id="4:22">
                 {formatSubtitleDate(activeDate)} ·{' '}
                 {parsing
-                  ? 'Turning your notes into an article…'
-                  : waitingNote || `Dump what you actually did ${isToday ? 'today' : 'that day'}`}
+                  ? t('Turning your notes into an article…')
+                  : waitingNote || (isToday
+                      ? t('Dump what you actually did today')
+                      : t('Dump what you actually did that day'))}
               </p>
               {lookBackLine}
             </div>
 
             <DumpComposer
               id="evening-brain-dump"
-              label="Evening brain-dump"
-              placeholder="Shipped the DRF serializer tests for DailyLog, solved 35 NMT math problems, and ran 5km before the rain started..."
+              label={t('Evening brain-dump')}
+              placeholder={t('Shipped the DRF serializer tests for DailyLog, solved 35 NMT math problems, and ran 5km before the rain started...')}
               rows={3}
               value={draftText}
               onChange={changeDraft}
               onSubmit={() => void handleParseSubmit()}
-              submitLabel="Turn into an article"
+              submitLabel={t('Turn into an article')}
               busy={parsing}
-              addLabel="Insert an example"
+              addLabel={t('Insert an example')}
               addDisabled={Boolean(draftText.trim())}
               onAdd={handleInsertSamplePrompt}
               listening={listening}
@@ -751,7 +761,7 @@ export default function DumpPage({
                 <span className="asset-box asset-box--13" aria-hidden="true">
                   <img src={iconPen} alt="" />
                 </span>
-                <span>Write article manually</span>
+                <span>{t('Write article manually')}</span>
               </button>
 
             </DumpComposer>
@@ -766,16 +776,18 @@ export default function DumpPage({
             log={log}
             score={countedScore ?? log.total_score}
             cardsRef={contentRef}
-            headline={user.first_name ? `Anything else, ${user.first_name}?` : 'Anything else?'}
+            headline={user.first_name ? t('Anything else, {name}?', { name: user.first_name }) : t('Anything else?')}
             dateLabel={formatSubtitleDate(activeDate)}
             subtitle={
               parsing
-                ? 'Adding it to your entry…'
+                ? t('Adding it to your entry…')
                 : waitingNote ||
-                  `${isToday ? 'Today' : 'This day'} is saved, and you can keep adding to it`
+                  (isToday
+                    ? t('Today is saved, and you can keep adding to it')
+                    : t('This day is saved, and you can keep adding to it'))
             }
             lookBack={lookBackLine}
-            articleLabel={isToday ? 'Today’s article' : 'Article'}
+            articleLabel={isToday ? t('Today’s article') : t('Article')}
             syncing={syncing}
             calendarLabel={calendarLabel}
             onToggleItem={(item) => void handleToggleItem(item)}
@@ -788,15 +800,15 @@ export default function DumpPage({
             <DumpComposer
               id="add-to-entry"
               shrinksWhenSent
-              label="Add to this entry"
-              placeholder={isToday ? 'Add anything you missed today...' : 'Add anything you missed...'}
+              label={t('Add to this entry')}
+              placeholder={isToday ? t('Add anything you missed today...') : t('Add anything you missed...')}
               rows={2}
               value={additionText}
               onChange={setAdditionText}
               onSubmit={() => void handleAppendSubmit()}
-              submitLabel="Add to this entry"
+              submitLabel={t('Add to this entry')}
               busy={parsing}
-              addLabel="Add an accomplished item"
+              addLabel={t('Add an accomplished item')}
               onAdd={() => openItemDialog(null)}
               listening={listening}
               onVoice={toggleDictation}
@@ -811,7 +823,7 @@ export default function DumpPage({
               <button
                 type="button"
                 className="dump-manual-btn"
-                aria-label="Edit this dump"
+                aria-label={t('Edit this dump')}
                 onClick={() => {
                   setArticleTab('raw')
                   setMode('parsed')
@@ -820,13 +832,13 @@ export default function DumpPage({
                 <span className="asset-box asset-box--13" aria-hidden="true">
                   <img src={iconPen} alt="" />
                 </span>
-                <span className="edit-label">{isToday ? 'Edit today’s dump' : 'Edit this dump'}</span>
+                <span className="edit-label">{isToday ? t('Edit today’s dump') : t('Edit this dump')}</span>
               </button>
               <button
                 type="button"
                 className="dump-manual-btn is-danger"
-                aria-label={isToday ? 'Delete today’s dump' : 'Delete this dump'}
-                title="Delete it and write the day again"
+                aria-label={isToday ? t('Delete today’s dump') : t('Delete this dump')}
+                title={t('Delete it and write the day again')}
                 disabled={parsing}
                 onClick={() => void handleDeleteEntry()}
               >
@@ -843,7 +855,7 @@ export default function DumpPage({
                 >
                   <path d="M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.6 9h6.8l.6-9M6.8 7.2v3.6M9.2 7.2v3.6" />
                 </svg>
-                <span className="edit-label">Delete</span>
+                <span className="edit-label">{t('Delete')}</span>
               </button>
             </DumpComposer>
           </DumpFilled>
@@ -861,7 +873,7 @@ export default function DumpPage({
                   className="text-btn parsed-back-btn"
                   onClick={() => setMode('filled')}
                 >
-                  ← Back to overview
+                  {t('← Back to overview')}
                 </button>
                 <div className="parsed-article-topbar" data-node-id="28:111">
                   <span className="parsed-article-date" data-node-id="28:112">
@@ -869,11 +881,11 @@ export default function DumpPage({
                   </span>
 
                   <Segmented
-                    label="Entry view"
+                    label={t('Entry view')}
                     value={articleTab}
                     options={[
-                      { value: 'article', label: 'Article' },
-                      { value: 'raw', label: 'Raw notes' },
+                      { value: 'article', label: t('Article') },
+                      { value: 'raw', label: t('Raw notes') },
                     ]}
                     onChange={setArticleTab}
                   />
@@ -881,14 +893,14 @@ export default function DumpPage({
 
                 <div className="parsed-title-row" data-node-id="28:118">
                   <h1 className="parsed-day-title" data-node-id="28:120">
-                    {log.day_title || 'Evening Entry'}
+                    {log.day_title || t('Evening Entry')}
                   </h1>
                   <button
                     type="button"
                     className="parsed-read-full-link"
                     onClick={() => onNavigate(`/app/articles/${log.id}`)}
                   >
-                    Full reader ↗
+                    {t('Full reader ↗')}
                   </button>
                 </div>
 
@@ -905,7 +917,7 @@ export default function DumpPage({
                 ) : (
                   <div key="raw" className="parsed-raw-editor panel-swap">
                     <label className="visually-hidden" htmlFor="raw-draft-edit">
-                      Raw brain-dump source
+                      {t('Raw brain-dump source')}
                     </label>
                     <AutoTextarea
                       id="raw-draft-edit"
@@ -921,7 +933,7 @@ export default function DumpPage({
                         disabled={draftText === log.raw_brain_dump || !draftText.trim()}
                         onClick={() => void handleSaveRawDraft()}
                       >
-                        Save notes
+                        {t('Save notes')}
                       </button>
                     </div>
                   </div>
@@ -930,7 +942,7 @@ export default function DumpPage({
 
               <footer className="parsed-article-footer" data-node-id="28:134">
                 <span className="parsed-footer-meta" data-node-id="28:136">
-                  {describeSource(log)} · {log.word_count} {log.word_count === 1 ? 'word' : 'words'}
+                  {describeSource(log)} · {many(log.word_count, '{n} word', '{n} words')}
                 </span>
 
                 <div className="parsed-footer-actions" data-node-id="28:137">
@@ -944,7 +956,7 @@ export default function DumpPage({
                     <span className="asset-box asset-box--13" aria-hidden="true">
                       <img src={iconRegenerate} alt="" />
                     </span>
-                    <span>{regenerating ? 'Regenerating…' : 'Regenerate'}</span>
+                    <span>{regenerating ? t('Regenerating…') : t('Regenerate')}</span>
                   </button>
 
                   <button
@@ -956,14 +968,14 @@ export default function DumpPage({
                     <span className="asset-box asset-box--13" aria-hidden="true">
                       <img src={iconPen} alt="" />
                     </span>
-                    <span>Edit article</span>
+                    <span>{t('Edit article')}</span>
                   </button>
 
                   <ActionMenu
-                    label="More actions for this entry"
+                    label={t('More actions for this entry')}
                     actions={[
                       {
-                        label: 'Delete entry',
+                        label: t('Delete entry'),
                         danger: true,
                         onSelect: () => void handleDeleteEntry(),
                       },
@@ -986,41 +998,43 @@ export default function DumpPage({
                     </span>
                   ) : (
                     <span className="pace-badge pace-badge--rest">
-                      {log.day_type === 'rest' ? 'Rest day · No penalty' : 'Sick day · No penalty'}
+                      {log.day_type === 'rest' ? t('Rest day · No penalty') : t('Sick day · No penalty')}
                     </span>
                   )}
 
                   <Segmented
-                    label="Day type"
+                    label={t('Day type')}
                     value={log.day_type}
                     options={[
-                      { value: 'normal', label: 'Normal' },
-                      { value: 'rest', label: 'Rest' },
-                      { value: 'sick', label: 'Sick' },
+                      { value: 'normal', label: t('Normal') },
+                      { value: 'rest', label: t('Rest') },
+                      { value: 'sick', label: t('Sick') },
                     ]}
                     onChange={(next) => void handleDayTypeChange(next)}
                   />
                 </div>
 
                 <p className="daily-score-card__pts" data-node-id="45:107">
-                  <AnimatedNumber value={log.total_score} /> pts
+                  <AnimatedNumber value={log.total_score} /> {t('pts')}
                 </p>
 
                 {log.day_type !== 'normal' ? (
                   <p className="daily-score-card__baseline" data-node-id="45:108">
-                    Not compared with other days
+                    {t('Not compared with other days')}
                   </p>
                 ) : (
                   <>
                     <p className="daily-score-card__change">
                       {log.comparison
                         ? dayLong(log.comparison, log.date)
-                        : 'No earlier day to compare with yet'}
+                        : t('No earlier day to compare with yet')}
                     </p>
                     <p className="daily-score-card__baseline" data-node-id="45:108">
                       {log.baseline_score > 0
-                        ? `Your usual: ${log.baseline_score.toFixed(1)} pts`
-                        : `Your usual level appears after 7 scored days (${log.pace.calibration_days} so far)`}
+                        ? t('Your usual: {n} pts', { n: num(log.baseline_score) })
+                        : t('Your usual level appears after 7 scored days ({n} so far)', {
+                              n: log.pace.calibration_days,
+                            })}
                     </p>
                   </>
                 )}
@@ -1031,7 +1045,7 @@ export default function DumpPage({
                 <div className="checklist-top-group" data-node-id="53:92">
                   <div className="checklist-header" data-node-id="28:167">
                     <h2 className="checklist-header__title" data-node-id="28:168">
-                      Accomplished
+                      {t('Accomplished')}
                     </h2>
                     <button
                       type="button"
@@ -1039,13 +1053,13 @@ export default function DumpPage({
                       onClick={() => openItemDialog(null)}
                       data-node-id="28:169"
                     >
-                      + Add item
+                      {t('+ Add item')}
                     </button>
                   </div>
 
                   <div className="checklist-items-list" data-node-id="53:93">
                     {log.items.length === 0 && (
-                      <p className="today-list__empty">Nothing on the list yet.</p>
+                      <p className="today-list__empty">{t('Nothing on the list yet.')}</p>
                     )}
                     {log.items.map((item) => (
                       <div
@@ -1064,7 +1078,7 @@ export default function DumpPage({
                             <span className="done-text">{item.title}</span>
                           </span>
                           <span className="checklist-task-card__pts">
-                            {item.points.toFixed(1)} pts
+                            {pts(item.points)}
                           </span>
                         </label>
                         <div className="checklist-task-card__meta" data-node-id="28:177">
@@ -1075,15 +1089,15 @@ export default function DumpPage({
                             size="sm"
                           />
                           <span className="checklist-duration-mono">
-                            effort {item.effort}
-                            {item.duration_mins ? ` · ${item.duration_mins}m` : ''}
+                            {t('effort {n}', { n: item.effort })}
+                            {item.duration_mins ? ` · ${minutes(item.duration_mins)}` : ''}
                           </span>
                           <ActionMenu
-                            label={`Actions for ${item.title}`}
+                            label={t('Actions for {name}', { name: item.title })}
                             actions={[
-                              { label: 'Edit item', onSelect: () => openItemDialog(item) },
+                              { label: t('Edit item'), onSelect: () => openItemDialog(item) },
                               {
-                                label: 'Remove',
+                                label: t('Remove'),
                                 danger: true,
                                 onSelect: () => void handleDeleteItem(item),
                               },

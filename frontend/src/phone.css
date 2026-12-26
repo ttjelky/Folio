@@ -595,3 +595,16 @@
     display: none;
   }
 }
+
+/* ---------- Ukrainian: longer words on the same screen ---------- */
+
+@media (max-width: 480px) {
+  /* The arrow says enough; the word stays for a screen reader. */
+  html[lang='uk'] .editor-topbar .reader-back-btn > span:last-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}

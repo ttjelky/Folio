@@ -7,6 +7,8 @@ import {
   type ReactNode,
 } from 'react'
 
+import { t } from '../lib/i18n'
+
 /** Closed leaves the whole screen to the calendar, full gives it to the article. */
 export type SheetSnap = 'closed' | 'half' | 'full'
 
@@ -183,7 +185,7 @@ export function DaySheet({
           type="button"
           className="cal-bottom-sheet__handle"
           aria-expanded={snap === 'full'}
-          aria-label={snap === 'full' ? 'Shrink the day' : 'Show the day on the full screen'}
+          aria-label={snap === 'full' ? t('Shrink the day') : t('Show the day on the full screen')}
           onClick={() => onSnap(snap === 'full' ? 'half' : 'full')}
         />
         <div className="cal-bottom-sheet__bar">
@@ -191,7 +193,7 @@ export function DaySheet({
           <button
             type="button"
             className="cal-bottom-sheet__close"
-            aria-label="Close the day"
+            aria-label={t('Close the day')}
             onClick={() => onSnap('closed')}
           >
             <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">

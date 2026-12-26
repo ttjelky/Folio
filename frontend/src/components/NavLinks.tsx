@@ -1,8 +1,11 @@
 import { useLayoutEffect, useRef } from 'react'
 
+import { t, type Text } from '../lib/i18n'
+
+
 export type WorkspaceTab = 'dump' | 'calendar' | 'log' | 'projects' | 'settings'
 
-const NAV_ITEMS: Array<{ id: WorkspaceTab; label: string; path: string }> = [
+const NAV_ITEMS: Array<{ id: WorkspaceTab; label: Text; path: string }> = [
   { id: 'dump', label: 'Dump', path: '/app' },
   { id: 'calendar', label: 'Calendar', path: '/app/calendar' },
   { id: 'log', label: 'Log', path: '/app/log' },
@@ -97,7 +100,7 @@ export function NavLinks({ active, linkClass, className, onNavigate }: NavLinksP
               onNavigate(item.path)
             }}
           >
-            {item.label}
+            {t(item.id === 'settings' && linkClass === 'ws-mobile-nav__tab' ? 'Settings|short' : item.label)}
           </a>
         )
       })}

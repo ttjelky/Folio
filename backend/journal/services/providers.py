@@ -10,6 +10,8 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
+from accounts.texts import tr
+
 logger = logging.getLogger(__name__)
 
 TIMEOUT_SECONDS = 90
@@ -40,19 +42,19 @@ def _post(label: str, url: str, headers: dict[str, str], payload: dict[str, Any]
             return json.loads(resp.read())
     except urllib.error.HTTPError as exc:
         reason = {
-            400: "rejected the request. Check the key and the model name",
-            401: "rejected the API key",
-            403: "rejected the API key",
-            404: "does not know this model",
-            429: "is rate limiting this key",
-        }.get(exc.code, f"failed with error {exc.code}")
+            400: "{ai} rejected the request. Check the key and the model name.",
+            401: "{ai} rejected the API key.",
+            403: "{ai} rejected the API key.",
+            404: "{ai} does not know this model.",
+            429: "{ai} is rate limiting this key.",
+        }.get(exc.code, "{ai} failed with error {code}.")
         logger.warning("%s answered with error %s", label, exc.code)
-        raise ProviderError(f"{label} {reason}.") from exc
+        raise ProviderError(tr(reason, ai=label, code=exc.code)) from exc
     except OSError as exc:
         logger.warning("%s could not be reached: %s", label, exc)
-        raise ProviderError(f"{label} could not be reached.") from exc
+        raise ProviderError(tr("{ai} could not be reached.", ai=label)) from exc
     except json.JSONDecodeError as exc:
-        raise ProviderError(f"{label} returned an unreadable answer.") from exc
+        raise ProviderError(tr("{ai} returned an unreadable answer.", ai=label)) from exc
 
 
 def _gemini(key: str, model: str, system: str, prompt: str, schema: dict[str, Any]) -> str:
@@ -102,7 +104,7 @@ def _anthropic(key: str, model: str, system: str, prompt: str, schema: dict[str,
         },
     )
     if body.get("stop_reason") != "end_turn":
-        raise ProviderError("Claude did not finish the answer.")
+        raise ProviderError(tr("Claude did not finish the answer."))
     return next(block["text"] for block in body["content"] if block["type"] == "text")
 
 
@@ -116,7 +118,7 @@ def generate(user, system: str, prompt: str, schema: dict[str, Any]) -> dict[str
         data = json.loads(text)
     except (KeyError, IndexError, TypeError, StopIteration, ValueError) as exc:
         logger.warning("%s returned an unreadable answer", label)
-        raise ProviderError(f"{label} returned an unreadable answer.") from exc
+        raise ProviderError(tr("{ai} returned an unreadable answer.", ai=label)) from exc
     if not isinstance(data, dict):
-        raise ProviderError(f"{label} returned an unreadable answer.")
+        raise ProviderError(tr("{ai} returned an unreadable answer.", ai=label))
     return data

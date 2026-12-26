@@ -9,6 +9,7 @@ from typing import Any
 
 from django.utils import timezone
 
+from accounts.texts import tr
 from journal.models import ChecklistItem, DailyLog, Pillar, WeekReview
 from journal.services import providers
 from journal.services.llm import WRITING_RULES, _object
@@ -57,7 +58,7 @@ def _balance(user, logs: list[DailyLog], end: date) -> list[dict[str, Any]]:
             }
         )
     if points.get(None):
-        rows.append({"name": "General", "theme": "eng", "points": round(points[None], 1), "last_date": None})
+        rows.append({"name": tr("General"), "theme": "eng", "points": round(points[None], 1), "last_date": None})
     return sorted(rows, key=lambda row: -row["points"])
 
 
@@ -113,7 +114,7 @@ def describe_week(user, day: date) -> dict[str, Any]:
         and {
             "id": best.id,
             "date": best.date.isoformat(),
-            "day_title": best.day_title or "Evening Entry",
+            "day_title": best.day_title or tr("Evening Entry"),
             "total_score": best.total_score,
         },
         "balance": _balance(user, logs, sunday) if scored else [],
@@ -146,7 +147,7 @@ def write_week_text(user, day: date) -> None:
     )
     text = providers.generate(user, system, prompt, REVIEW_SCHEMA).get("text")
     if not isinstance(text, str) or not text.strip():
-        raise providers.ProviderError("The AI model returned an empty text.")
+        raise providers.ProviderError(tr("The AI model returned an empty text."))
     WeekReview.objects.update_or_create(
         user=user, week_start=monday, defaults={"text": text.strip(), "facts": fingerprint(_facts(logs))}
     )

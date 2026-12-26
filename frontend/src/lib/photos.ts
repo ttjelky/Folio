@@ -1,8 +1,9 @@
 import imgSunburst from '../assets/figma/card-sunburst-risograph.webp'
 import imgTerrier from '../assets/figma/card-terrier-in-clouds.webp'
 import imgTulips from '../assets/figma/card-moody-tulips.webp'
+import { t, type Text } from './i18n'
 
-export const PHOTO_GALLERY = [
+export const PHOTO_GALLERY: { key: string; label: Text; src: string }[] = [
   { key: 'tulips', label: 'Tulips', src: imgTulips },
   { key: 'sunburst', label: 'Sunburst', src: imgSunburst },
   { key: 'terrier', label: 'Terrier', src: imgTerrier },
@@ -21,14 +22,14 @@ export async function readPhoto(file: File): Promise<string> {
   try {
     bitmap = await createImageBitmap(file)
   } catch {
-    throw new Error('This file could not be read as a photo. Try a JPG or PNG.')
+    throw new Error(t('This file could not be read as a photo. Try a JPG or PNG.'))
   }
   const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(bitmap.width * scale))
   canvas.height = Math.max(1, Math.round(bitmap.height * scale))
   const context = canvas.getContext('2d')
-  if (!context) throw new Error('This browser could not process the photo.')
+  if (!context) throw new Error(t('This browser could not process the photo.'))
   // JPEG has no transparency: without this, transparent areas would turn black.
   context.fillStyle = '#ffffff'
   context.fillRect(0, 0, canvas.width, canvas.height)

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 
 import type { Pillar, Project } from '../lib/folioApi'
+import { num, pts, t, times, type Text } from '../lib/i18n'
 import { basePoints, itemPoints } from '../lib/score'
 import { Modal } from './Modal'
 
@@ -23,7 +24,7 @@ interface ItemDialogProps {
   onSave: (draft: ItemDraft) => Promise<void> | void
 }
 
-const EFFORT_HINTS = [
+const EFFORT_HINTS: Text[] = [
   'Quick, under 15 min',
   'Light, 15–30 min',
   'Solid, 30–75 min',
@@ -85,35 +86,34 @@ export function ItemDialog({ open, item, pillars, projects, onClose, onSave }: I
   return (
     <Modal
       open={open}
-      title={item ? 'Edit item' : 'Add accomplished item'}
+      title={item ? t('Edit item') : t('Add accomplished item')}
       onClose={onClose}
       onSubmit={() => void handleSubmit()}
       saving={saving}
-      doneLabel={item ? 'Updated' : 'Added'}
+      doneLabel={item ? t('Updated') : t('Added')}
       actions={
         <>
           <span className="item-dialog__score">
-            {itemPoints(effort, duration, weight).toFixed(1)} pts = {basePoints(effort, duration)} ×{' '}
-            {weight.toFixed(1)}
+            {pts(itemPoints(effort, duration, weight))} = {basePoints(effort, duration)} × {num(weight)}
           </span>
           <button type="button" className="btn-secondary-outline" onClick={onClose}>
-            Cancel
+            {t('Cancel')}
           </button>
           <button type="submit" className="onb-continue-btn" disabled={saving || !title.trim()}>
-            {saving ? 'Saving…' : item ? 'Save' : 'Add item'}
+            {saving ? t('Saving…') : item ? t('Save') : t('Add item')}
           </button>
         </>
       }
     >
       <div className="auth-field">
         <label className="auth-label" htmlFor="item-title">
-          What did you accomplish?
+          {t('What did you accomplish?')}
         </label>
         <input
           id="item-title"
           type="text"
           className="auth-input"
-          placeholder="e.g. Finished the chapter on matrices"
+          placeholder={t('e.g. Finished the chapter on matrices')}
           autoComplete="off"
           maxLength={240}
           required
@@ -125,7 +125,7 @@ export function ItemDialog({ open, item, pillars, projects, onClose, onSave }: I
       <div className="folio-dialog__row">
         <div className="auth-field">
           <label className="auth-label" htmlFor="item-pillar">
-            Focus Pillar
+            {t('Focus Pillar')}
           </label>
           <select
             id="item-pillar"
@@ -133,17 +133,17 @@ export function ItemDialog({ open, item, pillars, projects, onClose, onSave }: I
             value={pillarId ?? ''}
             onChange={(e) => setPillarId(e.target.value ? Number(e.target.value) : null)}
           >
-            {pillarId === null && <option value="">No pillar (1.0x)</option>}
+            {pillarId === null && <option value="">{t('No pillar ({weight})', { weight: times(1) })}</option>}
             {choices.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.name} ({p.weight.toFixed(1)}x)
+                {p.name} ({times(p.weight)})
               </option>
             ))}
           </select>
         </div>
         <div className="auth-field">
           <label className="auth-label" htmlFor="item-minutes">
-            Minutes (optional)
+            {t('Minutes (optional)')}
           </label>
           <input
             id="item-minutes"
@@ -159,7 +159,7 @@ export function ItemDialog({ open, item, pillars, projects, onClose, onSave }: I
         {projectChoices.length > 0 && (
           <div className="auth-field item-dialog__project">
             <label className="auth-label" htmlFor="item-project">
-              Project
+              {t('Project')}
             </label>
             <select
               id="item-project"
@@ -167,7 +167,7 @@ export function ItemDialog({ open, item, pillars, projects, onClose, onSave }: I
               value={projectId ?? ''}
               onChange={(e) => setProjectId(e.target.value ? Number(e.target.value) : null)}
             >
-              <option value="">None</option>
+              <option value="">{t('None')}</option>
               {projectChoices.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -178,7 +178,7 @@ export function ItemDialog({ open, item, pillars, projects, onClose, onSave }: I
         )}
       </div>
       <fieldset className="effort-field">
-        <legend className="auth-label">Effort · {EFFORT_HINTS[effort - 1]}</legend>
+        <legend className="auth-label">{t('Effort · {hint}', { hint: t(EFFORT_HINTS[effort - 1]) })}</legend>
         <div className="effort-scale">
           {[1, 2, 3, 4, 5].map((n) => (
             <label key={n} className={`effort-scale__step ${n <= effort ? 'is-filled' : ''}`}>

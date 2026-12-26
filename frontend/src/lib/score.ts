@@ -1,4 +1,5 @@
 import { formatShortDate, shiftIso, todayIso } from './dates'
+import { num, t } from './i18n'
 
 /** Change against the previous scored day or week. Null when there is nothing to compare with. */
 export interface Comparison {
@@ -41,40 +42,45 @@ export function compareDay(
 }
 
 export function signed(value: number): string {
-  return `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(1)}`
+  return `${value > 0 ? '+' : value < 0 ? '−' : ''}${num(Math.abs(value))}`
 }
 
 /** "+18.0%", or "×3.2" when that reads better than "+215.4%". */
 export function amount(change: Comparison): string {
   if (change.percent <= 100) return `${signed(change.percent)}%`
-  return `×${((change.previous_score + change.points) / change.previous_score).toFixed(1)}`
+  return `×${num((change.previous_score + change.points) / change.previous_score)}`
 }
 
-function previousDayName(change: DayComparison, date: string): string {
-  const isYesterday = date === todayIso() && change.previous_date === shiftIso(date, -1)
-  return isYesterday ? 'yesterday' : formatShortDate(change.previous_date)
+/** The date stays in one piece when the line wraps. */
+function dateName(change: DayComparison): string {
+  return formatShortDate(change.previous_date).replaceAll(' ', '\u00a0')
 }
 
-function short(change: Comparison, name: string): string {
-  if (change.points === 0) return `Same as ${name}`
-  // The date stays in one piece when the line wraps.
-  return `${amount(change)} vs ${name.replace(/ (?=\d)/, '\u00a0')}`
-}
-
-function long(change: Comparison, name: string, unit: string): string {
-  if (change.points === 0) return `Same as ${name}`
-  const verdict = change.points > 0 ? 'Stronger' : 'Weaker'
-  return `${verdict} than ${name}: ${signed(change.points)} ${unit} (${amount(change)})`
+function isYesterday(change: DayComparison, date: string): boolean {
+  return date === todayIso() && change.previous_date === shiftIso(date, -1)
 }
 
 /** "+18.0% vs yesterday" */
 export function dayShort(change: DayComparison, date: string): string {
-  return short(change, previousDayName(change, date))
+  const values = { amount: amount(change), date: dateName(change) }
+  if (isYesterday(change, date)) {
+    return change.points === 0 ? t('Same as yesterday') : t('{amount} vs yesterday', values)
+  }
+  return change.points === 0 ? t('Same as {date}', values) : t('{amount} vs {date}', values)
 }
 
 /** "Stronger than yesterday: +4.5 pts (+18.0%)" */
 export function dayLong(change: DayComparison, date: string): string {
-  return long(change, previousDayName(change, date), 'pts')
+  if (change.points === 0) return dayShort(change, date)
+  const values = { amount: amount(change), date: dateName(change), points: signed(change.points) }
+  if (isYesterday(change, date)) {
+    return change.points > 0
+      ? t('Stronger than yesterday: {points} pts ({amount})', values)
+      : t('Weaker than yesterday: {points} pts ({amount})', values)
+  }
+  return change.points > 0
+    ? t('Stronger than {date}: {points} pts ({amount})', values)
+    : t('Weaker than {date}: {points} pts ({amount})', values)
 }
 
 /** Only a rise is green; a weaker day stays neutral. */
@@ -83,9 +89,22 @@ export function changeTone(change: Comparison | null): string {
 }
 
 export function weekShort(change: Comparison, isThisWeek: boolean): string {
-  return short(change, isThisWeek ? 'last week' : 'the week before')
+  const values = { amount: amount(change) }
+  if (isThisWeek) {
+    return change.points === 0 ? t('Same as last week') : t('{amount} vs last week', values)
+  }
+  return change.points === 0 ? t('Same as the week before') : t('{amount} vs the week before', values)
 }
 
 export function weekLong(change: Comparison, isThisWeek: boolean): string {
-  return long(change, isThisWeek ? 'last week' : 'the week before', 'pts/day')
+  if (change.points === 0) return weekShort(change, isThisWeek)
+  const values = { amount: amount(change), points: signed(change.points) }
+  if (isThisWeek) {
+    return change.points > 0
+      ? t('Stronger than last week: {points} pts/day ({amount})', values)
+      : t('Weaker than last week: {points} pts/day ({amount})', values)
+  }
+  return change.points > 0
+    ? t('Stronger than the week before: {points} pts/day ({amount})', values)
+    : t('Weaker than the week before: {points} pts/day ({amount})', values)
 }

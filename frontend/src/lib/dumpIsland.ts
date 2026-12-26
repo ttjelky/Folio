@@ -12,6 +12,7 @@
  * and `data-island` on its elements and takes all of them back at the end, so it can be stopped at
  * any moment and leaves the finished page behind.
  */
+import { t } from './i18n'
 import {
   Aborted,
   attach,
@@ -541,7 +542,7 @@ class Scene {
   /* ---------- 2. Waiting and telling ---------- */
 
   comfort() {
-    if (this.#label) this.#changeLabel('wait', 'Still writing, almost there')
+    if (this.#label) this.#changeLabel('wait', t('Still writing, almost there'))
   }
 
   async tell(summary: string) {
@@ -551,7 +552,7 @@ class Scene {
 
   async tellFailure() {
     const pill = this.#pill!
-    this.#changeLabel('fail', 'That didn’t work')
+    this.#changeLabel('fail', t('That didn’t work'))
     void this.clock.tween(
       420,
       (p) => (pill.shift = Math.sin(p * Math.PI * 5) * 9 * (1 - p)),

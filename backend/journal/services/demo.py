@@ -4,8 +4,37 @@ from datetime import date, timedelta
 
 from django.utils import timezone
 
+from accounts.texts import is_ukrainian
 from journal.models import ChecklistItem, DailyLog, Pillar, Project, ProjectChangelog
+from journal.services.llm import sections_to_markdown
 from journal.services.scoring import blocks_to_markdown, ensure_default_pillars, recalculate_user_logs
+
+
+def _say(value):
+    """The sample texts inside a value, in the user's language."""
+    if not is_ukrainian():
+        return value
+    if isinstance(value, str):
+        from journal.services.demo_uk import SAMPLE_UK  # noqa: PLC0415 - only when somebody needs it
+
+        return SAMPLE_UK.get(value, value)
+    if isinstance(value, dict):
+        return {key: _say(part) for key, part in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_say(part) for part in value)
+    return value
+
+
+def _add_update(project: Project, title: str, summary: str, sections: list[dict], **fields) -> None:
+    title, sections = _say(title), _say(sections)
+    ProjectChangelog.objects.create(
+        project=project,
+        title=title,
+        summary=_say(summary),
+        sections=sections,
+        content_markdown=f"### {title}\n\n{sections_to_markdown(sections)}",
+        **fields,
+    )
 
 
 def seed_sample_notebook(user) -> dict[str, int]:
@@ -24,7 +53,7 @@ def seed_sample_notebook(user) -> dict[str, int]:
     # Anchor the showcase month to the current month (e.g. Dec 2026) up to today
     anchor = today
 
-    historical_specs = [
+    historical_specs = _say([
         (-29, "Project Skeleton", "normal", [("Initialized Django 6 + Vite 8 monorepo", eng, 4, 80), ("Reviewed linear algebra set", study, 3, 50)]),
         (-27, "Auth Session Flow", "normal", [("Built session + CSRF auth endpoints", eng, 4, 85), ("Evening 4km run", health, 3, 25)]),
         (-25, "Trigonometry Block", "normal", [("Solved 28 trigonometry identities", study, 4, 70), ("Mobility & stretching", health, 2, 20)]),
@@ -44,7 +73,7 @@ def seed_sample_notebook(user) -> dict[str, int]:
         (-4, "DRF API & Docs", "normal", [("Documented REST payloads for Calendar & Log", eng, 4, 85), ("Logarithmic inequalities drill", study, 3, 50)]),
         (-3, "LLM Parser Deep Dive", "normal", [("Built end-to-end /api/logs/parse/ pipeline with effort scoring", eng, 5, 110), ("Reviewed linear algebra notes", study, 3, 75), ("Evening mobility session", health, 2, 55)]),
         (-1, "Strict JSON Output", "normal", [("Enforced strict JSON schema outputs for day titles and checklist extraction", eng, 5, 120), ("Timed 25-problem study block", study, 4, 90)]),
-    ]
+    ])
 
     created_logs = 0
     for offset, title, day_type, tasks in historical_specs:
@@ -53,9 +82,9 @@ def seed_sample_notebook(user) -> dict[str, int]:
             continue
         raw_text = ". ".join(t[0] for t in tasks) + "."
         blocks = [
-            {"id": "b-0", "type": "paragraph", "text": f"{tasks[0][0]}. Kept focus steady and logged progress cleanly at the end of the evening."},
-            {"id": "b-1", "type": "h2", "text": "Takeaway"},
-            {"id": "b-2", "type": "paragraph", "text": "Consistent evening synthesis makes weekly momentum visible without planning overhead."},
+            {"id": "b-0", "type": "paragraph", "text": f"{tasks[0][0]}. {_say('Kept focus steady and logged progress cleanly at the end of the evening.')}"},
+            {"id": "b-1", "type": "h2", "text": _say("Takeaway")},
+            {"id": "b-2", "type": "paragraph", "text": _say("Consistent evening synthesis makes weekly momentum visible without planning overhead.")},
         ]
         log = DailyLog.objects.create(
             user=user,
@@ -84,7 +113,7 @@ def seed_sample_notebook(user) -> dict[str, int]:
 
     # Featured flagship entry on `anchor` (matching Figma 02, 03, 07, 08 "Tests Before Rain")
     if not DailyLog.objects.filter(user=user, date=anchor).exists():
-        featured_blocks = [
+        featured_blocks = _say([
             {
                 "id": "b-1",
                 "type": "h2",
@@ -171,8 +200,8 @@ def seed_sample_notebook(user) -> dict[str, int]:
                     "exactly the anti-hustle rhythm Folio is meant to encourage."
                 ),
             },
-        ]
-        raw_dump = (
+        ])
+        raw_dump = _say(
             "Shipped the DRF serializer tests for DailyLog and caught two edge cases on the rolling baseline. "
             "Also knocked out 35 NMT math problems without checking answers mid-way, then ran 5km right before the rain started."
         )
@@ -183,8 +212,8 @@ def seed_sample_notebook(user) -> dict[str, int]:
             day_type=DailyLog.DayType.NORMAL,
             authoring_mode=DailyLog.AuthoringMode.AI_DUMP,
             raw_brain_dump=raw_dump,
-            day_title="Tests Before Rain",
-            lead_subtitle=(
+            day_title=_say("Tests Before Rain"),
+            lead_subtitle=_say(
                 "Locking down the Django baseline serializer before touching any UI, pushing through 35 NMT math problems "
                 "without checking solutions, and beating the storm on a 5km evening loop."
             ),
@@ -195,7 +224,7 @@ def seed_sample_notebook(user) -> dict[str, int]:
         ChecklistItem.objects.create(
             daily_log=featured,
             pillar=eng,
-            title="Shipped DRF serializer tests for DailyLog",
+            title=_say("Shipped DRF serializer tests for DailyLog"),
             effort=4,
             duration_mins=90,
             is_completed=True,
@@ -204,7 +233,7 @@ def seed_sample_notebook(user) -> dict[str, int]:
         ChecklistItem.objects.create(
             daily_log=featured,
             pillar=study,
-            title="Solved 35 NMT mathematics problems",
+            title=_say("Solved 35 NMT mathematics problems"),
             effort=3,
             duration_mins=65,
             is_completed=True,
@@ -213,7 +242,7 @@ def seed_sample_notebook(user) -> dict[str, int]:
         ChecklistItem.objects.create(
             daily_log=featured,
             pillar=health,
-            title="5km evening run before the rain",
+            title=_say("5km evening run before the rain"),
             effort=3,
             duration_mins=30,
             is_completed=True,
@@ -232,7 +261,7 @@ def seed_sample_notebook(user) -> dict[str, int]:
             name="Folio",
             monogram="F",
             color_theme="lavender",
-            description=(
+            description=_say(
                 "Retrospective execution log and personal progress tracker — evening brain-dump to structured "
                 "daily checklist, 7-day rolling baseline math, and Google Calendar sync."
             ),
@@ -240,8 +269,8 @@ def seed_sample_notebook(user) -> dict[str, int]:
             latest_version="v0.4.2",
             started_on=anchor - timedelta(days=58),
         )
-        ProjectChangelog.objects.create(
-            project=p_folio,
+        _add_update(
+            p_folio,
             version_or_tag="v0.4.2",
             title="Calendar Heatmap & Serializer Hardening",
             summary="Shipped the full Calendar view with daily score heatmaps and locked down baseline edge cases in Django.",
@@ -261,15 +290,9 @@ def seed_sample_notebook(user) -> dict[str, int]:
                     "text": "Next milestone: wire Projects CRUD endpoints and manual Markdown toolbar with headings & checklists.",
                 },
             ],
-            content_markdown=(
-                "### Calendar Heatmap & Serializer Hardening\n\n"
-                "- **ADDED**: Heatmap-tinted calendar day cells, weekly score sparklines, and accessible shape glyphs (● ◆ ■) for Focus Pillars.\n"
-                "- **FIXED**: Resolved 7-day rolling baseline division edge case in DailyLog serializer when a user has fewer than 7 logged days.\n"
-                "- **NOTES**: Next milestone: wire Projects CRUD endpoints and manual Markdown toolbar with headings & checklists."
-            ),
         )
-        ProjectChangelog.objects.create(
-            project=p_folio,
+        _add_update(
+            p_folio,
             version_or_tag="v0.4.1",
             title="Strict JSON Outputs for Evening Brain-Dump",
             summary="Switched the daily parser to structured JSON schemas so extracted items and day titles never drift.",
@@ -285,26 +308,21 @@ def seed_sample_notebook(user) -> dict[str, int]:
                     "text": "Cut average parse latency from 3.4s to 1.6s by tightening prompt instructions and removing redundant post-processing.",
                 },
             ],
-            content_markdown=(
-                "### Strict JSON Outputs for Evening Brain-Dump\n\n"
-                "- **ADDED**: Structured output schema extracting day_title, article_markdown, and weighted ChecklistItems in a single LLM pass.\n"
-                "- **IMPROVED**: Cut average parse latency from 3.4s to 1.6s by tightening prompt instructions and removing redundant post-processing."
-            ),
         )
 
         p_nmt = Project.objects.create(
             user=user,
             is_sample=True,
-            name="NMT Math Prep",
-            monogram="N",
+            name=_say("NMT Math Prep"),
+            monogram=_say("NMT Math Prep")[0],
             color_theme="study",
-            description="Daily problem sprints, weak-spot log & formula sheets.",
+            description=_say("Daily problem sprints, weak-spot log & formula sheets."),
             status=Project.Status.ACTIVE,
             latest_version="v1.2.0",
             started_on=anchor - timedelta(days=45),
         )
-        ProjectChangelog.objects.create(
-            project=p_nmt,
+        _add_update(
+            p_nmt,
             version_or_tag="v1.2.0",
             title="Trigonometry & Stereometry Timed Blocks",
             summary="Structured 35-problem evening sprints without mid-way solution checks.",
@@ -314,22 +332,21 @@ def seed_sample_notebook(user) -> dict[str, int]:
                 {"tag": "ADDED", "text": "Three-block timed sprint format covering identities, derivatives, and stereometry cross-sections."},
                 {"tag": "IMPROVED", "text": "Reduced sign-flip slips on tangent-line derivative problems to under 6%."},
             ],
-            content_markdown="### Trigonometry & Stereometry Timed Blocks",
         )
 
         p_shader = Project.objects.create(
             user=user,
             is_sample=True,
-            name="Shader Sketchbook",
-            monogram="S",
+            name=_say("Shader Sketchbook"),
+            monogram=_say("Shader Sketchbook")[0],
             color_theme="neutral",
-            description="GLSL noise fields and tactile clay lighting studies.",
+            description=_say("GLSL noise fields and tactile clay lighting studies."),
             status=Project.Status.PAUSED,
             latest_version="v0.1.8",
             started_on=anchor - timedelta(days=74),
         )
-        ProjectChangelog.objects.create(
-            project=p_shader,
+        _add_update(
+            p_shader,
             version_or_tag="v0.1.8",
             title="Matcap Subsurface Clay Lighting",
             summary="Soft studio rim-lighting pass for desk toy & eraser shaders.",
@@ -338,7 +355,6 @@ def seed_sample_notebook(user) -> dict[str, int]:
             sections=[
                 {"tag": "ADDED", "text": "Simplex grain normal perturbation for matte clay surfaces on #FAF9F6 canvas."},
             ],
-            content_markdown="### Matcap Subsurface Clay Lighting",
         )
         created_projects = 3
 

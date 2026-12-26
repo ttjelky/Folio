@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import './landing.css'
 import './interactions.css'
 import './desktop.css'
 import './phone.css'

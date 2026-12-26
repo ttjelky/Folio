@@ -5,9 +5,11 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.mail import send_mail
 from django.core.management.base import BaseCommand
+from django.utils import translation
 
 from accounts import push
 from accounts.middleware import is_valid_timezone
+from accounts.texts import language_of, tr, tr_many
 from journal.models import DailyLog, DayNote
 
 
@@ -30,7 +32,8 @@ class Command(BaseCommand):
             user.save(update_fields=["reminded_on"])
             reached = self._notify(user)
             if user.reminder_by_email and user.email and settings.EMAIL_AVAILABLE:
-                reached = self._mail(user, today) or reached
+                with translation.override(language_of(user)):
+                    reached = self._mail(user, today) or reached
             sent += reached
         self.stdout.write(f"Sent {sent} reminders.")
 
@@ -50,15 +53,19 @@ class Command(BaseCommand):
     def _mail(self, user, today) -> bool:
         kept = DayNote.objects.filter(user=user, date=today).count()
         first = (
-            f"You kept {kept} {'note' if kept == 1 else 'notes'} today. Turn them into an entry:"
+            tr_many(
+                kept,
+                "You kept {n} note today. Turn them into an entry:",
+                "You kept {n} notes today. Turn them into an entry:",
+            )
             if kept
-            else "A few rough lines are enough:"
+            else tr("A few rough lines are enough:")
         )
         try:
             send_mail(
-                "What did you do today?",
+                tr("What did you do today?"),
                 f"{first}\n{settings.FRONTEND_URL}/app\n\n"
-                f"Change or turn off this reminder: {settings.FRONTEND_URL}/app/settings\n",
+                f"{tr('Change or turn off this reminder:')} {settings.FRONTEND_URL}/app/settings\n",
                 None,
                 [user.email],
             )

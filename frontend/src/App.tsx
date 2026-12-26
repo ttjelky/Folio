@@ -7,6 +7,7 @@ import { loadLastUser, saveLastUser } from './lib/draftStore'
 import { setUserTimezone } from './lib/dates'
 import { getLeaveGuard, toastError } from './lib/feedback'
 import { reportGoogleResult } from './lib/google'
+import { setLanguage, t, useLanguage, type Text } from './lib/i18n'
 import { sendWaiting } from './lib/outbox'
 import { forgetPush } from './lib/push'
 import ArticleReadPage from './pages/ArticleReadPage'
@@ -42,21 +43,22 @@ function parseTargetUrl(rawTarget: string): ParsedLocation {
 }
 
 function titleFor(pathname: string): string {
-  if (pathname.startsWith('/app/articles/')) return 'Article · Folio'
-  if (pathname.startsWith('/app/editor')) return 'Editor · Folio'
-  const titles: Record<string, string> = {
-    '/app': 'Dump · Folio',
-    '/app/calendar': 'Calendar · Folio',
-    '/app/log': 'Log · Folio',
-    '/app/projects': 'Projects · Folio',
-    '/app/settings': 'Settings · Folio',
-    '/onboarding': 'Set up · Folio',
-    '/login': 'Sign in · Folio',
-    '/register': 'Create account · Folio',
-    '/forgot': 'New password · Folio',
-    '/reset': 'New password · Folio',
+  if (pathname.startsWith('/app/articles/')) return `${t('Article')} · Folio`
+  if (pathname.startsWith('/app/editor')) return `${t('Editor')} · Folio`
+  const titles: Record<string, Text> = {
+    '/app': 'Dump',
+    '/app/calendar': 'Calendar',
+    '/app/log': 'Log',
+    '/app/projects': 'Projects',
+    '/app/settings': 'Settings',
+    '/onboarding': 'Set up',
+    '/login': 'Sign in',
+    '/register': 'Create account',
+    '/forgot': 'New password',
+    '/reset': 'New password',
   }
-  return titles[pathname] ?? 'Folio — A quiet notebook for what you actually did'
+  const title = titles[pathname]
+  return title ? `${t(title)} · Folio` : t('Folio — A quiet notebook for what you actually did')
 }
 
 /** The page plus the parts that outlive it: toasts and the confirmation dialog. */
@@ -70,14 +72,17 @@ export default function App() {
 }
 
 function Pages() {
+  // Every text is chosen while drawing, so a new language only needs the page drawn again.
+  const language = useLanguage()
   const [loc, setLoc] = useState<ParsedLocation>(() => readLocation())
-  const [prevWorkspace, setPrevWorkspace] = useState<{ label: string; path: string }>({
+  const [prevWorkspace, setPrevWorkspace] = useState<{ label: Text; path: string }>({
     label: 'Calendar',
     path: '/app/calendar',
   })
   const [user, setUserState] = useState<FolioUser | null>(null)
   const setUser = useCallback((next: FolioUser | null) => {
     setUserTimezone(next?.timezone_name)
+    setLanguage(next?.language)
     setUserState(next)
     saveLastUser(next)
   }, [])
@@ -124,7 +129,7 @@ function Pages() {
 
   useEffect(() => {
     document.title = titleFor(loc.pathname)
-  }, [loc.pathname])
+  }, [loc.pathname, language])
 
   useEffect(reportGoogleResult, [])
 
@@ -179,7 +184,7 @@ function Pages() {
     try {
       await logoutAccount()
     } catch (err) {
-      toastError(err, 'Unable to sign out.')
+      toastError(err, t('Unable to sign out.'))
       return
     }
     setUser(null)
@@ -270,7 +275,7 @@ function Pages() {
         <ArticleReadPage
           key={articleMatch[1]}
           logId={Number(articleMatch[1])}
-          backLabel={prevWorkspace.label}
+          backLabel={t(prevWorkspace.label)}
           backPath={prevWorkspace.path}
           onNavigate={navigate}
         />
@@ -336,5 +341,5 @@ function Pages() {
     )
   }
 
-  return <LandingPage user={user} onNavigate={navigate} />
+  return <LandingPage user={user} onNavigate={navigate} onUserUpdated={handleUserUpdated} />
 }

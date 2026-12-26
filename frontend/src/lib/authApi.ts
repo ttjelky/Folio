@@ -1,3 +1,5 @@
+import { t } from './i18n'
+
 export interface FolioUser {
   id: number
   first_name: string
@@ -6,6 +8,8 @@ export interface FolioUser {
   username: string
   onboarding_completed?: boolean
   timezone_name?: string
+  /** Empty until it is chosen; then the browser's language is used. */
+  language?: '' | 'en' | 'uk'
   llm_provider?: 'gemini' | 'openai' | 'anthropic' | 'local'
   llm_model?: string
   has_custom_api_key?: boolean
@@ -77,7 +81,7 @@ async function ensureCsrfToken(): Promise<string> {
 
 function parseErrorPayload(payload: unknown): { message: string; fieldErrors: AuthFieldErrors } {
   if (!payload || typeof payload !== 'object') {
-    return { message: 'Something went wrong. Please try again.', fieldErrors: {} }
+    return { message: t('Something went wrong. Please try again.'), fieldErrors: {} }
   }
   const record = payload as Record<string, unknown>
   const fieldErrors: AuthFieldErrors = {}
@@ -103,7 +107,7 @@ function parseErrorPayload(payload: unknown): { message: string; fieldErrors: Au
     emailError ??
     passwordError ??
     firstNameError ??
-    'Please check the highlighted fields and try again.'
+    t('Please check the highlighted fields and try again.')
 
   return { message, fieldErrors }
 }
@@ -115,7 +119,7 @@ export async function fetchSession(signal?: AbortSignal): Promise<AuthSessionRes
     signal,
   })
   if (!res.ok) {
-    throw new AuthApiError('Unable to check session.', res.status)
+    throw new AuthApiError(t('Unable to check session.'), res.status)
   }
   return (await res.json()) as AuthSessionResponse
 }
@@ -178,7 +182,7 @@ export async function logoutAccount(): Promise<AuthSessionResponse> {
     },
   })
   if (!res.ok) {
-    throw new AuthApiError('Unable to sign out.', res.status)
+    throw new AuthApiError(t('Unable to sign out.'), res.status)
   }
   return (await res.json()) as AuthSessionResponse
 }

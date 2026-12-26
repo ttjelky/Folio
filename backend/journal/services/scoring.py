@@ -5,6 +5,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
+from accounts.texts import tr
 from journal.models import DailyLog, Pillar
 
 # Scored days in the usual level; rest and sick days are skipped.
@@ -52,7 +53,10 @@ def ensure_default_pillars(user) -> list[Pillar]:
         return [p for p in existing if p.is_active] or existing
     # Two first requests may arrive together; the second one then finds the pillars of the first.
     Pillar.objects.bulk_create(
-        [Pillar(user=user, **spec) for spec in DEFAULT_PILLARS], ignore_conflicts=True
+        [
+            Pillar(user=user, **{**spec, "name": tr(spec["name"]), "description": tr(spec["description"])})
+            for spec in DEFAULT_PILLARS
+        ], ignore_conflicts=True
     )
     return list(Pillar.objects.filter(user=user).order_by("sort_order", "id"))
 
@@ -159,10 +163,13 @@ def classify_pace(log: DailyLog) -> dict[str, Any]:
     else:
         change = percent_change(log.total_score, log.baseline_score)
         state = "above" if change >= STEADY_RANGE else "lighter" if change <= -STEADY_RANGE else "steady"
-    label, short_label = PACE_LABELS.get(
-        state, (f"Learning your pace · {days}/{BASELINE_DAYS}", "Learning")
-    )
-    return {"state": state, "label": label, "short_label": short_label, "calibration_days": days}
+    label, short_label = PACE_LABELS.get(state, ("Learning your pace · {n}/{all}", "Learning"))
+    return {
+        "state": state,
+        "label": tr(label, n=days, all=BASELINE_DAYS),
+        "short_label": tr(short_label),
+        "calibration_days": days,
+    }
 
 
 SCORE_FIELDS = (
