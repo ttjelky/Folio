@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 
 import iconArrowUpRight from '../assets/figma/icon-arrow-up-right.svg'
 import iconCalendarSync from '../assets/figma/icon-calendar-sync.svg'
@@ -47,9 +47,6 @@ function dayLabel(day: CalendarDayCell): string {
     : date
 }
 
-/** With more items than this the last row becomes a button that shows all of them, as on Dump. */
-const ROWS_THAT_FIT = 3
-
 function ItemTile({ item }: { item: ChecklistItem }) {
   return (
     <div className={`cal-task-tile ${item.is_completed ? '' : 'is-unchecked'}`} data-node-id="21:447">
@@ -71,23 +68,51 @@ function ItemTile({ item }: { item: ChecklistItem }) {
   )
 }
 
+/** Shows as many rows as the card has room for; the last child is the button for all of them. */
+function showRowsThatFit(list: HTMLElement) {
+  const rows = [...list.children] as HTMLElement[]
+  const more = rows.pop()!
+  for (const row of [...rows, more]) row.hidden = false
+  const top = list.getBoundingClientRect().top
+  const ends = rows.map((row) => row.getBoundingClientRect().bottom - top)
+  // Half a pixel of slack: heights are fractions.
+  const room = list.clientHeight + 0.5
+  const all = (ends.at(-1) ?? 0) <= room
+  more.hidden = all
+  if (all) return
+  const gap = parseFloat(getComputedStyle(list).rowGap) || 0
+  const roomForRows = room - more.offsetHeight - gap
+  rows.forEach((row, i) => {
+    row.hidden = i > 0 && ends[i] > roomForRows
+  })
+}
+
 function DayItems({ items, onShowAll }: { items: ChecklistItem[]; onShowAll: () => void }) {
-  const hasMore = items.length > ROWS_THAT_FIT
+  const listRef = useRef<HTMLDivElement | null>(null)
+
+  useLayoutEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    const fit = () => showRowsThatFit(list)
+    fit()
+    const observer = new ResizeObserver(fit)
+    observer.observe(list)
+    let shown = true
+    void document.fonts.ready.then(() => shown && fit())
+    return () => {
+      shown = false
+      observer.disconnect()
+    }
+  }, [items])
+
   return (
-    <div className="cal-inspector-items__list">
-      {(hasMore ? items.slice(0, ROWS_THAT_FIT - 1) : items).map((item, idx) => (
+    <div ref={listRef} className="cal-inspector-items__list cal-inspector-items__list--fitted">
+      {items.map((item, idx) => (
         <ItemTile key={item.id ?? idx} item={item} />
       ))}
-      {hasMore && (
-        <button
-          type="button"
-          className="today-list__more"
-          aria-haspopup="dialog"
-          onClick={onShowAll}
-        >
-          {t('Show all {n}', { n: items.length })}
-        </button>
-      )}
+      <button type="button" className="today-list__more" aria-haspopup="dialog" onClick={onShowAll}>
+        {t('Show all {n}', { n: items.length })}
+      </button>
     </div>
   )
 }

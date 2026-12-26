@@ -15,9 +15,11 @@ In the evening you write a few messy sentences about your day. Folio turns them 
 ![Vite](https://img.shields.io/badge/Vite-8-646CFF?style=flat&logo=vite&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4169E1?style=flat&logo=postgresql&logoColor=white)
 
-[Case study](https://ttjelky.github.io/portfolio/en/work/folio/) · [Features](#features) · [Getting started](#getting-started) · [Deploy](docs/DEPLOY.md) · [Architecture](AGENTS.md)
+**[Open Folio](https://folio-7jkz.onrender.com)** · [Case study](https://ttjelky.github.io/portfolio/en/work/folio/) · [Features](#features) · [Getting started](#getting-started) · [Deploy](docs/DEPLOY.md) · [Architecture](AGENTS.md)
 
 <img src="docs/screenshots/dump.webp" width="100%" alt="Main screen: a text field, today's article, the list of things done and objects lying on the desk" />
+
+<sub>The live app runs on a free server that falls asleep: the first page may take up to a minute.</sub>
 
 </div>
 
@@ -52,12 +54,15 @@ The AI only writes and sorts. The score is always computed by a formula: effort 
 
 **Patch notes for your projects.** Each project has its own feed: added, improved, fixed. Write an update yourself or let the AI shape it from rough notes, from things done on your days or from GitHub commits. A project can be shared by a private link.
 
+<img src="docs/screenshots/landing.webp" width="100%" alt="The first page: one question, What did you do today?, over a pile of desk objects" />
+
 <div align="center">
 <img src="docs/screenshots/phone.webp" width="85%" alt="Folio on a phone: the main screen, the calendar and an open day" />
 </div>
 
 **And also**
 
+- English and Ukrainian; an entry is written in the language of your notes, whatever the interface speaks
 - One-way sync to a separate Google Calendar
 - Gemini, OpenAI or Claude with your own key, stored encrypted
 - Installs on a phone, opens offline and adds what you wrote once you are back online
@@ -73,7 +78,7 @@ The AI only writes and sorts. The score is always computed by a formula: effort 
 | Server | Python 3.13, Django 6.1, Django REST Framework |
 | Data | PostgreSQL 18, AI keys and Google tokens encrypted at rest |
 | Quality | Django tests, Playwright, Oxlint, GitHub Actions |
-| Hosting | Docker Compose, Caddy with automatic HTTPS, daily backups |
+| Hosting | Render and Neon, or Docker Compose with Caddy, automatic HTTPS and daily backups |
 
 ## Getting started
 

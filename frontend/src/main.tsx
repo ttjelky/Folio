@@ -7,6 +7,15 @@ import './desktop.css'
 import './phone.css'
 import App from './App.tsx'
 
+// An iPhone zooms into a field with text under 16px and stays there. With this limit it does not, and
+// pinching still works: Safari ignores the limit for fingers. On Android it would forbid the pinch.
+const isAppleTouch = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+if (isAppleTouch) {
+  document
+    .querySelector('meta[name="viewport"]')
+    ?.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0')
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />

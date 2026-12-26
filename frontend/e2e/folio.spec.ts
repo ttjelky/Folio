@@ -182,6 +182,76 @@ test('the calendar looks back at a week', async ({ page, isMobile }) => {
   await expect(dialog).toBeHidden()
 })
 
+test('the open day in the calendar shows as many items as fit', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'on a phone the day is a sheet that scrolls')
+  await start(page)
+  const count = await page.evaluate(async () => {
+    const { today } = await (await fetch('/api/calendar/')).json()
+    const { log } = await (await fetch(`/api/logs/by-date/${today}/`)).json()
+    const token = document.cookie.match(/csrftoken=([^;]+)/)![1]
+    for (const title of ['Called my sister', 'Cooked a dinner', 'Cleaned the desk', 'Wrote a letter']) {
+      await fetch(`/api/logs/${log.id}/items/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': token },
+        body: JSON.stringify({ title, effort: 1 }),
+      })
+    }
+    return log.items.length + 4
+  })
+
+  await page.setViewportSize({ width: 1440, height: 1500 })
+  await page.goto('/app/calendar')
+  const rows = page.locator('.cal-inspector-items .cal-task-tile:visible')
+  const more = page.locator('.cal-inspector-items .today-list__more')
+  await expect(rows).toHaveCount(count)
+  await expect(more).toBeHidden()
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(more).toBeVisible()
+  const [list, button] = [await page.locator('.cal-inspector-items__list').first().boundingBox(), await more.boundingBox()]
+  expect(button!.y + button!.height).toBeLessThanOrEqual(list!.y + list!.height + 1)
+  expect(await rows.count()).toBeGreaterThan(2)
+})
+
+test('on a phone the prompt bar stands above the keyboard', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'only a phone has a keyboard on the screen')
+  await start(page)
+  await page.goto('/app')
+  const field = page.getByLabel('Add to this entry').first()
+  const bar = page.locator('.dump-composer-card')
+  await field.click()
+  // iOS zooms into a field with smaller text.
+  expect(await field.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16)
+
+  /** Playwright has no keyboard on the screen, so the page is told that the visible part is smaller. */
+  const showOnly = (height: number | null) =>
+    page.evaluate((h) => {
+      const view = window.visualViewport!
+      if (h === null) delete (view as { height?: number }).height
+      else Object.defineProperty(view, 'height', { value: h, configurable: true })
+      view.dispatchEvent(new Event('resize'))
+    }, height)
+  const bottom = async () => {
+    const box = (await bar.boundingBox())!
+    return Math.round(box.y + box.height)
+  }
+
+  await showOnly(400)
+  await expect.poll(bottom).toBe(392)
+  await field.fill(Array.from({ length: 30 }, (_, i) => `Line ${i}`).join('\n'))
+  await expect.poll(bottom).toBe(392)
+  expect((await bar.boundingBox())!.y).toBeGreaterThanOrEqual(0)
+
+  // The buttons work and leave the keyboard open.
+  await field.fill('Ran 5km')
+  await page.getByRole('button', { name: 'Keep' }).click()
+  await expect(page.locator('.day-notes li')).toHaveCount(1)
+  await expect(field).toBeFocused()
+
+  await showOnly(null)
+  await expect(bar).not.toHaveClass(/is-docked/)
+})
+
 test('the reminder is saved and a password link can be asked for', async ({ page }) => {
   await start(page)
   await page.goto('/app/settings')

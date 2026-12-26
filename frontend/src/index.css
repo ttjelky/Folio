@@ -2367,6 +2367,17 @@ dialog::backdrop {
   background: var(--bg-surface);
 }
 
+/* Takes the room left in the card; CalendarPage hides the rows that do not fit. */
+.cal-inspector-items__list--fitted {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.cal-inspector-items__list--fitted > [hidden] {
+  display: none;
+}
+
 .cal-week-box {
   margin-top: auto;
   padding: 14px;

@@ -9,6 +9,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
+import { flushSync } from 'react-dom'
 
 import iconAdd from '../assets/figma/icon-add.svg'
 import iconParseSubmit from '../assets/figma/icon-parse-submit.svg'
@@ -16,6 +17,7 @@ import iconPillars from '../assets/figma/icon-pillars.svg'
 import iconVoice from '../assets/figma/icon-voice.svg'
 import type { DayNote, Pillar } from '../lib/folioApi'
 import { many, t } from '../lib/i18n'
+import { useKeyboardDock } from '../lib/keyboardDock'
 import { PillarChip } from './WorkspaceNav'
 
 interface DumpComposerProps {
@@ -77,7 +79,8 @@ export function DumpComposer({
 }: DumpComposerProps) {
   const cardRef = useRef<HTMLFormElement | null>(null)
   const [long, setLong] = useState(false)
-  const big = long && !(busy && shrinksWhenSent)
+  const { docked, release } = useKeyboardDock(cardRef, !busy)
+  const big = long && !docked && !(busy && shrinksWhenSent)
 
   const handleLines = useCallback((lines: number) => {
     const most = window.innerHeight < 740 ? 4 : 7
@@ -85,7 +88,7 @@ export function DumpComposer({
     setLong((now) => lines > (now ? most - 1 : most))
   }, [])
 
-  useSmoothHeight(cardRef, `${notes.length} ${value}`, big)
+  useSmoothHeight(cardRef, `${notes.length} ${value}`, big, docked)
 
   useLayoutEffect(() => {
     onBigChange(big)
@@ -110,16 +113,25 @@ export function DumpComposer({
   }, [showPillars])
   const wordCount = value.trim() ? value.trim().split(/\s+/).length : 0
 
+  const send = () => {
+    if (docked) {
+      // The island (lib/dumpIsland.ts) starts from where the bar stands on the page.
+      flushSync(release)
+      cardRef.current?.querySelector('textarea')?.blur()
+    }
+    onSubmit()
+  }
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
-    onSubmit()
+    send()
   }
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       e.preventDefault()
-      onSubmit()
+      send()
     }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
       // Always: nobody means to save the page as a file here.
@@ -131,10 +143,14 @@ export function DumpComposer({
   return (
     <form
       ref={cardRef}
-      className={`dump-composer-card ${busy ? 'is-busy' : ''} ${big ? 'is-big' : ''}`}
+      className={`dump-composer-card ${busy ? 'is-busy' : ''} ${big ? 'is-big' : ''} ${docked ? 'is-docked' : ''}`}
       aria-busy={busy}
       data-node-id="4:28"
       onSubmit={handleSubmit}
+      onMouseDown={(e) => {
+        // A press on a button must not close the keyboard: the button would move away from under it.
+        if (docked && !(e.target instanceof HTMLTextAreaElement)) e.preventDefault()
+      }}
     >
       <PromptField
         id={id}
@@ -275,8 +291,13 @@ export function DumpComposer({
 }
 
 /** The card glides to its new height when the text gets longer or the bar becomes the big sheet. */
-function useSmoothHeight(ref: RefObject<HTMLElement | null>, value: string, big: boolean) {
-  const last = useRef({ height: 0, top: 0, big })
+function useSmoothHeight(
+  ref: RefObject<HTMLElement | null>,
+  value: string,
+  big: boolean,
+  docked: boolean,
+) {
+  const last = useRef({ height: 0, top: 0, big, docked })
   const running = useRef<Animation[]>([])
 
   useLayoutEffect(() => {
@@ -294,11 +315,13 @@ function useSmoothHeight(ref: RefObject<HTMLElement | null>, value: string, big:
     const { top } = column.getBoundingClientRect()
     const turned = big !== last.current.big
     const first = last.current.height === 0
-    last.current = { height, top, big }
+    // lib/keyboardDock.ts moves the bar to the keyboard and back.
+    const moved = docked !== last.current.docked
+    last.current = { height, top, big, docked }
 
     // While notes are being sent, lib/dumpIsland.ts moves the card.
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    if (first || calm || card.dataset.island) return
+    if (first || moved || calm || card.dataset.island) return
     const timing = {
       duration: turned ? 460 : 180,
       easing: turned ? 'cubic-bezier(0.3, 0.9, 0.3, 1)' : 'ease-out',
@@ -313,7 +336,7 @@ function useSmoothHeight(ref: RefObject<HTMLElement | null>, value: string, big:
       )
     }
     if (turned && !big) card.nextElementSibling?.animate([{ opacity: 0 }, { opacity: 1 }], timing)
-  }, [ref, value, big])
+  }, [ref, value, big, docked])
 }
 
 /** How deep the text melts at an edge it is scrolled under. */

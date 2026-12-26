@@ -58,6 +58,45 @@
     gap: 4px;
   }
 
+  /* iOS zooms into a field with smaller text; the mirror measures the same text. */
+  .dump-composer-textarea,
+  .caret-mirror {
+    font-size: 16px;
+  }
+
+  /* While it is written in, the bar stands above the keyboard; lib/keyboardDock.ts knows where. */
+  .dump-composer-card.is-docked {
+    position: fixed;
+    top: calc(var(--visible-bottom) - 8px);
+    left: 8px;
+    right: 8px;
+    z-index: 70;
+    width: auto;
+    translate: 0 -100%;
+    padding: 14px 10px 8px 16px;
+    gap: 6px;
+    border-radius: 24px;
+    box-shadow: 0 8px 28px rgba(28, 25, 23, 0.14);
+  }
+
+  .dump-composer-card.is-docked .dump-composer-textarea {
+    min-height: 26px;
+    max-height: calc(var(--visible-height) - 120px);
+    overflow-y: auto;
+  }
+
+  .dump-composer-card.is-docked .day-notes {
+    max-height: calc(var(--visible-height) * 0.25);
+  }
+
+  .dump-composer-card.is-docked:has(.day-notes) .dump-composer-textarea {
+    max-height: calc(var(--visible-height) * 0.75 - 140px);
+  }
+
+  .dump-composer-card.is-docked + * {
+    margin-top: calc(var(--dock-room) + 10px);
+  }
+
   .today-list {
     gap: 0;
   }

@@ -19,6 +19,30 @@ from journal.test_more import JPEG, Base, User
 PUSH_URL = "https://fcm.googleapis.com/fcm/send/abc"
 
 
+class LanguageOfTheNotesTests(Base):
+    def rule_for(self, notes, **settings):
+        self.user.llm_provider, self.user.llm_api_key = "anthropic", "k"
+        for name, value in settings.items():
+            setattr(self.user, name, value)
+        self.user.save()
+        with patch("journal.services.llm.providers.generate") as generate:
+            generate.return_value = {
+                "day_title": "A day", "lead_subtitle": "", "items": [], "blocks": [{"type": "paragraph", "text": "Text."}],
+            }
+            res = self.post("/api/logs/parse/", {"raw_brain_dump": notes, "overwrite": True})
+        self.assertLess(res.status_code, 300)
+        return generate.call_args.args[1]
+
+    def test_the_entry_is_written_in_the_language_of_the_notes_not_of_the_interface(self):
+        ukrainian = "Задеплоїв Folio на Render, полагодив login bug і пройшов тему з історії."
+        self.assertIn("in Ukrainian, in its own alphabet", self.rule_for(ukrainian, language="en"))
+        english = "Deployed Folio, fixed the login and read about Київ."
+        rule = self.rule_for(english, language="uk")
+        self.assertNotIn("Ukrainian", rule)
+        self.assertIn("which is English", rule)
+        self.assertNotIn("in Ukrainian", self.rule_for("Сегодня был хороший день, мы гуляли.", language="uk"))
+
+
 class RegenerateTests(Base):
     def setUp(self):
         super().setUp()
