@@ -18,6 +18,7 @@ import LandingPage from './pages/LandingPage'
 import LogPage from './pages/LogPage'
 import ManualEditorPage from './pages/ManualEditorPage'
 import OnboardingPage from './pages/OnboardingPage'
+import PrivacyPage from './pages/PrivacyPage'
 import ProjectsPage from './pages/ProjectsPage'
 import PublicProjectPage from './pages/PublicProjectPage'
 import SettingsPage from './pages/SettingsPage'
@@ -56,6 +57,7 @@ function titleFor(pathname: string): string {
     '/register': 'Create account',
     '/forgot': 'New password',
     '/reset': 'New password',
+    '/privacy': 'Privacy',
   }
   const title = titles[pathname]
   return title ? `${t(title)} · Folio` : t('Folio — A quiet notebook for what you actually did')
@@ -197,6 +199,8 @@ function Pages() {
 
   const publicProject = pathname.match(/^\/p\/([\w-]+)$/)
   if (publicProject) return <PublicProjectPage token={publicProject[1]} />
+
+  if (pathname === '/privacy') return <PrivacyPage />
 
   if (pathname === '/forgot' || pathname === '/reset') {
     return (

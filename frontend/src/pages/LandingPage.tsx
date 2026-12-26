@@ -243,7 +243,8 @@ export default function LandingPage({ user, onNavigate, onUserUpdated }: Landing
           <h2>{t('Today is already worth a few lines')}</h2>
           {start}
           <p className="land-small">
-            {t('Works with your own Claude, ChatGPT or Gemini key, and without AI too. You can download everything you wrote at any time.')}
+            {t('Works with your own Claude, ChatGPT or Gemini key, and without AI too. You can download everything you wrote at any time.')}{' '}
+            <a href="/privacy">{t('Privacy')}</a>
           </p>
         </section>
       </main>

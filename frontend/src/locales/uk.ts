@@ -3,6 +3,28 @@
  * What follows a | is never shown: it tells apart two meanings of one English word.
  */
 export const texts = {
+  // Privacy
+  'Privacy': 'Приватність',
+  'Changed on {date}': 'Змінено {date}',
+  'What Folio keeps': 'Що зберігає Folio',
+  'Your email, your name if you give it, and your password in a form that cannot be read back.': 'Вашу пошту, ім’я, якщо ви його вкажете, і пароль у вигляді, з якого його не прочитати.',
+  'What you write and add: notes, entries, tasks, projects and photos.': 'Те, що ви пишете й додаєте: нотатки, записи, справи, проєкти й фото.',
+  'Your settings, and the AI key, GitHub token and Google access you connect. These three are stored encrypted.': 'Ваші налаштування, а також ключ ШІ, токен GitHub і доступ до Google, якщо ви їх під’єднали. Ці три речі зберігаються зашифрованими.',
+  'Google': 'Google',
+  'When you sign in with Google, Folio receives your email, your name and the number of your Google account, only to open your account here.': 'Коли ви входите через Google, Folio отримує вашу пошту, ім’я та номер акаунта Google, лише щоб відкрити ваш акаунт тут.',
+  'If you allow the calendar, Folio creates its own calendar and writes your days into it: the title, a short summary, the tasks and the score. It cannot see your other calendars.': 'Якщо ви дозволите календар, Folio створить у ньому окремий свій і записуватиме туди ваші дні: назву, короткий підсумок, справи й бали. Інших ваших календарів Folio не бачить.',
+  'Data from Google is not sold, not used for advertising and not sent to an AI. You can disconnect Google in Settings at any time.': 'Дані з Google не продаються, не використовуються для реклами й не надсилаються ШІ. Від’єднати Google можна будь-коли в налаштуваннях.',
+  'Folio follows the {policy}, including its Limited Use requirements.': 'Folio дотримується правил {policy}, зокрема вимог щодо обмеженого використання (Limited Use).',
+  'Who else receives something': 'Хто ще щось отримує',
+  'The AI service you choose (Google Gemini, OpenAI or Anthropic) receives your notes when it writes for you. Without a key nothing is sent there.': 'Сервіс ШІ, який ви виберете (Google Gemini, OpenAI чи Anthropic), отримує ваші нотатки, коли пише для вас. Без ключа туди нічого не надсилається.',
+  'The site runs on Render, and the database is kept by Neon, both in Frankfurt, Germany. Emails go out through a mail service, and notifications through the service of your browser, without any text of yours.': 'Сайт працює на Render, а базу зберігає Neon, обидва у Франкфурті, Німеччина. Листи йдуть через поштовий сервіс, а сповіщення — через сервіс вашого браузера, без жодного вашого тексту.',
+  'A project page is seen by anyone who has its link, but only after you open it yourself.': 'Сторінку проєкту бачать усі, хто має посилання, але лише після того, як ви самі її відкриєте.',
+  'In your browser': 'У вашому браузері',
+  'Folio uses cookies only to keep you signed in, protect forms and remember the language. Unsent drafts wait in your browser. There is no advertising and no tracking.': 'Файли cookie потрібні Folio лише для входу, захисту форм і вибраної мови. Ненадіслані чернетки чекають у вашому браузері. Реклами й стеження немає.',
+  'Your data is yours': 'Ваші дані належать вам',
+  'In Settings you can download everything or delete the account. Deleting removes it from the database at once; copies for recovery at Neon disappear within hours. The calendar in Google stays yours until you delete it there.': 'У налаштуваннях можна завантажити все або видалити акаунт. З бази він зникає одразу, а копії для відновлення в Neon — за кілька годин. Календар у Google лишається у вас, доки ви самі його не видалите.',
+  'Questions': 'Запитання',
+
   // App and navigation
   'Folio — A quiet notebook for what you actually did': 'Folio — тихий щоденник зробленого',
   'Article': 'Стаття',

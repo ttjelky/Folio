@@ -6779,6 +6779,19 @@ button.settings-row:focus-visible {
   color: var(--ink-secondary);
 }
 
+.privacy-line {
+  margin: 0;
+  line-height: 1.6;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+.privacy-line a,
+.land-small a {
+  color: inherit;
+  text-decoration: underline;
+}
+
 .public-page__mark {
   display: inline-flex;
   align-items: center;

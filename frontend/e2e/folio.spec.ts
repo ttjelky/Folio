@@ -243,6 +243,10 @@ test('the first page and the account speak Ukrainian', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Що ви сьогодні зробили?')
   await expect(page.locator('html')).toHaveAttribute('lang', 'uk')
 
+  await page.goto('/privacy')
+  await expect(page.getByRole('heading', { name: 'Приватність' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Google API Services User Data Policy' })).toBeVisible()
+  await page.goto('/')
   await page.getByRole('link', { name: 'Почати писати' }).first().click()
   await page.getByLabel('Пошта').fill(`${test.info().project.name}-uk-${Date.now()}@example.com`)
   await page.getByLabel('Пароль', { exact: true }).fill('QuietNotebook!2026')
