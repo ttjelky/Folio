@@ -87,7 +87,7 @@
   }
 
   .cal-cell--empty:not(.is-selected) {
-    background: rgba(28, 25, 23, 0.022);
+    background: light-dark(rgba(28, 25, 23, 0.022), rgba(255, 255, 255, 0.02));
   }
 
   .cal-week-summary,
@@ -144,7 +144,7 @@
   }
 
   .calibration-track {
-    background: #e4e0d8;
+    background: var(--fill-hover);
   }
 
   .calibration-track__fill {

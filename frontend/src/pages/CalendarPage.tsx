@@ -52,7 +52,7 @@ function ItemTile({ item }: { item: ChecklistItem }) {
     <div className={`cal-task-tile ${item.is_completed ? '' : 'is-unchecked'}`} data-node-id="21:447">
       <div className="cal-task-tile__row">
         <span className="asset-box asset-box--16" aria-hidden="true">
-          {item.is_completed && <img src={iconCheck16} alt="" />}
+          {item.is_completed && <img className="icon" src={iconCheck16} alt="" />}
         </span>
         <span className="cal-task-tile__title">{item.title}</span>
       </div>
@@ -359,7 +359,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
               data-node-id="21:112"
             >
               <span className="asset-box asset-box--18" aria-hidden="true">
-                <img src={iconPrevMonth} alt="" />
+                <img className="icon" src={iconPrevMonth} alt="" />
               </span>
             </button>
             <button
@@ -370,7 +370,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
               data-node-id="21:115"
             >
               <span className="asset-box asset-box--18" aria-hidden="true">
-                <img src={iconNextMonth} alt="" />
+                <img className="icon" src={iconNextMonth} alt="" />
               </span>
             </button>
           </div>
@@ -389,7 +389,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
           {user.google_calendar_connected ? (
             <div className="gcal-sync-pill" data-node-id="21:126">
               <span className="asset-box asset-box--15" aria-hidden="true">
-                <img src={iconCalendarSync} alt="" />
+                <img className="icon" src={iconCalendarSync} alt="" />
               </span>
               <span className="gcal-sync-pill__name">{t('Google Calendar')}</span>
               <span className="gcal-sync-pill__state">{t('Connected')}</span>
@@ -402,7 +402,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
               onClick={() => void handleConnectGoogleCalendar()}
             >
               <span className="asset-box asset-box--15" aria-hidden="true">
-                <img src={iconCalendarSync} alt="" />
+                <img className="icon" src={iconCalendarSync} alt="" />
               </span>
               <span className="gcal-sync-pill__name">
                 {connectingCal
@@ -436,7 +436,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
             onClick={() => turnMobileMonth(goPrevMonth)}
           >
             <span className="asset-box asset-box--17" aria-hidden="true">
-              <img src={iconPrev17} alt="" />
+              <img className="icon" src={iconPrev17} alt="" />
             </span>
           </button>
           <button
@@ -446,7 +446,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
             onClick={() => turnMobileMonth(goNextMonth)}
           >
             <span className="asset-box asset-box--17" aria-hidden="true">
-              <img src={iconNext17} alt="" />
+              <img className="icon" src={iconNext17} alt="" />
             </span>
           </button>
         </div>
@@ -605,7 +605,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                     >
                       <span>{t('Open full article')}</span>
                       <span className="asset-box asset-box--15" aria-hidden="true">
-                        <img src={iconArrowUpRight} alt="" />
+                        <img className="icon" src={iconArrowUpRight} alt="" />
                       </span>
                     </button>
 
@@ -758,7 +758,7 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
                       >
                         <span>{t('Open article page')}</span>
                         <span className="asset-box asset-box--15" aria-hidden="true">
-                          <img src={iconArrowUpRight} alt="" />
+                          <img className="icon" src={iconArrowUpRight} alt="" />
                         </span>
                       </button>
                     </>

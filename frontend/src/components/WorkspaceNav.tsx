@@ -128,7 +128,7 @@ export function PillarChip({
         title={title}
       >
         <span className={`asset-box ${boxClass}`} aria-hidden="true">
-          <img src={getPillarGlyphSrc(theme, glyphSize)} alt="" />
+          <img className="icon" src={getPillarGlyphSrc(theme, glyphSize)} alt="" />
         </span>
         <span>
           {displayLabel}
@@ -141,7 +141,7 @@ export function PillarChip({
   return (
     <span className={`ws-pillar-chip ws-pillar-chip--${theme} ws-pillar-chip--${size}`}>
       <span className={`asset-box ${boxClass}`} aria-hidden="true">
-        <img src={getPillarGlyphSrc(theme, glyphSize)} alt="" />
+        <img className="icon" src={getPillarGlyphSrc(theme, glyphSize)} alt="" />
       </span>
       <span>
         {displayLabel}

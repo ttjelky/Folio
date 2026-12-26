@@ -16,6 +16,7 @@ import { t } from './i18n'
 import {
   Aborted,
   attach,
+  black,
   clamp,
   Clock,
   ease,
@@ -30,6 +31,7 @@ import {
   type Pace,
   type RoundBox,
 } from './inkMotion'
+import { isDark } from './theme'
 
 /** What the answer put on the page. */
 export interface DumpResult {
@@ -145,7 +147,6 @@ const mix = (a: Ink, b: Ink, p: number): Ink => [
   lerp(a[1], b[1], p),
   lerp(a[2], b[2], p),
 ]
-const BLACK: Ink = [0, 0, 0]
 
 interface Bead {
   x: number
@@ -454,7 +455,7 @@ class Scene {
     pill.ink = 1
     // A pointer over the button has turned it light.
     const was = readInk(submit)
-    void this.clock.tween(140, (p) => (pill.inkColor = mix(was, BLACK, p)))
+    void this.clock.tween(140, (p) => (pill.inkColor = mix(was, black(), p)))
     void this.clock.tween(300, (p) => (pill.ink = 1 - p), { easing: ease.sine })
 
     this.#clips = [{ node: bar, own: box, shell: pill, pull: 0.3, opens: false, settled: false }]
@@ -767,7 +768,7 @@ class Scene {
       200,
       (p) => {
         pill.inkAlpha = lerp(1, alpha, p)
-        pill.inkColor = mix(BLACK, color, p)
+        pill.inkColor = mix(black(), color, p)
       },
       { delay: 420, easing: ease.sine },
     )
@@ -834,7 +835,7 @@ class Scene {
           (p) => {
             shell.ink = p
             shell.inkAlpha = lerp(1, alpha, smooth(p, 0.72, 1))
-            shell.inkColor = mix(BLACK, color, smooth(p, 0.72, 1))
+            shell.inkColor = mix(black(), color, smooth(p, 0.72, 1))
           },
           { delay: 45 },
         )
@@ -956,12 +957,12 @@ class Scene {
       const { x, y, w } = snug(check)
       drop.drain = { x: x + 1.5, y: y + 1.5, w: w - 3, h: w - 3, r: w / 2 - 1.5 }
       this.#take(check).style.animation = 'none'
-      const color: Ink = [28, 25, 23]
+      const color: Ink = isDark() ? [232, 229, 226] : [28, 25, 23]
       void this.clock.tween(
         440,
         (p) => {
           drop.ink = p
-          drop.inkColor = mix(BLACK, color, p)
+          drop.inkColor = mix(black(), color, p)
         },
         { delay: 110 },
       )

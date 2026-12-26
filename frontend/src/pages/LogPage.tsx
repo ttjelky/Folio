@@ -255,7 +255,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
             data-node-id="31:100"
           >
             <span className="asset-box asset-box--15" aria-hidden="true">
-              <img src={iconSearch} alt="" />
+              <img className="icon" src={iconSearch} alt="" />
             </span>
             <label className="visually-hidden" htmlFor="log-archive-search">
               {t('Search your days, or ask a question')}
@@ -300,7 +300,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                   onClick={() => setSelectedPillar(active ? 'all' : String(p.id))}
                 >
                   <span className="asset-box asset-box--7" aria-hidden="true">
-                    <img src={getPillarGlyphSrc(p.theme, '7')} alt="" />
+                    <img className="icon" src={getPillarGlyphSrc(p.theme, '7')} alt="" />
                   </span>
                   <span>{p.name}</span>
                 </button>
@@ -587,7 +587,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                       <span className="archive-read-btn" aria-hidden="true" data-node-id="31:202">
                         <span>{t('Read article')}</span>
                         <span className="asset-box asset-box--14">
-                          <img src={iconArrowUpRight} alt="" />
+                          <img className="icon" src={iconArrowUpRight} alt="" />
                         </span>
                       </span>
                       <ActionMenu

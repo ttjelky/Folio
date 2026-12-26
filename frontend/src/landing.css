@@ -37,7 +37,7 @@
 }
 
 .land-link:hover {
-  background: rgba(28, 25, 23, 0.08);
+  background: var(--ink-wash);
 }
 
 .land-start {
@@ -128,15 +128,15 @@
 }
 
 .land-sheet--sun {
-  background: var(--nav-sun-bg);
+  background: light-dark(#ffe566, #46340f);
 }
 
 .land-sheet--sky {
-  background: var(--nav-sky-bg);
+  background: light-dark(#c7e2ff, #1a2c40);
 }
 
 .land-sheet--lavender {
-  background: var(--nav-lavender-bg);
+  background: light-dark(#ebe3ff, #2b2340);
 }
 
 .land-sheet--paper {
@@ -259,7 +259,7 @@
 
 .land-month__weekday {
   padding-bottom: 4px;
-  color: var(--nav-sky-ink);
+  color: var(--accent-sky-ink);
   font-size: 13px;
   font-weight: 500;
   text-align: center;
@@ -273,7 +273,7 @@
   min-width: 0;
   padding: 9px 10px;
   border-radius: 14px;
-  background: #ffffff;
+  background: light-dark(#ffffff, #26394e);
   font-size: 14px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -287,15 +287,15 @@
 }
 
 .land-month__day.is-soft {
-  background: #e4f6ec;
+  background: light-dark(#e4f6ec, #24483f);
 }
 
 .land-month__day.is-med {
-  background: #bfe9d3;
+  background: light-dark(#bfe9d3, #2c604b);
 }
 
 .land-month__day.is-high {
-  background: #8fd9b5;
+  background: light-dark(#8fd9b5, #3a7f5f);
 }
 
 .land-month__day:is(.is-rest, .is-empty) {
@@ -303,12 +303,12 @@
 }
 
 .land-month__day.is-empty {
-  background: rgba(255, 255, 255, 0.45);
+  background: light-dark(rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0.05));
 }
 
 .land-month__day.is-today {
   background: var(--ink-primary);
-  color: #faf9f6;
+  color: var(--on-ink);
 }
 
 /* ---------- Updates of a project ---------- */
@@ -317,7 +317,7 @@
   display: grid;
   grid-template-columns: 64px minmax(0, 1fr);
   padding: 32px 0;
-  border-top: 1px solid rgba(76, 45, 133, 0.22);
+  border-top: 1px solid light-dark(rgba(76, 45, 133, 0.22), rgba(203, 184, 245, 0.22));
 }
 
 .land-updates article:first-child {
@@ -331,7 +331,7 @@
 
 .land-updates__version {
   padding-top: 5px;
-  color: var(--nav-lavender-ink);
+  color: var(--pillar-lavender-ink);
   font-size: 16px;
   font-weight: 600;
 }
@@ -362,13 +362,13 @@
 }
 
 .land-tag--added {
-  background: var(--nav-mint-bg);
-  color: var(--nav-mint-ink);
+  background: var(--accent-growth-bg);
+  color: var(--accent-growth-ink);
 }
 
 .land-tag--fixed {
-  background: var(--nav-rose-bg);
-  color: var(--nav-rose-ink);
+  background: var(--pillar-study-bg);
+  color: var(--pillar-study-ink);
 }
 
 /* ---------- The end ---------- */

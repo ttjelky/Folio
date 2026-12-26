@@ -20,7 +20,7 @@ export const texts = {
   'The site runs on Render, and the database is kept by Neon, both in Frankfurt, Germany. Emails go out through a mail service, and notifications through the service of your browser, without any text of yours.': 'Сайт працює на Render, а базу зберігає Neon, обидва у Франкфурті, Німеччина. Листи йдуть через поштовий сервіс, а сповіщення — через сервіс вашого браузера, без жодного вашого тексту.',
   'A project page is seen by anyone who has its link, but only after you open it yourself.': 'Сторінку проєкту бачать усі, хто має посилання, але лише після того, як ви самі її відкриєте.',
   'In your browser': 'У вашому браузері',
-  'Folio uses cookies only to keep you signed in, protect forms and remember the language. Unsent drafts wait in your browser. There is no advertising and no tracking.': 'Файли cookie потрібні Folio лише для входу, захисту форм і вибраної мови. Ненадіслані чернетки чекають у вашому браузері. Реклами й стеження немає.',
+  'Folio uses cookies only to keep you signed in, protect forms and remember the language. Unsent drafts and the chosen theme stay in your browser. There is no advertising and no tracking.': 'Файли cookie потрібні Folio лише для входу, захисту форм і вибраної мови. Ненадіслані чернетки й вибрана тема лишаються у вашому браузері. Реклами й стеження немає.',
   'Your data is yours': 'Ваші дані належать вам',
   'In Settings you can download everything or delete the account. Deleting removes it from the database at once; copies for recovery at Neon disappear within hours. The calendar in Google stays yours until you delete it there.': 'У налаштуваннях можна завантажити все або видалити акаунт. З бази він зникає одразу, а копії для відновлення в Neon — за кілька годин. Календар у Google лишається у вас, доки ви самі його не видалите.',
   'Questions': 'Запитання',
@@ -675,6 +675,10 @@ export const texts = {
 
   // Settings
   'Language': 'Мова',
+  'Theme': 'Тема',
+  'Auto|theme': 'Авто',
+  'Light|theme': 'Світла',
+  'Dark|theme': 'Темна',
   'No AI': 'Без ШІ',
   'Unable to save this setting.': 'Не вдалося зберегти налаштування.',
   'Unable to change notifications on this device.': 'Не вдалося змінити сповіщення на цьому пристрої.',

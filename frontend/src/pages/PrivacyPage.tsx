@@ -34,7 +34,7 @@ const PARTS: { title: Text; lines: Text[] }[] = [
   {
     title: 'In your browser',
     lines: [
-      'Folio uses cookies only to keep you signed in, protect forms and remember the language. Unsent drafts wait in your browser. There is no advertising and no tracking.',
+      'Folio uses cookies only to keep you signed in, protect forms and remember the language. Unsent drafts and the chosen theme stay in your browser. There is no advertising and no tracking.',
     ],
   },
   {

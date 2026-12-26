@@ -26,6 +26,7 @@ import {
   type SettingsResponse,
 } from '../lib/folioApi'
 import { goToGoogle } from '../lib/google'
+import { setTheme, useTheme, type Theme } from '../lib/theme'
 import { LANGUAGES, getLanguage, many, num, rich, t, times, type Language, type Text } from '../lib/i18n'
 import { forgetPush, pushState, turnPushOff, turnPushOn, type PushState } from '../lib/push'
 
@@ -90,6 +91,7 @@ export default function SettingsPage({
   onLogout,
   onNavigate,
 }: SettingsPageProps) {
+  const theme = useTheme()
   const [pillars, setPillars] = useState<Pillar[]>([])
   const [stats, setStats] = useState<SettingsResponse['stats'] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -387,6 +389,18 @@ export default function SettingsPage({
                   value={getLanguage()}
                   options={LANGUAGES}
                   onChange={(language) => void saveNow({ language })}
+                />
+              </Row>
+              <Row label={t('Theme')}>
+                <Segmented<Theme>
+                  label={t('Theme')}
+                  value={theme}
+                  options={[
+                    { value: 'auto', label: t('Auto|theme') },
+                    { value: 'light', label: t('Light|theme') },
+                    { value: 'dark', label: t('Dark|theme') },
+                  ]}
+                  onChange={setTheme}
                 />
               </Row>
               <Row

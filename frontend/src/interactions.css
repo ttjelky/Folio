@@ -54,7 +54,7 @@ button.parsed-action-pill:disabled {
 }
 
 .auth-input:hover:not(:disabled, :focus) {
-  border-color: #bdb8b0;
+  border-color: light-dark(#bdb8b0, #6b635a);
 }
 
 .onb-continue-btn.is-danger {
@@ -62,7 +62,7 @@ button.parsed-action-pill:disabled {
 }
 
 .onb-continue-btn.is-danger:hover:not(:disabled) {
-  background: #8f1b12;
+  background: light-dark(#8f1b12, #ffb8af);
 }
 
 .parsed-action-pill.is-danger {
@@ -154,6 +154,26 @@ button.parsed-action-pill:disabled {
 
   & .effort-scale__step.is-filled {
     color: #1c1917;
+  }
+}
+
+/* The shadow belongs to the page, not to the colour of the card. */
+:root[data-theme='dark'] {
+  & .folio-dialog:not(.is-morphing) {
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3), 0 6px 20px rgba(0, 0, 0, 0.45);
+  }
+
+  & .folio-dialog__skin > :first-child {
+    filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.3)) drop-shadow(0 6px 10px rgba(0, 0, 0, 0.45));
+  }
+}
+
+/* On a dark page its white is the cream of the page. */
+:root[data-theme='dark'] .folio-dialog[data-tone='dark'] :is(.folio-dialog__body, .folio-dialog__status) {
+  --ink-primary: #ece8e1;
+
+  & .onb-continue-btn:not(.is-danger) {
+    background: #ece8e1;
   }
 }
 
@@ -313,12 +333,12 @@ button.parsed-action-pill:disabled {
 }
 
 .dump-island__skin.is-covered {
-  fill: #000000;
+  fill: var(--island);
   stroke: none !important;
 }
 
 .dump-island__liquid {
-  fill: #000000;
+  fill: var(--island);
 }
 
 .dump-island__label {
@@ -460,7 +480,7 @@ button.parsed-action-pill:disabled {
   padding: 10px 10px 10px 16px;
   border-radius: 22px;
   background: var(--ink-primary);
-  color: #faf9f6;
+  color: var(--on-ink);
   font-size: 14px;
   line-height: 1.4;
   pointer-events: auto;
@@ -471,15 +491,15 @@ button.parsed-action-pill:disabled {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--nav-mint-bg);
+  background: light-dark(#c9f0dd, #1d8a5a);
 }
 
 .toast--info .toast__dot {
-  background: var(--accent-sky);
+  background: light-dark(#c7e2ff, #2b6cb0);
 }
 
 .toast--error .toast__dot {
-  background: #ff9a8f;
+  background: light-dark(#ff9a8f, #c93a2b);
 }
 
 .toast__text {
@@ -501,7 +521,7 @@ button.parsed-action-pill:disabled {
 .toast__action {
   padding: 5px 11px;
   background: var(--accent-sun);
-  color: var(--ink-primary);
+  color: var(--nav-sun-ink);
   font-size: 13px;
   font-weight: 600;
 }
@@ -518,11 +538,11 @@ button.parsed-action-pill:disabled {
 }
 
 .toast__close:hover {
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--on-ink-wash);
 }
 
 .toast :focus-visible {
-  outline-color: #faf9f6;
+  outline-color: var(--on-ink);
 }
 
 /* ---------- Segmented control ----------
@@ -595,20 +615,20 @@ textarea {
   padding: 3px;
   border: 0;
   border-radius: var(--radius-pill);
-  background: #a39d94;
+  background: light-dark(#a39d94, #5c554d);
   transition: background-color 0.15s ease;
 }
 
 .folio-switch:hover:not(:disabled) {
-  background: #8d877e;
+  background: light-dark(#8d877e, #6b635a);
 }
 
 .folio-switch[aria-checked='true'] {
-  background: var(--accent-growth-ink);
+  background: light-dark(#116944, #2f8f62);
 }
 
 .folio-switch[aria-checked='true']:hover:not(:disabled) {
-  background: #0c5135;
+  background: light-dark(#0c5135, #277a53);
 }
 
 .folio-switch:disabled {
@@ -649,18 +669,18 @@ textarea {
 
 .action-menu__trigger:hover,
 .is-open > .action-menu__trigger {
-  background: #e4e0d8;
+  background: var(--fill-hover);
   color: var(--ink-primary);
 }
 
 .action-menu__trigger.is-on-dark {
-  color: #d6d3cd;
+  color: light-dark(#d6d3cd, #57534e);
 }
 
 .action-menu__trigger.is-on-dark:hover,
 .is-open > .action-menu__trigger.is-on-dark {
-  background: rgba(255, 255, 255, 0.16);
-  color: #ffffff;
+  background: var(--on-ink-wash);
+  color: var(--on-ink);
 }
 
 .action-menu__list {
@@ -737,7 +757,7 @@ textarea {
 .skeleton__block {
   min-height: 84px;
   border-radius: var(--radius-card);
-  background: #eeebe5;
+  background: light-dark(#eeebe5, #2a2623);
 }
 
 .skeleton--split {
@@ -811,7 +831,7 @@ textarea {
   width: 18px;
   height: 18px;
   margin: 0;
-  border: 1.5px solid #a39d94;
+  border: 1.5px solid var(--ink-faint);
   border-radius: 50%;
   background: transparent center / 18px no-repeat;
   cursor: pointer;
@@ -821,12 +841,13 @@ textarea {
 label:hover > .folio-check:not(:checked),
 .folio-check:hover:not(:checked) {
   border-color: var(--ink-primary);
-  background-color: #e4e0d8;
+  background-color: var(--fill-hover);
 }
 
 .folio-check:checked {
   border: 0;
   background-image: url('./assets/figma/icon-check-18.svg');
+  filter: var(--icon);
 }
 
 .done-text {
@@ -912,7 +933,7 @@ label.checklist-task-card__row .checklist-task-card__title {
 
 .effort-scale__step.is-filled {
   background: var(--accent-sun);
-  color: var(--ink-primary);
+  color: var(--nav-sun-ink);
 }
 
 .effort-scale__step:hover {
@@ -961,7 +982,7 @@ label.checklist-task-card__row .checklist-task-card__title {
 }
 
 .score-chart__cursor {
-  stroke: #a39d94;
+  stroke: var(--ink-faint);
   stroke-dasharray: 3 3;
 }
 
@@ -973,7 +994,7 @@ label.checklist-task-card__row .checklist-task-card__title {
 }
 
 .score-chart__scores {
-  stroke: #c4beb5;
+  stroke: light-dark(#c4beb5, #5c554d);
   stroke-width: 1.5;
 }
 
@@ -983,7 +1004,7 @@ label.checklist-task-card__row .checklist-task-card__title {
 }
 
 .score-chart__dot {
-  fill: #69635b;
+  fill: var(--ink-muted);
   stroke: var(--bg-surface);
   stroke-width: 1.5;
   transition: r 0.15s ease;
@@ -995,7 +1016,7 @@ label.checklist-task-card__row .checklist-task-card__title {
 
 .score-chart__dot.is-rest {
   fill: var(--bg-surface);
-  stroke: #a39d94;
+  stroke: var(--ink-faint);
 }
 
 .score-chart__dot.is-active {
@@ -1010,7 +1031,7 @@ label.checklist-task-card__row .checklist-task-card__title {
   padding: 9px 12px;
   border-radius: 14px;
   background: var(--ink-primary);
-  color: #e7e5e0;
+  color: light-dark(#e7e5e0, #3a3531);
   font-size: 12px;
   line-height: 1.4;
   display: flex;
@@ -1024,7 +1045,7 @@ label.checklist-task-card__row .checklist-task-card__title {
   font-weight: 500;
   font-size: 15px;
   line-height: 1.25;
-  color: #ffffff;
+  color: var(--on-ink);
 }
 
 .score-chart__tip-date {
@@ -1041,7 +1062,7 @@ label.checklist-task-card__row .checklist-task-card__title {
 .sample-tag {
   flex-shrink: 0;
   padding: 2px 8px;
-  border: 1px dashed #a39d94;
+  border: 1px dashed var(--ink-faint);
   border-radius: var(--radius-pill);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -1066,7 +1087,7 @@ label.checklist-task-card__row .checklist-task-card__title {
 }
 
 .cal-cell.is-selected .cal-cell__pts {
-  color: var(--accent-sun);
+  color: light-dark(#f9df64, #7a5a00);
 }
 
 .cal-inspector-day {
@@ -1107,7 +1128,7 @@ label.checklist-task-card__row .checklist-task-card__title {
 
 .changelog-card.is-draft {
   border-style: dashed;
-  border-color: #a39d94;
+  border-color: var(--ink-faint);
 }
 
 .changelog-card__right {
@@ -1145,13 +1166,13 @@ label.checklist-task-card__row .checklist-task-card__title {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #a39d94;
+  background: var(--ink-faint);
 }
 
 :is(.reader-blocks-flow, .patch-notes-list, .parsed-article-body) :not(pre) > code {
   padding: 1px 6px;
   border-radius: 6px;
-  background: #eae6de;
+  background: light-dark(#eae6de, #38332e);
   font-family: var(--font-mono);
   font-size: 0.86em;
 }
@@ -1194,7 +1215,7 @@ label.checklist-task-card__row .checklist-task-card__title {
   width: 32px;
   height: 5px;
   border-radius: 5px;
-  background: #e0dcd4;
+  background: light-dark(#e0dcd4, #3a3531);
   transition: background-color 0.3s ease;
 }
 
@@ -1275,7 +1296,7 @@ button.onb-option:active:not(:disabled) {
 .onb-option.is-picked {
   border-color: transparent;
   background: var(--nav-sun-bg);
-  color: var(--ink-primary);
+  color: var(--nav-sun-ink);
 }
 
 .onb-option--study.is-picked {
@@ -1295,7 +1316,7 @@ button.onb-option:active:not(:disabled) {
 }
 
 .onb-option--equal.is-picked {
-  background: #e4e0d8;
+  background: var(--fill-hover);
 }
 
 .onb-actions {
@@ -1357,7 +1378,7 @@ button.onb-option:active:not(:disabled) {
 }
 
 .block-tools button:hover:not(:disabled) {
-  background: #e4e0d8;
+  background: var(--fill-hover);
   color: var(--ink-primary);
 }
 
@@ -1691,8 +1712,8 @@ button.onb-option:active:not(:disabled) {
 @media (hover: hover) {
 
   .ws-pillar-chip--lavender {
-    --btn-bg: var(--nav-lavender-bg);
-    --btn-ink: var(--nav-lavender-ink);
+    --btn-bg: var(--pillar-lavender-bg);
+    --btn-ink: var(--pillar-lavender-ink);
   }
 
   .manual-extract-ai-btn,
@@ -1715,8 +1736,8 @@ button.onb-option:active:not(:disabled) {
   }
 
   .ws-pillar-chip--sun {
-    --btn-bg: #fef4c7;
-    --btn-ink: #6b4e00;
+    --btn-bg: var(--pillar-sun-bg);
+    --btn-ink: var(--pillar-sun-ink);
   }
 
   .patch-tag--added {
@@ -1736,11 +1757,11 @@ button.onb-option:active:not(:disabled) {
 
   .onb-continue-btn.is-danger {
     --btn-bg: var(--error-ink);
-    --btn-ink: #fde4e1;
+    --btn-ink: var(--error-hover);
   }
 
   .parsed-action-pill.is-danger {
-    --btn-bg: #ffffff;
+    --btn-bg: var(--on-ink);
     --btn-ink: var(--error-ink);
   }
 
@@ -1752,8 +1773,8 @@ button.onb-option:active:not(:disabled) {
   .dump-parse-submit-btn,
   .proj-structure-cta,
   .stamp-sync-btn:not(.is-synced) {
-    --btn-bg: #000000;
-    --btn-ink: #e4e0d8;
+    --btn-bg: light-dark(#000000, #ffffff);
+    --btn-ink: var(--ink-swap);
   }
 
   /* These turn light, so their icons turn dark. */
@@ -1764,7 +1785,7 @@ button.onb-option:active:not(:disabled) {
   .solid-btn,
   .dump-parse-submit-btn,
   .stamp-sync-btn {
-    --btn-icon: brightness(0);
+    --btn-icon: var(--icon-on-swap);
   }
 
   /* Google's own mark keeps its colours. */
@@ -1827,7 +1848,7 @@ button.onb-option:active:not(:disabled) {
     filter: none;
 
     & img {
-      filter: var(--btn-icon, brightness(0) invert(1));
+      filter: var(--btn-icon, var(--icon-on-ink));
     }
   }
 
@@ -1846,17 +1867,17 @@ button.onb-option:active:not(:disabled) {
       .reader-back-btn,
       .reader-edit-btn
     ):hover:hover:hover:not(:disabled) {
-    background: #000000;
+    background: light-dark(#000000, #ece8e1);
     border-color: transparent;
     box-shadow: none;
-    color: #ffffff;
+    color: var(--on-ink);
 
     & * {
       color: inherit;
     }
 
     & img {
-      filter: var(--btn-icon, brightness(0) invert(1));
+      filter: var(--btn-icon, var(--icon-on-ink));
     }
   }
 
@@ -1870,8 +1891,8 @@ button.onb-option:active:not(:disabled) {
   }
 
   :is(.action-menu__trigger.is-on-dark, .toast__action, .toast__close):hover:hover {
-    background: #ffffff;
-    color: #000000;
+    background: light-dark(#ffffff, #1c1917);
+    color: light-dark(#000000, #ffffff);
   }
 
   /* On a dark dialog black would disappear: the white button swaps into an outline, and the

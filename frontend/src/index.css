@@ -1,20 +1,43 @@
-:root {
-  --bg-canvas: #faf9f6;
-  --bg-surface: #ffffff;
-  --bg-subtle: #f2f0eb;
-  --ink-primary: #1c1917;
-  --ink-secondary: #57534e;
-  --border-subtle: #e7e5e0;
-  --border-strong: #d6d3cd;
+/* Both themes stand side by side as light-dark(light, dark), and `color-scheme` picks one: lib/theme.ts
+   sets it on the page through `data-theme`. A dialog has the scheme of its own colour (`data-tone`),
+   so it takes the same list again; only colours belong here. */
+:root,
+.folio-dialog[data-tone] {
+  --bg-canvas: light-dark(#faf9f6, #161412);
+  --bg-surface: light-dark(#ffffff, #211e1b);
+  --bg-subtle: light-dark(#f2f0eb, #2e2a26);
+  --ink-primary: light-dark(#1c1917, #ece8e1);
+  --ink-secondary: light-dark(#57534e, #b5aea4);
+  --ink-muted: light-dark(#69635b, #a39c92);
+  --ink-faint: light-dark(#a39d94, #7d756b);
+  --border-subtle: light-dark(#e7e5e0, #35312c);
+  --border-strong: light-dark(#d6d3cd, #4d4740);
+
+  /* What lies on a fill of --ink-primary: black buttons and the chosen day, which are light in the dark. */
+  --on-ink: light-dark(#ffffff, #1c1917);
+  --on-ink-quiet: light-dark(#b8b2aa, #5f5850);
+  --on-ink-wash: light-dark(rgba(255, 255, 255, 0.15), rgba(28, 25, 23, 0.1));
+  --on-ink-growth: light-dark(#c9f0dd, #116944);
+  --ink-hover: light-dark(#332e2b, #d5d0c7);
+  --ink-swap: light-dark(#e4e0d8, #3a3531);
+
+  /* A little darker, or lighter in the dark, under the pointer. */
+  --fill-hover: light-dark(#e6e3dc, #3a3531);
+  --card-hover: light-dark(#f8f6f2, #282420);
+  --ink-wash: light-dark(rgba(28, 25, 23, 0.08), rgba(255, 255, 255, 0.09));
+  --sheet-control: light-dark(#ffffff, rgba(255, 255, 255, 0.11));
 
   --accent-sun: #f9df64;
-  --accent-growth-bg: #e3f5ec;
-  --accent-growth-ink: #116944;
-  --accent-growth-text: #0e5d3c;
-  --accent-sky: #c7e2ff;
-  --accent-sky-ink: #0b4a82;
+  --accent-growth-bg: light-dark(#e3f5ec, #1c3528);
+  --accent-growth-ink: light-dark(#116944, #7fd1a5);
+  --accent-growth-text: light-dark(#0e5d3c, #93dbb4);
+  --accent-sky: light-dark(#c7e2ff, #1f3850);
+  --accent-sky-ink: light-dark(#0b4a82, #a9d2ff);
+  --heat-soft: light-dark(#f2f9f4, #1b2821);
+  --heat-med: light-dark(#e1f5eb, #1e3a2c);
+  --heat-high: light-dark(#caeddc, #27523c);
 
-  /* Figma Header / Top Center Nav pastel pill palette (node 13:137) */
+  /* Figma Header / Top Center Nav pastel pill palette (node 13:137), the same in both themes */
   --nav-sun-bg: #ffe566;
   --nav-sun-ink: #1c1917;
   --nav-sky-bg: #c7e2ff;
@@ -26,16 +49,33 @@
   --nav-rose-bg: #fbd4e4;
   --nav-rose-ink: #881d4d;
 
-  --pillar-eng-bg: #e8eeff;
-  --pillar-eng-ink: #2b4696;
-  --pillar-study-bg: #fce8f0;
-  --pillar-study-ink: #9e2a5c;
-  --pillar-health-bg: #e6f5ec;
-  --pillar-health-ink: #1d6b44;
+  --pillar-eng-bg: light-dark(#e8eeff, #242d49);
+  --pillar-eng-ink: light-dark(#2b4696, #adc0f7);
+  --pillar-study-bg: light-dark(#fce8f0, #40232f);
+  --pillar-study-ink: light-dark(#9e2a5c, #f3abc9);
+  --pillar-health-bg: light-dark(#e6f5ec, #1d3528);
+  --pillar-health-ink: light-dark(#1d6b44, #8fd6ae);
+  --pillar-lavender-bg: light-dark(#ebe3ff, #322748);
+  --pillar-lavender-ink: light-dark(#4c2d85, #cdbaf7);
+  --pillar-sun-bg: light-dark(#fef4c7, #3d3414);
+  --pillar-sun-ink: light-dark(#6b4e00, #f3d869);
 
-  --error-ink: #b42318;
-  --error-bg: #fef3f2;
-  --error-border: #f04438;
+  --error-ink: light-dark(#b42318, #ff9d92);
+  --error-bg: light-dark(#fef3f2, #3a201d);
+  --error-border: light-dark(#f04438, #ef6a5e);
+  --error-line: light-dark(#fecdca, #6b332c);
+  --error-hover: light-dark(#fde4e1, #4e2823);
+
+  /* The black pill of the Dump page (lib/dumpIsland.ts) */
+  --island: light-dark(#000000, #38322d);
+}
+
+:root {
+  color-scheme: light;
+  /* The icons are pictures with dark lines. This makes them light and keeps their hue. */
+  --icon: none;
+  --icon-on-ink: brightness(0) invert(1);
+  --icon-on-swap: brightness(0);
 
   /* The colour of the page in the main navigation; choices on the page take it too. */
   --page-accent: var(--nav-sun-bg);
@@ -45,15 +85,40 @@
   --radius-md: 16px;
   --radius-pill: 999px;
 
-  --shadow-card: 0px 2px 6px 0px rgba(28, 25, 23, 0.04),
-    0px 12px 36px -4px rgba(28, 25, 23, 0.07);
-  --shadow-pill: 0px 1px 3px 0px rgba(28, 25, 23, 0.03),
-    0px 4px 16px 0px rgba(28, 25, 23, 0.06);
+  --shadow-card: 0px 2px 6px 0px light-dark(rgba(28, 25, 23, 0.04), rgba(0, 0, 0, 0.2)),
+    0px 12px 36px -4px light-dark(rgba(28, 25, 23, 0.07), rgba(0, 0, 0, 0.35));
+  --shadow-pill: 0px 1px 3px 0px light-dark(rgba(28, 25, 23, 0.03), rgba(0, 0, 0, 0.15)),
+    0px 4px 16px 0px light-dark(rgba(28, 25, 23, 0.06), rgba(0, 0, 0, 0.3));
 
   /* Newsreader and DM Sans have no Cyrillic: Source Serif 4 and Onest take over there. */
   --font-serif: 'Newsreader', 'Source Serif 4', Georgia, 'Times New Roman', serif;
   --font-sans: 'DM Sans', 'Onest', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+:root[data-theme='dark'],
+.folio-dialog[data-tone='dark'] {
+  color-scheme: dark;
+  --icon: invert(1) hue-rotate(180deg);
+  --icon-on-ink: brightness(0);
+  --icon-on-swap: brightness(0) invert(1);
+}
+
+.folio-dialog:is([data-tone='light'], [data-tone='tinted']) {
+  color-scheme: light;
+  color: var(--ink-primary);
+  --icon: none;
+  --icon-on-ink: brightness(0) invert(1);
+  --icon-on-swap: brightness(0);
+}
+
+.icon {
+  filter: var(--icon);
+}
+
+/* The fill under it is pastel in both themes. */
+.log-filter-pill.is-active .icon {
+  filter: none;
 }
 
 /* One pair of fonts for the whole Ukrainian interface, Latin words and digits too. */
@@ -195,7 +260,7 @@ button {
   border: 0;
   border-radius: var(--radius-pill);
   background: var(--ink-primary);
-  color: #ffffff;
+  color: var(--on-ink);
   font-weight: 600;
   font-size: 15px;
   white-space: nowrap;
@@ -203,7 +268,7 @@ button {
 }
 
 .btn-primary-dark:hover {
-  background: #332e2b;
+  background: var(--ink-hover);
 }
 
 .btn-secondary-outline {
@@ -299,7 +364,7 @@ button {
 }
 
 .auth-switch a:hover {
-  color: #000;
+  color: light-dark(#000000, #ffffff);
 }
 
 .auth-google-btn {
@@ -374,7 +439,7 @@ button {
 }
 
 .auth-input::placeholder {
-  color: #a8a29e;
+  color: var(--ink-faint);
 }
 
 .auth-input:focus {
@@ -400,7 +465,7 @@ button {
   margin: 0;
   padding: 10px 14px;
   border-radius: 12px;
-  border: 1px solid #fecdca;
+  border: 1px solid var(--error-line);
   background: var(--error-bg);
   color: var(--error-ink);
   font-size: 13px;
@@ -413,14 +478,14 @@ button {
   border: 0;
   border-radius: var(--radius-pill);
   background: var(--ink-primary);
-  color: #ffffff;
+  color: var(--on-ink);
   font-weight: 600;
   font-size: 14px;
   transition: background-color 0.15s ease, opacity 0.15s ease;
 }
 
 .auth-submit-btn:hover:not(:disabled) {
-  background: #292524;
+  background: var(--ink-hover);
 }
 
 .auth-submit-btn:disabled {
@@ -590,10 +655,10 @@ dialog::backdrop {
   padding: 7px 8px 7px 19px;
   border-radius: var(--radius-pill);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(28, 25, 23, 0.82);
+  background: light-dark(rgba(28, 25, 23, 0.82), rgba(46, 42, 38, 0.86));
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  box-shadow: 0 8px 12px rgba(28, 25, 23, 0.18);
+  box-shadow: 0 8px 12px light-dark(rgba(28, 25, 23, 0.18), rgba(0, 0, 0, 0.4));
 }
 
 .ws-top-nav__brand {
@@ -775,13 +840,13 @@ dialog::backdrop {
 }
 
 .ws-pillar-chip--lavender {
-  background: var(--nav-lavender-bg);
-  color: var(--nav-lavender-ink);
+  background: var(--pillar-lavender-bg);
+  color: var(--pillar-lavender-ink);
 }
 
 .ws-pillar-chip--sun {
-  background: #fef4c7;
-  color: #6b4e00;
+  background: var(--pillar-sun-bg);
+  color: var(--pillar-sun-ink);
 }
 
 .ws-pillar-chip--interactive {
@@ -817,7 +882,7 @@ dialog::backdrop {
   margin: 0;
   padding: 10px 16px;
   border-radius: 14px;
-  border: 1px solid #fecdca;
+  border: 1px solid var(--error-line);
   background: var(--error-bg);
   color: var(--error-ink);
   font-size: 13px;
@@ -827,7 +892,7 @@ dialog::backdrop {
   margin: 0;
   padding: 10px 16px;
   border-radius: 14px;
-  border: 1px solid rgba(17, 105, 68, 0.25);
+  border: 1px solid light-dark(rgba(17, 105, 68, 0.25), rgba(127, 209, 165, 0.25));
   background: var(--accent-growth-bg);
   color: var(--accent-growth-text);
   font-family: var(--font-mono);
@@ -980,7 +1045,7 @@ dialog::backdrop {
   width: 2px;
   height: 21px;
   border-radius: 1px;
-  background: #d4a800;
+  background: light-dark(#d4a800, #ffe566);
   pointer-events: none;
   visibility: hidden;
 }
@@ -1085,7 +1150,7 @@ dialog::backdrop {
 }
 
 .dump-composer-textarea::placeholder {
-  color: #69635b;
+  color: var(--ink-muted);
 }
 
 .dump-composer-textarea:focus {
@@ -1208,13 +1273,13 @@ dialog::backdrop {
 }
 
 .dump-manual-btn:hover {
-  background: #eae7e0;
+  background: var(--fill-hover);
   border-color: var(--border-strong);
 }
 
 .dump-manual-btn.is-danger:hover {
-  background: #fde4e1;
-  border-color: #f3c4be;
+  background: var(--error-hover);
+  border-color: var(--error-line);
   color: var(--error-ink);
 }
 
@@ -1242,7 +1307,7 @@ dialog::backdrop {
 .dump-word-count {
   font-family: var(--font-mono);
   font-size: 12px;
-  color: #69635b;
+  color: var(--ink-muted);
 }
 
 .dump-parse-submit-btn {
@@ -1258,7 +1323,7 @@ dialog::backdrop {
 }
 
 .dump-parse-submit-btn:hover:not(:disabled) {
-  background: #332e2b;
+  background: var(--ink-hover);
 }
 
 .dump-parse-submit-btn:disabled {
@@ -1616,7 +1681,7 @@ dialog::backdrop {
   margin: 0;
   font-family: var(--font-mono);
   font-size: 12px;
-  color: #69635b;
+  color: var(--ink-muted);
 }
 
 .checklist-sync-card {
@@ -1664,7 +1729,7 @@ dialog::backdrop {
 }
 
 .checklist-add-btn:hover {
-  background: #e6e3dc;
+  background: var(--fill-hover);
 }
 
 .checklist-items-list {
@@ -1829,7 +1894,7 @@ dialog::backdrop {
   border: 0;
   border-radius: var(--radius-pill);
   background: var(--ink-primary);
-  color: #ffffff;
+  color: var(--on-ink);
   font-weight: 600;
   font-size: 14px;
   display: inline-flex;
@@ -1840,7 +1905,7 @@ dialog::backdrop {
 }
 
 .stamp-sync-btn:hover:not(:disabled) {
-  background: #332e2b;
+  background: var(--ink-hover);
 }
 
 .stamp-sync-btn.is-synced {
@@ -1848,7 +1913,7 @@ dialog::backdrop {
 }
 
 .stamp-sync-btn.is-synced:hover:not(:disabled) {
-  background: #0e593a;
+  background: light-dark(#0e593a, #9be0bb);
 }
 
 /* ==========================================================================
@@ -2028,15 +2093,15 @@ dialog::backdrop {
 }
 
 .cal-cell--soft {
-  background: #f2f9f4;
+  background: var(--heat-soft);
 }
 
 .cal-cell--med {
-  background: #e1f5eb;
+  background: var(--heat-med);
 }
 
 .cal-cell--high {
-  background: #caeddc;
+  background: var(--heat-high);
 }
 
 .cal-cell--lighter,
@@ -2052,7 +2117,7 @@ dialog::backdrop {
 .cal-cell.is-selected:hover {
   background: var(--ink-primary);
   border-color: var(--ink-primary);
-  color: #faf9f6;
+  color: var(--on-ink);
   opacity: 1;
   filter: none;
 }
@@ -2078,7 +2143,7 @@ dialog::backdrop {
 }
 
 .cal-cell.is-selected .cal-cell__num {
-  color: #faf9f6;
+  color: var(--on-ink);
 }
 
 .cal-cell__num--today-pill {
@@ -2097,7 +2162,7 @@ dialog::backdrop {
   font-family: var(--font-mono);
   font-weight: 700;
   font-size: 10.5px;
-  color: var(--accent-sky);
+  color: light-dark(#c7e2ff, #0b4a82);
 }
 
 .cal-cell__title {
@@ -2118,7 +2183,7 @@ dialog::backdrop {
 }
 
 .cal-cell.is-selected .cal-cell__title {
-  color: #faf9f6;
+  color: var(--on-ink);
 }
 
 .cal-week-summary {
@@ -2513,7 +2578,7 @@ dialog::backdrop {
 }
 
 .proj-card:hover {
-  background: #f7f5f0;
+  background: var(--card-hover);
   border-color: var(--border-strong);
 }
 
@@ -2555,8 +2620,8 @@ dialog::backdrop {
 }
 
 .proj-monogram--lavender {
-  background: var(--nav-lavender-bg);
-  color: var(--nav-lavender-ink);
+  background: var(--pillar-lavender-bg);
+  color: var(--pillar-lavender-ink);
 }
 
 .proj-monogram--study {
@@ -2590,7 +2655,7 @@ dialog::backdrop {
 }
 
 .proj-card.is-selected .proj-card__name {
-  color: #faf9f6;
+  color: var(--on-ink);
 }
 
 .proj-status-pill {
@@ -2610,8 +2675,8 @@ dialog::backdrop {
 }
 
 .proj-status-pill.is-on-dark {
-  background: rgba(255, 255, 255, 0.14);
-  color: #c9f0dd;
+  background: var(--on-ink-wash);
+  color: var(--on-ink-growth);
 }
 
 .proj-card__desc {
@@ -2626,7 +2691,7 @@ dialog::backdrop {
 }
 
 .proj-card.is-selected .proj-card__desc {
-  color: #b8b2aa;
+  color: var(--on-ink-quiet);
 }
 
 .proj-card__meta {
@@ -2648,8 +2713,8 @@ dialog::backdrop {
 }
 
 .proj-card.is-selected .proj-version-chip {
-  background: rgba(255, 255, 255, 0.14);
-  color: #faf9f6;
+  background: var(--on-ink-wash);
+  color: var(--on-ink);
 }
 
 .proj-updates-label {
@@ -2659,7 +2724,7 @@ dialog::backdrop {
 }
 
 .proj-card.is-selected .proj-updates-label {
-  color: #b8b2aa;
+  color: var(--on-ink-quiet);
 }
 
 .proj-add-slot {
@@ -2734,8 +2799,8 @@ dialog::backdrop {
 .proj-lavender-version {
   padding: 4px 10px;
   border-radius: var(--radius-pill);
-  background: var(--nav-lavender-bg);
-  color: var(--nav-lavender-ink);
+  background: var(--pillar-lavender-bg);
+  color: var(--pillar-lavender-ink);
   font-family: var(--font-mono);
   font-weight: 700;
   font-size: 12px;
@@ -2757,26 +2822,26 @@ dialog::backdrop {
 /* The next update: a sheet in the colour of its project. The text lies on the sheet itself. */
 .proj-composer-card {
   --sheet: var(--bg-subtle);
-  --page-accent: #ffffff;
+  --page-accent: var(--sheet-control);
   --page-accent-ink: var(--ink-primary);
   border-radius: var(--radius-card);
   background: var(--sheet);
 }
 
 .proj-composer-card--lavender {
-  --sheet: #f3eeff;
+  --sheet: light-dark(#f3eeff, #2a2438);
 }
 
 .proj-composer-card--study {
-  --sheet: #fdedf4;
+  --sheet: light-dark(#fdedf4, #35222b);
 }
 
 .proj-composer-card--eng {
-  --sheet: #e8f2fe;
+  --sheet: light-dark(#e8f2fe, #1e2a38);
 }
 
 .proj-composer-card--health {
-  --sheet: #e6f7ee;
+  --sheet: light-dark(#e6f7ee, #1c2f25);
 }
 
 .proj-composer {
@@ -2823,7 +2888,7 @@ dialog::backdrop {
 
 .proj-composer__version input:is(:hover, :focus) {
   outline: none;
-  text-decoration-color: rgba(28, 25, 23, 0.4);
+  text-decoration-color: light-dark(rgba(28, 25, 23, 0.4), rgba(236, 232, 225, 0.45));
 }
 
 .proj-composer__manual {
@@ -2861,11 +2926,11 @@ dialog::backdrop {
 }
 
 .proj-composer :is(.proj-composer__text, .proj-composer__title)::placeholder {
-  color: #78716c;
+  color: light-dark(#78716c, #a39c92);
 }
 
 .proj-composer .patch-tag--btn {
-  background: #ffffff;
+  background: var(--sheet-control);
 }
 
 .proj-manual-tag-bar {
@@ -2905,12 +2970,12 @@ dialog::backdrop {
 }
 
 .proj-composer__items-btn {
-  background: #ffffff;
+  background: var(--sheet-control);
 }
 
 .proj-composer__items-btn:hover,
 .proj-composer__draft-btn:hover:not(:disabled) {
-  background: rgba(28, 25, 23, 0.08);
+  background: var(--ink-wash);
 }
 
 .proj-structure-cta {
@@ -2919,7 +2984,7 @@ dialog::backdrop {
   border: 0;
   border-radius: var(--radius-pill);
   background: var(--ink-primary);
-  color: #ffffff;
+  color: var(--on-ink);
   font-weight: 600;
   font-size: 13.5px;
 }
@@ -3207,7 +3272,7 @@ dialog::backdrop {
 }
 
 .trajectory-legend__line--ink {
-  background: #69635b;
+  background: var(--ink-muted);
 }
 
 .timeframe-toggle {
@@ -3303,7 +3368,7 @@ dialog::backdrop {
   font-family: var(--font-mono);
   font-weight: 500;
   font-size: 12px;
-  color: #b8b2aa;
+  color: var(--on-ink-quiet);
 }
 
 .kpi-black-tile__row {
@@ -3316,27 +3381,27 @@ dialog::backdrop {
   font-family: var(--font-mono);
   font-weight: 700;
   font-size: 28px;
-  color: #faf9f6;
+  color: var(--on-ink);
 }
 
 .kpi-black-tile__unit {
   font-family: var(--font-mono);
   font-size: 14px;
-  color: #b8b2aa;
+  color: var(--on-ink-quiet);
 }
 
 .kpi-black-tile__sub {
   margin: 0;
   font-size: 12.5px;
   line-height: 1.4;
-  color: #b8b2aa;
+  color: var(--on-ink-quiet);
 }
 
 .calibration-track {
   width: 100%;
   height: 6px;
   border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--on-ink-wash);
   overflow: hidden;
   margin: 4px 0;
 }
@@ -3344,7 +3409,7 @@ dialog::backdrop {
 .calibration-track__fill {
   height: 100%;
   border-radius: var(--radius-pill);
-  background: #c9f0dd;
+  background: var(--on-ink-growth);
 }
 
 .kpi-light-tile {
@@ -3363,7 +3428,7 @@ dialog::backdrop {
   font-family: var(--font-mono);
   font-weight: 500;
   font-size: 12px;
-  color: #69635b;
+  color: var(--ink-muted);
 }
 
 .kpi-light-tile__value {
@@ -3376,7 +3441,7 @@ dialog::backdrop {
 .kpi-light-tile__unit {
   font-weight: 400;
   font-size: 14px;
-  color: #69635b;
+  color: var(--ink-muted);
 }
 
 .kpi-light-tile__sub {
@@ -3481,7 +3546,7 @@ dialog::backdrop {
 }
 
 .archive-row-card:hover {
-  background: #faf8f4;
+  background: var(--card-hover);
   border-color: var(--border-strong);
 }
 
@@ -3684,6 +3749,10 @@ dialog::backdrop {
 
 .reader-score-pill.is-neutral img {
   filter: grayscale(1);
+}
+
+:root[data-theme='dark'] :is(.reader-score-pill.is-neutral, .editor-save-indicator.is-dirty) img {
+  filter: grayscale(1) invert(1);
 }
 
 /* The workspace nav stays where it is on every page; the controls of the article, or of its editor,
@@ -3890,7 +3959,7 @@ dialog::backdrop {
 .reader-toc__num {
   font-family: var(--font-mono);
   font-size: 10.5px;
-  color: #69635b;
+  color: var(--ink-muted);
   flex-shrink: 0;
   margin-top: 2px;
 }
@@ -3978,7 +4047,7 @@ dialog::backdrop {
   font-family: var(--font-mono);
   font-weight: 700;
   font-size: 12px;
-  color: #69635b;
+  color: var(--ink-muted);
 }
 
 .reader-subtopic-title {
@@ -4325,14 +4394,14 @@ dialog::backdrop {
   border: 0;
   border-radius: var(--radius-pill);
   background: var(--ink-primary);
-  color: #ffffff;
+  color: var(--on-ink);
   font-weight: 600;
   font-size: 13px;
   transition: background-color 0.15s ease;
 }
 
 .editor-publish-btn:hover:not(:disabled) {
-  background: #332e2b;
+  background: var(--ink-hover);
 }
 
 .rich-toolbar {
@@ -4380,7 +4449,7 @@ dialog::backdrop {
 }
 
 .rich-toolbar__btn--photo:hover {
-  background: #e6e3dc;
+  background: var(--fill-hover);
 }
 
 .rich-toolbar__btn--ai {
@@ -4390,7 +4459,7 @@ dialog::backdrop {
 }
 
 .rich-toolbar__btn--ai:hover:not(:disabled) {
-  background: #dce5ff;
+  background: light-dark(#dce5ff, #2f3a5e);
 }
 
 .rich-toolbar__sep {
@@ -4476,7 +4545,7 @@ dialog::backdrop {
   font-family: var(--font-mono);
   font-weight: 700;
   font-size: 10.5px;
-  color: #69635b;
+  color: var(--ink-muted);
   flex-shrink: 0;
 }
 
@@ -4544,7 +4613,7 @@ dialog::backdrop {
   border: 0;
   border-radius: var(--radius-pill);
   background: transparent;
-  color: #a8a29e;
+  color: var(--ink-faint);
   font-size: 16px;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
@@ -4722,7 +4791,7 @@ dialog::backdrop {
   padding: 18px 20px;
   border-radius: var(--radius-card);
   border: 1px solid var(--accent-growth-ink);
-  background: #e1f5eb;
+  background: var(--accent-growth-bg);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -4854,7 +4923,7 @@ dialog::backdrop {
 }
 
 .manual-extract-ai-btn:hover:not(:disabled) {
-  background: #dce5ff;
+  background: light-dark(#dce5ff, #2f3a5e);
 }
 
 .publish-options-card {
@@ -4918,14 +4987,14 @@ dialog::backdrop {
   border: 0;
   border-radius: var(--radius-pill);
   background: var(--ink-primary);
-  color: #ffffff;
+  color: var(--on-ink);
   font-weight: 600;
   font-size: 14px;
   transition: background-color 0.15s ease, opacity 0.15s ease;
 }
 
 .onb-continue-btn:hover:not(:disabled) {
-  background: #332e2b;
+  background: var(--ink-hover);
 }
 
 /* ==========================================================================
@@ -5220,10 +5289,10 @@ button.settings-row:focus-visible {
     padding: 6px 8px;
     border-radius: var(--radius-pill);
     border: 1px solid rgba(255, 255, 255, 0.14);
-    background: rgba(28, 25, 23, 0.88);
+    background: light-dark(rgba(28, 25, 23, 0.88), rgba(46, 42, 38, 0.92));
     backdrop-filter: blur(6px);
     -webkit-backdrop-filter: blur(6px);
-    box-shadow: 0 8px 16px rgba(28, 25, 23, 0.24);
+    box-shadow: 0 8px 16px light-dark(rgba(28, 25, 23, 0.24), rgba(0, 0, 0, 0.45));
     display: block;
   }
 
@@ -5504,14 +5573,14 @@ button.settings-row:focus-visible {
   border: 0;
   border-radius: var(--radius-pill);
   background: var(--ink-primary);
-  color: #fff;
+  color: var(--on-ink);
   font-size: 13px;
   font-weight: 600;
   transition: background-color 0.15s ease;
 }
 
 .solid-btn:hover:not(:disabled) {
-  background: #332e2b;
+  background: var(--ink-hover);
 }
 
 .solid-btn:disabled {
@@ -5533,7 +5602,7 @@ button.settings-row:focus-visible {
 }
 
 .soft-btn:hover {
-  background: #e6e3dc;
+  background: var(--fill-hover);
 }
 
 .done-title {
@@ -5605,7 +5674,7 @@ button.settings-row:focus-visible {
 }
 
 .done-pillar--lavender {
-  color: var(--nav-lavender-ink);
+  color: var(--pillar-lavender-ink);
 }
 
 .done-pillar--sun {
@@ -5626,7 +5695,7 @@ button.settings-row:focus-visible {
 }
 
 .today-list__more:hover {
-  background: #e6e3dc;
+  background: var(--fill-hover);
 }
 
 /* The whole list, in the dialog. */
@@ -6209,7 +6278,7 @@ button.settings-row:focus-visible {
     font-weight: 500;
     font-size: 11px;
     line-height: 14px;
-    color: #69635b;
+    color: var(--ink-muted);
   }
 
   .cal-mobile-day {
@@ -6243,7 +6312,7 @@ button.settings-row:focus-visible {
   .cal-mobile-day.is-selected {
     background: var(--ink-primary);
     border-color: var(--ink-primary);
-    color: #faf9f6;
+    color: var(--on-ink);
     opacity: 1;
   }
 
@@ -6270,7 +6339,7 @@ button.settings-row:focus-visible {
     border-top: 1px solid var(--border-strong);
     border-radius: 26px 26px 0 0;
     background: var(--bg-surface);
-    box-shadow: 0 -10px 30px rgba(28, 25, 23, 0.12);
+    box-shadow: 0 -10px 30px light-dark(rgba(28, 25, 23, 0.12), rgba(0, 0, 0, 0.5));
     transition: transform 0.34s var(--ease-out), border-radius 0.34s var(--ease-out),
       visibility 0s;
   }
@@ -6329,7 +6398,7 @@ button.settings-row:focus-visible {
     height: 5px;
     margin: 0 auto;
     border-radius: var(--radius-pill);
-    background: #bdb7ad;
+    background: light-dark(#bdb7ad, #5c554d);
     transition: background-color 0.15s ease;
   }
 
@@ -6596,7 +6665,7 @@ button.settings-row:focus-visible {
 }
 
 .photo-area.is-over {
-  outline-color: rgba(28, 25, 23, 0.45);
+  outline-color: light-dark(rgba(28, 25, 23, 0.45), rgba(236, 232, 225, 0.5));
 }
 
 .photo-area--row {
@@ -6618,7 +6687,7 @@ button.settings-row:focus-visible {
   padding: 10px;
   border: 0;
   border-radius: 50%;
-  background: #ffffff;
+  background: var(--sheet-control);
   color: var(--ink-primary);
 }
 
@@ -6627,7 +6696,7 @@ button.settings-row:focus-visible {
 }
 
 .photo-add-btn:hover:not(:disabled) {
-  background: rgba(28, 25, 23, 0.08);
+  background: var(--ink-wash);
 }
 
 .photo-add-btn svg {
@@ -6658,7 +6727,7 @@ button.settings-row:focus-visible {
   max-width: 100%;
   padding: 5px;
   border-radius: 12px;
-  background: #ffffff;
+  background: light-dark(#ffffff, #ece8e1);
   box-shadow: 0 1px 2px rgba(28, 25, 23, 0.1), 0 4px 12px rgba(28, 25, 23, 0.08);
   rotate: -1.6deg;
 }
@@ -6683,7 +6752,7 @@ button.settings-row:focus-visible {
 
 .photo-print.is-reading {
   width: 116px;
-  background: #ffffff linear-gradient(var(--bg-subtle), var(--bg-subtle)) content-box no-repeat;
+  background: light-dark(#ffffff, #ece8e1) linear-gradient(var(--bg-subtle), var(--bg-subtle)) content-box no-repeat;
 }
 
 .photo-print__remove {

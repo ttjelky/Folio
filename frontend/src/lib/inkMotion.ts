@@ -4,6 +4,7 @@
  *
  * Springs are integrated frame by frame, so a goal can change halfway and the speed is kept.
  */
+import { isDark } from './theme'
 
 export interface Box {
   x: number
@@ -248,6 +249,9 @@ export interface ShellLayers {
 
 export type ShellLook = 'card' | 'row' | 'ink'
 
+/** The colour of the pill, `--island` in index.css. */
+export const black = (): Ink => (isDark() ? [56, 50, 45] : [0, 0, 0])
+
 /**
  * A box that can be a card, a pill or a drop. Ink fills all of it (`ink` 0) or has run into the
  * rectangle `drain`, which is a button (`ink` 1); on the way it is round like a drop.
@@ -255,7 +259,7 @@ export type ShellLook = 'card' | 'row' | 'ink'
 export class Shell {
   ink = 0
   inkAlpha = 1
-  inkColor: Ink = [0, 0, 0]
+  inkColor: Ink = black()
   inked = true
   /** Whether it melts together with other ink nearby. */
   wet = true

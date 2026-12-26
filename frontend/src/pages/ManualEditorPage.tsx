@@ -708,7 +708,7 @@ export default function ManualEditorPage({
             data-node-id="57:100"
           >
             <span className="asset-box asset-box--14" aria-hidden="true">
-              <img src={iconBackArrow} alt="" />
+              <img className="icon" src={iconBackArrow} alt="" />
             </span>
             <span>{t('Dump')}</span>
           </button>
@@ -718,7 +718,7 @@ export default function ManualEditorPage({
             data-node-id="57:104"
           >
             <span className="asset-box asset-box--6" aria-hidden="true">
-              <img src={dotSync6} alt="" />
+              <img className="icon" src={dotSync6} alt="" />
             </span>
             <span>{status}</span>
           </span>

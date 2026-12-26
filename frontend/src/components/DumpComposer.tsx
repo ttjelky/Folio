@@ -196,7 +196,7 @@ export function DumpComposer({
             data-node-id="4:34"
           >
             <span className="asset-box asset-box--18" aria-hidden="true">
-              <img src={iconAdd} alt="" />
+              <img className="icon" src={iconAdd} alt="" />
             </span>
           </button>
 
@@ -209,7 +209,7 @@ export function DumpComposer({
               data-node-id="4:36"
             >
               <span className="asset-box asset-box--16" aria-hidden="true">
-                <img src={iconPillars} alt="" />
+                <img className="icon" src={iconPillars} alt="" />
               </span>
               <span>
                 {many(pillars.length, '{n} Pillar', '{n} Pillars')}
@@ -268,7 +268,7 @@ export function DumpComposer({
             data-node-id="4:43"
           >
             <span className="asset-box asset-box--18" aria-hidden="true">
-              <img src={iconVoice} alt="" />
+              <img className="icon" src={iconVoice} alt="" />
             </span>
           </button>
 
@@ -281,7 +281,7 @@ export function DumpComposer({
             data-node-id="4:46"
           >
             <span className="asset-box asset-box--18" aria-hidden="true">
-              <img src={iconParseSubmit} alt="" />
+              <img className="icon" src={iconParseSubmit} alt="" />
             </span>
           </button>
         </div>

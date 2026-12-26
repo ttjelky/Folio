@@ -7,6 +7,19 @@
     <link rel="apple-touch-icon" href="/icon-180.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="theme-color" content="#faf9f6" />
+    <script>
+      // Before the first paint, so that a dark page never flashes white. See src/lib/theme.ts.
+      ;(function () {
+        var theme = null
+        try {
+          theme = localStorage.getItem('folio_theme')
+        } catch (e) {}
+        if (theme !== 'light' && theme !== 'dark')
+          theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+        document.documentElement.dataset.theme = theme
+        if (theme === 'dark') document.querySelector('meta[name="theme-color"]').content = '#161412'
+      })()
+    </script>
     <title>Folio — A quiet notebook for what you actually did</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

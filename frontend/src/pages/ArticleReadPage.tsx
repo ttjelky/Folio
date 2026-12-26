@@ -143,7 +143,7 @@ export default function ArticleReadPage({
             data-node-id="55:95"
           >
             <span className="asset-box asset-box--14" aria-hidden="true">
-              <img src={iconBackArrow} alt="" />
+              <img className="icon" src={iconBackArrow} alt="" />
             </span>
             <span>{backLabel}</span>
           </button>
@@ -164,7 +164,7 @@ export default function ArticleReadPage({
                 data-node-id="55:106"
               >
                 <span className="asset-box asset-box--6" aria-hidden="true">
-                  <img src={dotSync6} alt="" />
+                  <img className="icon" src={dotSync6} alt="" />
                 </span>
                 <span>
                   {pts(log.total_score)}
@@ -177,7 +177,7 @@ export default function ArticleReadPage({
             ) : (
               <span className="reader-score-pill is-neutral">
                 <span className="asset-box asset-box--6" aria-hidden="true">
-                  <img src={dotSync6} alt="" />
+                  <img className="icon" src={dotSync6} alt="" />
                 </span>
                 <span>{pts(log.total_score)}</span>
               </span>
@@ -191,7 +191,7 @@ export default function ArticleReadPage({
               data-node-id="55:109"
             >
               <span className="asset-box asset-box--13" aria-hidden="true">
-                <img src={iconPen} alt="" />
+                <img className="icon" src={iconPen} alt="" />
               </span>
               <span className="reader-edit-btn__label">{t('Edit')}</span>
             </button>
@@ -314,7 +314,7 @@ export default function ArticleReadPage({
                   <div key={item.id ?? idx} className={`reader-accomplished-row ${item.is_completed ? '' : 'is-unchecked'}`}>
                     <div className="reader-accomplished-row__left">
                       <span className="asset-box asset-box--16" aria-hidden="true">
-                        {item.is_completed && <img src={iconCheck16} alt="" />}
+                        {item.is_completed && <img className="icon" src={iconCheck16} alt="" />}
                       </span>
                       <span className="reader-accomplished-row__title">{item.title}</span>
                     </div>

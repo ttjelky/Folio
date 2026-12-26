@@ -772,7 +772,7 @@ export default function DumpPage({
                 onClick={() => onNavigate(`/app/editor?date=${activeDate}`)}
               >
                 <span className="asset-box asset-box--13" aria-hidden="true">
-                  <img src={iconPen} alt="" />
+                  <img className="icon" src={iconPen} alt="" />
                 </span>
                 <span>{t('Write article manually')}</span>
               </button>
@@ -843,7 +843,7 @@ export default function DumpPage({
                 }}
               >
                 <span className="asset-box asset-box--13" aria-hidden="true">
-                  <img src={iconPen} alt="" />
+                  <img className="icon" src={iconPen} alt="" />
                 </span>
                 <span className="edit-label">{isToday ? t('Edit today’s dump') : t('Edit this dump')}</span>
               </button>
@@ -967,7 +967,7 @@ export default function DumpPage({
                     data-node-id="28:138"
                   >
                     <span className="asset-box asset-box--13" aria-hidden="true">
-                      <img src={iconRegenerate} alt="" />
+                      <img className="icon" src={iconRegenerate} alt="" />
                     </span>
                     <span>{regenerating ? t('Regenerating…') : t('Regenerate')}</span>
                   </button>
@@ -979,7 +979,7 @@ export default function DumpPage({
                     data-node-id="28:142"
                   >
                     <span className="asset-box asset-box--13" aria-hidden="true">
-                      <img src={iconPen} alt="" />
+                      <img className="icon" src={iconPen} alt="" />
                     </span>
                     <span>{t('Edit article')}</span>
                   </button>
@@ -1126,7 +1126,7 @@ export default function DumpPage({
                   <div className="parsed-divider" data-node-id="28:219" />
                   <div className="gcal-event-preview" data-node-id="28:220">
                     <span className="asset-box asset-box--15" aria-hidden="true">
-                      <img src={iconCalendarPreview} alt="" />
+                      <img className="icon" src={iconCalendarPreview} alt="" />
                     </span>
                     <span className="gcal-event-preview__text">{log.calendar_event_preview}</span>
                   </div>
@@ -1146,7 +1146,7 @@ export default function DumpPage({
                       className={`asset-box asset-box--17 ${log.google_event_id ? 'stamp-icon' : ''}`}
                       aria-hidden="true"
                     >
-                      <img src={iconStampCheck} alt="" />
+                      <img className="icon" src={iconStampCheck} alt="" />
                     </span>
                     <span>{calendarLabel}</span>
                   </button>

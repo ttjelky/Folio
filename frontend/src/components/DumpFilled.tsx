@@ -62,7 +62,7 @@ function DoneRow({ item, onToggle, onEdit, onRemove }: DoneRowProps) {
           <span className="done-text">{item.title}</span>
         </span>
         <span className={`done-pillar done-pillar--${item.pillar_theme}`}>
-          <img src={getPillarGlyphSrc(item.pillar_theme)} alt="" />
+          <img className="icon" src={getPillarGlyphSrc(item.pillar_theme)} alt="" />
           <span>
             {item.pillar_name}
             <span className="pillar-weight"> {times(item.pillar_weight)}</span>
@@ -215,7 +215,7 @@ export function DumpFilled({
                 className={`asset-box ${log.google_event_id ? 'stamp-icon' : ''}`}
                 aria-hidden="true"
               >
-                <img src={iconStampCheck} alt="" />
+                <img className="icon" src={iconStampCheck} alt="" />
               </span>
               {calendarLabel}
             </button>

@@ -364,3 +364,22 @@ test('the first page and the account speak Ukrainian', async ({ page }) => {
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
 })
+
+test('the dark theme is chosen in Settings and stays, and Auto follows the device', async ({ page }) => {
+  const canvas = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+  await page.emulateMedia({ colorScheme: 'light' })
+  await start(page)
+  await page.goto('/app/settings')
+  const light = await canvas()
+  await page.getByRole('radio', { name: 'Dark' }).click()
+  const dark = await canvas()
+  expect(dark).not.toBe(light)
+  await page.reload()
+  await expect(page.getByRole('radio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true')
+  expect(await canvas()).toBe(dark)
+
+  await page.getByRole('radio', { name: 'Auto' }).click()
+  expect(await canvas()).toBe(light)
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect.poll(canvas).toBe(dark)
+})
