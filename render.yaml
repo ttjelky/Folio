@@ -1,0 +1,26 @@
+# Folio on Render's free plan, with a free PostgreSQL on Neon. Steps: docs/DEPLOY.md.
+services:
+  - type: web
+    name: folio
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    # Only after the checks on GitHub are green.
+    autoDeployTrigger: checksPass
+    healthCheckPath: /api/health/
+    envVars:
+      # Asked for once, when the Blueprint is created: the direct (not pooled) address from Neon.
+      - key: DATABASE_URL
+        sync: false
+      - key: SECRET_KEY
+        generateValue: true
+      # Keep a copy: without it the saved AI keys and Google tokens cannot be read.
+      - key: FIELD_ENCRYPTION_KEYS
+        generateValue: true
+      - key: DEBUG
+        value: 'False'
+      - key: NUM_PROXIES
+        value: '1'
+      - key: REMINDERS_BY_PING
+        value: 'True'

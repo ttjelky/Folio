@@ -1,5 +1,8 @@
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.core.cache import cache
+from django.test import TestCase, override_settings
 
 User = get_user_model()
 
@@ -9,6 +12,19 @@ class WorkspaceSmokeTests(TestCase):
         response = self.client.get("/api/health/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"status": "ok", "service": "folio"})
+
+    def test_reminders_by_ping(self):
+        cache.clear()
+        with patch("config.urls.call_command") as command:
+            self.assertEqual(self.client.get("/api/reminders/").status_code, 404)
+            with override_settings(REMINDERS_BY_PING=True), patch("config.urls.time.time") as now:
+                for now.return_value in (1800, 1900, 3599):
+                    self.assertEqual(self.client.get("/api/reminders/").json(), {"status": "ok"})
+                command.assert_called_once_with("send_reminders")
+                now.return_value = 3600
+                self.client.get("/api/reminders/")
+                self.assertEqual(command.call_count, 2)
+        cache.clear()
 
     def test_custom_user_supports_google_calendar_id(self):
         user = User.objects.create_user(

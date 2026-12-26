@@ -93,6 +93,6 @@ Windows, Google Calendar, email and tests are covered in [Development](docs/DEVE
 ## More
 
 - [Development](docs/DEVELOPMENT.md): setup on every system, integrations, tests
-- [Putting Folio on a server](docs/DEPLOY.md): one command, HTTPS, backups
+- [Putting Folio on a server](docs/DEPLOY.md): free on Render and Neon, or one command on a server of your own
 - [Architecture and rules](AGENTS.md)
 - [Product brief](docs/BRIEF.md)

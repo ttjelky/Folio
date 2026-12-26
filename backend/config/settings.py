@@ -23,22 +23,29 @@ env = environ.Env(
     EMAIL_FROM=(str, "Folio <folio@localhost>"),
     NUM_PROXIES=(int, 0),
     FRONTEND_DIST=(str, ""),
+    REMINDERS_BY_PING=(bool, False),
+    RENDER_EXTERNAL_HOSTNAME=(str, ""),
 )
 environ.Env.read_env(BASE_DIR / ".env")
 
 SECRET_KEY = env("SECRET_KEY")
 DEBUG = env("DEBUG")
 ALLOWED_HOSTS = env("ALLOWED_HOSTS")
+# Render tells the site its own address, so nobody has to type it in (render.yaml).
+RENDER_HOST = env("RENDER_EXTERNAL_HOSTNAME")
+if RENDER_HOST:
+    ALLOWED_HOSTS = [*ALLOWED_HOSTS, RENDER_HOST]
 
 # Fernet keys for API keys and Google tokens stored in the database. The first one encrypts.
-FIELD_ENCRYPTION_KEYS = env("FIELD_ENCRYPTION_KEYS")
+# Fernet wants the URL-safe alphabet, while Render generates keys in the ordinary one.
+FIELD_ENCRYPTION_KEYS = [key.translate(str.maketrans("+/", "-_")) for key in env("FIELD_ENCRYPTION_KEYS")]
 if not FIELD_ENCRYPTION_KEYS:
     raise ImproperlyConfigured("Set FIELD_ENCRYPTION_KEYS in backend/.env (see backend/.env.example).")
 
 # Google sign-in and Calendar sync stay switched off until both values are set.
 GOOGLE_CLIENT_ID = env("GOOGLE_CLIENT_ID")
 GOOGLE_CLIENT_SECRET = env("GOOGLE_CLIENT_SECRET")
-FRONTEND_URL = env("FRONTEND_URL").rstrip("/")
+FRONTEND_URL = env("FRONTEND_URL", default=f"https://{RENDER_HOST}" if RENDER_HOST else "http://localhost:5173").rstrip("/")
 GOOGLE_REDIRECT_URI = f"{FRONTEND_URL}/api/auth/google/callback/"
 
 # Reminders and new passwords go by email. In development without EMAIL_URL it is printed to the terminal.
@@ -58,6 +65,8 @@ if _mail["EMAIL_BACKEND"].endswith("smtp.EmailBackend"):
         "timeout": 15,
     }
 PASSWORD_RESET_TIMEOUT = 60 * 60
+# Where no command can run on a schedule, an outside timer opens /api/reminders/ instead.
+REMINDERS_BY_PING = env("REMINDERS_BY_PING")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -150,6 +159,8 @@ SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_HTTPONLY = False
 CSRF_TRUSTED_ORIGINS = env("CSRF_TRUSTED_ORIGINS")
+if RENDER_HOST:
+    CSRF_TRUSTED_ORIGINS = [*CSRF_TRUSTED_ORIGINS, f"https://{RENDER_HOST}"]
 
 if not DEBUG:
     SESSION_COOKIE_SECURE = True
