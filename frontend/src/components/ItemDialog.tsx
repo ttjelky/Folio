@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-import type { Pillar, Project } from '../lib/folioApi'
+import type { Pillar, ProjectChoice } from '../lib/folioApi'
 import { num, pts, t, times, type Text } from '../lib/i18n'
 import { basePoints, itemPoints } from '../lib/score'
 import { Modal } from './Modal'
@@ -18,7 +18,7 @@ interface ItemDialogProps {
   /** The item being edited; null adds a new one. Its pillar may have been removed since. */
   item: (ItemDraft & { pillar_name: string; pillar_weight: number; project_name: string | null }) | null
   pillars: Pillar[]
-  projects: Project[]
+  projects: ProjectChoice[]
   onClose: () => void
   /** The dialog stays open with the text in it when this rejects. */
   onSave: (draft: ItemDraft) => Promise<void> | void

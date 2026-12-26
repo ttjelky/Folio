@@ -124,6 +124,11 @@ WSGI_APPLICATION = "config.wsgi.application"
 DATABASES = {
     "default": env.db("DATABASE_URL", default="postgres:///folio"),
 }
+if not DEBUG:
+    # Opening a connection costs more than most requests, so each thread keeps its own. One that the
+    # database closed meanwhile (Neon does when it goes to sleep) is noticed and replaced.
+    DATABASES["default"]["CONN_MAX_AGE"] = 10 * 60
+    DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
 
 AUTH_USER_MODEL = "accounts.User"
 

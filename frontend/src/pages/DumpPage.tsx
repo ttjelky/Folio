@@ -19,6 +19,7 @@ import { useYearDialog } from '../components/YearDialog'
 import { PillarChip, WorkspaceNav } from '../components/WorkspaceNav'
 import type { FolioUser } from '../lib/authApi'
 import { currentHour, formatDate, todayIso } from '../lib/dates'
+import { changesSoFar, recallDay, rememberDay } from '../lib/dayMemory'
 import { loadDraft, saveDraft } from '../lib/draftStore'
 import { showDump, type DumpShow, type DumpStory } from '../lib/dumpIsland'
 import { confirmDeleteEntry, describeSource } from '../lib/entries'
@@ -29,11 +30,7 @@ import {
   appendToDailyLog,
   deleteChecklistItem,
   deleteDayNote,
-  fetchDayNotes,
-  fetchLogByDate,
-  fetchLookBack,
-  fetchPillars,
-  fetchProjects,
+  fetchDumpDay,
   keepDayNote,
   parseBrainDump,
   regenerateDailyLog,
@@ -46,9 +43,10 @@ import {
   type DailyLog,
   type DayNote,
   type DayType,
+  type DumpDay,
   type LookBack,
   type Pillar,
-  type Project,
+  type ProjectChoice,
 } from '../lib/folioApi'
 import { goToGoogle } from '../lib/google'
 import { getLanguage, many, minutes, num, pts, t } from '../lib/i18n'
@@ -108,6 +106,11 @@ function describeNew(items: ChecklistItem[], isAddition: boolean): string {
   return many(items.length, '{n} thing done, {points}', '{n} things done, {points}', { points })
 }
 
+/** What the field for the notes of an entry holds. */
+function notesOf(log: DailyLog): string {
+  return log.raw_brain_dump || log.article_markdown
+}
+
 function joinText(before: string, added: string): string {
   return before.trim() ? `${before.trim()} ${added}` : added
 }
@@ -119,15 +122,20 @@ export default function DumpPage({
   onNavigate,
 }: DumpPageProps) {
   const activeDate = targetDate || todayIso()
-  const [pillars, setPillars] = useState<Pillar[]>([])
-  const [log, setLog] = useState<DailyLog | null>(null)
+  // A day that was here before is shown at once; the server is asked only for what changed elsewhere.
+  const [opened] = useState(() => ({ date: activeDate, day: recallDay(user.id, activeDate) }))
+  const [pillars, setPillars] = useState<Pillar[]>(opened.day?.pillars ?? [])
+  const [log, setLog] = useState<DailyLog | null>(opened.day?.log ?? null)
   const pageRef = useRef<HTMLDivElement | null>(null)
   const contentRef = useRef<HTMLDivElement | null>(null)
   const showRef = useRef<DumpShow<unknown> | null>(null)
-  const [mode, setMode] = useState<'write' | 'filled' | 'parsed'>('write')
-  const [draftText, setDraftText] = useState('')
+  const [mode, setMode] = useState<'write' | 'filled' | 'parsed'>(opened.day?.log ? 'filled' : 'write')
+  const [draftText, setDraftText] = useState(() => {
+    if (!opened.day) return ''
+    return opened.day.log ? notesOf(opened.day.log) : loadDraft(user.id, activeDate)
+  })
   const [additionText, setAdditionText] = useState('')
-  const [loadingInitial, setLoadingInitial] = useState(true)
+  const [loadingInitial, setLoadingInitial] = useState(!opened.day)
   const [parsing, setParsing] = useState(false)
   const [playing, setPlaying] = useState(false)
   const [writingBig, setWritingBig] = useState(false)
@@ -139,12 +147,12 @@ export default function DumpPage({
   const [reloadCount, setReloadCount] = useState(0)
 
   const [articleTab, setArticleTab] = useState<'article' | 'raw'>('article')
-  const [projects, setProjects] = useState<Project[]>([])
-  const [lookBack, setLookBack] = useState<LookBack | null>(null)
+  const [projects, setProjects] = useState<ProjectChoice[]>(opened.day?.projects ?? [])
+  const [lookBack, setLookBack] = useState<LookBack | null>(opened.day?.look_back ?? null)
   const { openWeek, weekDialog } = useWeekDialog(onNavigate)
   const { openYear, yearDialog } = useYearDialog(onNavigate)
   /** Quick lines of this day that no entry has taken in yet. */
-  const [notes, setNotes] = useState<DayNote[]>([])
+  const [notes, setNotes] = useState<DayNote[]>(opened.day?.notes ?? [])
   const [keeping, setKeeping] = useState(false)
   /** It is not known then whether the day already has an entry. */
   const [loadedOffline, setLoadedOffline] = useState(false)
@@ -160,24 +168,43 @@ export default function DumpPage({
 
   useEffect(() => {
     const controller = new AbortController()
-    setLoadingInitial(true)
+    const known = reloadCount === 0 && opened.date === activeDate ? opened.day : undefined
+    const askedAfter = changesSoFar()
+    const show = (day: DumpDay) => {
+      setPillars(day.pillars)
+      setNotes(day.notes)
+      setProjects(day.projects)
+      setLookBack(day.look_back)
+      setLog(day.log)
+    }
+    const open = (day: DumpDay) => {
+      show(day)
+      setDraftText(day.log ? notesOf(day.log) : loadDraft(user.id, activeDate))
+      setMode(day.log ? 'filled' : 'write')
+    }
     setLoadError(null)
-    Promise.all([fetchPillars(controller.signal), fetchLogByDate(activeDate, controller.signal)])
-      .then(([loadedPillars, dateResult]) => {
-        setPillars(loadedPillars)
-        setLoadedOffline(false)
-        if (dateResult.exists && dateResult.log) {
-          setLog(dateResult.log)
-          setDraftText(dateResult.log.raw_brain_dump || dateResult.log.article_markdown)
-          setMode('filled')
-        } else {
-          setLog(null)
-          setDraftText(loadDraft(user.id, activeDate))
-          setMode('write')
+    setLoadedOffline(false)
+    setLoadingInitial(!known)
+    fetchDumpDay(activeDate, controller.signal)
+      .then((day) => {
+        if (controller.signal.aborted) return
+        if (!known) return open(day)
+        // Something was sent from this page meanwhile, and its answer is newer than this one.
+        if (changesSoFar() !== askedAfter) return
+        if (Boolean(day.log) !== Boolean(known.log)) {
+          // The entry appeared or was deleted on another device. Unsent notes go on in the field for additions.
+          if (day.log) setAdditionText(loadDraft(user.id, activeDate))
+          return open(day)
+        }
+        show(day)
+        if (day.log && known.log) {
+          const [before, now] = [notesOf(known.log), notesOf(day.log)]
+          setDraftText((text) => (text === before ? now : text))
         }
       })
       .catch((err) => {
-        if (controller.signal.aborted) return
+        // The day is on the page already; whatever is done next will tell what is wrong.
+        if (controller.signal.aborted || known) return
         if (isOffline(err)) {
           // Writing works without a connection; the notes leave later (lib/outbox.ts).
           setDraftText(loadDraft(user.id, activeDate))
@@ -191,27 +218,13 @@ export default function DumpPage({
         if (!controller.signal.aborted) setLoadingInitial(false)
       })
     return () => controller.abort()
-  }, [activeDate, user.id, reloadCount])
+  }, [activeDate, user.id, reloadCount, opened])
 
-  // Small extras: the page is complete without them.
+  // Kept up to date with every change made here, for the next time this page opens.
+  const isLoaded = !loadingInitial && !loadError && !loadedOffline
   useEffect(() => {
-    const controller = new AbortController()
-    fetchProjects(controller.signal)
-      .then((res) => setProjects(res.projects))
-      .catch(() => {})
-    if (!targetDate) fetchLookBack(controller.signal).then(setLookBack).catch(() => {})
-    return () => controller.abort()
-  }, [targetDate, reloadCount])
-
-  useEffect(() => {
-    const controller = new AbortController()
-    fetchDayNotes(activeDate, controller.signal)
-      .then(setNotes)
-      .catch((err) => {
-        if (!controller.signal.aborted && !isOffline(err)) toastError(err, t('Unable to load your kept notes.'))
-      })
-    return () => controller.abort()
-  }, [activeDate, reloadCount])
+    if (isLoaded) rememberDay(user.id, activeDate, { log, pillars, notes, projects, look_back: lookBack })
+  }, [isLoaded, user.id, activeDate, log, pillars, notes, projects, lookBack])
 
   const typed = mode === 'filled' ? additionText : draftText
 

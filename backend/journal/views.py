@@ -608,30 +608,23 @@ def logs_list_create_view(request):
     )
 
 
+def describe_log(user, day: date) -> dict[str, Any] | None:
+    """The whole entry of this day, or None."""
+    log = DailyLog.objects.filter(user=user, date=day).prefetch_related("items__pillar", "items__project").first()
+    return DailyLogSerializer(log, context={"include_neighbors": True}).data if log else None
+
+
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def log_by_date_view(request, iso_date: str):
     target = _parse_iso_date(iso_date)
-    log = (
-        DailyLog.objects.filter(user=request.user, date=target)
-        .prefetch_related("items__pillar", "items__project")
-        .first()
-    )
-    if not log:
-        return Response(
-            {
-                "exists": False,
-                "date": target.isoformat(),
-                "previous": context_for_date(request.user, target),
-                "log": None,
-            }
-        )
+    log = describe_log(request.user, target)
     return Response(
         {
-            "exists": True,
+            "exists": log is not None,
             "date": target.isoformat(),
             "previous": context_for_date(request.user, target),
-            "log": DailyLogSerializer(log, context={"include_neighbors": True}).data,
+            "log": log,
         }
     )
 

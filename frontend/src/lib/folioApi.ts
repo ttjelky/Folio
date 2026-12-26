@@ -1,5 +1,6 @@
 import type { FolioUser } from './authApi'
 import { browserTimezone } from './dates'
+import { forgetDays } from './dayMemory'
 import { t } from './i18n'
 import type { Comparison, DayComparison } from './score'
 
@@ -301,6 +302,18 @@ export interface LookBack {
   memory: { id: number; label: string; day_title: string } | null
 }
 
+export type ProjectChoice = Pick<Project, 'id' | 'name' | 'status'>
+
+/** Everything the Dump page shows of one day. */
+export interface DumpDay {
+  log: DailyLog | null
+  pillars: Pillar[]
+  notes: DayNote[]
+  projects: ProjectChoice[]
+  /** Only for today. */
+  look_back: LookBack | null
+}
+
 export interface ProjectsListResponse {
   total_projects: number
   total_changelogs: number
@@ -377,6 +390,7 @@ async function apiRequest<T>(
     headers['Content-Type'] = 'application/json'
   }
   let res: Response
+  if (method !== 'GET') forgetDays()
   try {
     res = await fetch(url, {
       method,
@@ -388,6 +402,8 @@ async function apiRequest<T>(
   } catch (err) {
     if (options.signal?.aborted) throw err
     throw new ApiError(t('Folio could not reach the server. Check your connection.'), 0)
+  } finally {
+    if (method !== 'GET') forgetDays()
   }
   if (res.status === 204) {
     return undefined as T
@@ -563,10 +579,6 @@ export async function restoreDailyLog(id: number): Promise<DailyLog> {
   return apiRequest(`/api/logs/${id}/restore/`, { method: 'POST' })
 }
 
-export async function fetchDayNotes(date: string, signal?: AbortSignal): Promise<DayNote[]> {
-  return (await apiRequest<{ notes: DayNote[] }>(`/api/notes/?date=${date}`, { signal })).notes
-}
-
 export async function keepDayNote(date: string, text: string): Promise<DayNote> {
   return apiRequest('/api/notes/', { method: 'POST', body: { date, text } })
 }
@@ -673,8 +685,23 @@ export async function askArchive(
   return apiRequest('/api/logs/ask/', { method: 'POST', body: { question }, signal })
 }
 
-export async function fetchLookBack(signal?: AbortSignal): Promise<LookBack> {
-  return apiRequest('/api/look-back/', { signal })
+let early: { date: string; at: number; day: Promise<DumpDay> } | null = null
+
+/** Asks for a day before its page is there, while Folio still finds out who is signed in. */
+export function fetchDumpDayEarly(date: string) {
+  const day = apiRequest<DumpDay>(`/api/dump/${date}/`)
+  day.catch(() => {})
+  early = { date, at: Date.now(), day }
+}
+
+export async function fetchDumpDay(date: string, signal?: AbortSignal): Promise<DumpDay> {
+  const asked = early
+  early = null
+  if (asked?.date === date && Date.now() - asked.at < 60_000) {
+    const day = await asked.day.catch(() => null)
+    if (day) return day
+  }
+  return apiRequest(`/api/dump/${date}/`, { signal })
 }
 
 export async function fetchWeek(date: string, signal?: AbortSignal): Promise<WeekReview> {

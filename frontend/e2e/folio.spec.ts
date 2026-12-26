@@ -99,6 +99,41 @@ test('the notes of an update grow with their text', async ({ page }) => {
   await expect.poll(height).toBeGreaterThan(before * 2)
 })
 
+test('coming back to Dump shows the day at once, with what changed meanwhile', async ({ page }) => {
+  await start(page)
+  await page.goto('/app')
+  const rows = page.locator('.today-card .today-list__row')
+  await expect(rows.first()).toBeVisible()
+  const count = await rows.count()
+  const goTo = (name: string) => page.locator('nav a:visible', { hasText: name }).first().click()
+
+  // The server is slow: what was here is shown without waiting for it.
+  await page.route('**/api/dump/**', async (route) => {
+    await new Promise((done) => setTimeout(done, 3000))
+    await route.continue()
+  })
+  await goTo('Calendar')
+  await expect(rows).toHaveCount(0)
+  await goTo('Dump')
+  await expect(rows).toHaveCount(count, { timeout: 1500 })
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+
+  // Another device adds an item: the page shows it after it has asked the server.
+  await goTo('Calendar')
+  await page.evaluate(async () => {
+    const token = document.cookie.match(/csrftoken=([^;]+)/)![1]
+    const { today } = await (await fetch('/api/calendar/')).json()
+    const { log } = await (await fetch(`/api/logs/by-date/${today}/`)).json()
+    await fetch(`/api/logs/${log.id}/items/`, {
+      method: 'POST',
+      headers: { 'X-CSRFToken': token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'From the phone', effort: 1 }),
+    })
+  })
+  await goTo('Dump')
+  await expect(rows.filter({ hasText: 'From the phone' })).toBeVisible()
+})
+
 test('the desk is as it was left after another page', async ({ page }) => {
   await start(page)
   await page.goto('/app')

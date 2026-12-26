@@ -117,7 +117,7 @@ class DayNoteTests(Base):
         self.assertEqual(self.client.delete(f"/api/notes/{foreign.id}/").status_code, 404)
         listed = self.client.get(f"/api/notes/?date={day}").json()["notes"]
         self.assertEqual([n["text"] for n in listed], ["Fixed the login", "Ran 5km"])
-        self.assertEqual(self.client.get("/api/look-back/").json()["notes_date"], day)
+        self.assertEqual(self.look_back()["notes_date"], day)
 
         log = self.post(
             "/api/logs/parse/",
@@ -125,7 +125,7 @@ class DayNoteTests(Base):
         ).json()["log"]
         self.assertEqual(set(DayNote.objects.values_list("id", flat=True)), {second["id"], foreign.id})
         self.post(f"/api/logs/{log['id']}/append/", {"text": "Ran 5km", "note_ids": [second["id"]]})
-        self.assertEqual(self.client.get("/api/look-back/").json()["notes_date"], None)
+        self.assertEqual(self.look_back()["notes_date"], None)
 
 
 class YearTests(Base):
@@ -158,7 +158,7 @@ class YearTests(Base):
         for now, year in ((datetime(2026, 1, 5, 9, tzinfo=UTC), 2025), (datetime(2026, 1, 20, 9, tzinfo=UTC), None)):
             with patch("django.utils.timezone.now", return_value=now):
                 self.client.force_login(self.user)
-                self.assertEqual(self.client.get("/api/look-back/").json()["year"], year)
+                self.assertEqual(self.look_back()["year"], year)
 
 
 def answer(body):

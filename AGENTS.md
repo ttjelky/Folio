@@ -45,6 +45,7 @@ Core loop:
 - **Items and projects**: `ChecklistItem.project` is found by the project's name in the notes or picked in the item dialog; `ChecklistItem.changelog` is the update that already tells about it. Rebuilding a day's items must keep both (`_replace_log_items`).
 - **Regenerate never takes the user's work**: an item the user added or changed has `is_edited` and stays; `found_title` is what Folio first called it, so it is not found twice. The day before is in `DailyLog.before_regenerate` for Undo (`journal/services/regenerate.py`); call `forget_day` in every later edit.
 - **Quick notes (`DayNote`)**: kept on the Dump page without AI and shown above the text. An entry takes them in by `note_ids`, and only then are they deleted, in the same transaction.
+- **The Dump page loads in one request** (`GET /api/dump/<date>/`, `dump_view`): the free server is slow at several at once, so add what the page needs there. `lib/dayMemory.ts` keeps the days already shown and Dump opens from it at once, then asks the server; every request that changes something empties it (`apiRequest`).
 - **Log list**: `GET /api/logs/` sends whole months until there are 30 days (`archive_page`), and `?before=` the rest, always without the texts (`ArchiveLogSerializer`). The chart and the numbers still use every day.
 - **Questions to a long archive**: the AI first names what to search for, then gets the days that match (`_choose_entries`).
 - **Year review** (`journal/services/years.py`): like the week review, but without points and comparisons on purpose.

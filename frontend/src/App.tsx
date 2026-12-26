@@ -4,8 +4,10 @@ import { FeedbackHost } from './components/FeedbackHost'
 import { PageSkeleton } from './components/PageState'
 import { fetchSession, logoutAccount, type FolioUser } from './lib/authApi'
 import { loadLastUser, saveLastUser } from './lib/draftStore'
-import { setUserTimezone } from './lib/dates'
+import { setUserTimezone, todayIso } from './lib/dates'
+import { forgetDays } from './lib/dayMemory'
 import { getLeaveGuard, toastError } from './lib/feedback'
+import { fetchDumpDayEarly } from './lib/folioApi'
 import { reportGoogleResult } from './lib/google'
 import { setLanguage, t, useLanguage, type Text } from './lib/i18n'
 import { sendWaiting } from './lib/outbox'
@@ -143,6 +145,12 @@ function Pages() {
   // Asked again when the connection is back: only then can the notes written offline leave.
   useEffect(() => {
     const controller = new AbortController()
+    const lastUser = loadLastUser()
+    const { pathname, search } = readLocation()
+    if (lastUser && pathname === '/app' && !search) {
+      setUserTimezone(lastUser.timezone_name)
+      fetchDumpDayEarly(todayIso())
+    }
     const check = () =>
       fetchSession(controller.signal)
         .then((data) => {
@@ -189,6 +197,7 @@ function Pages() {
       toastError(err, t('Unable to sign out.'))
       return
     }
+    forgetDays()
     setUser(null)
     void navigate('/')
   }, [navigate, setUser])

@@ -11,8 +11,9 @@ from django.core import mail
 from django.core.cache import cache
 from django.core.management import call_command
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
-from journal.models import ChecklistItem, DailyLog, Pillar, Project, ProjectChangelog, WeekReview
+from journal.models import ChecklistItem, DailyLog, DayNote, Pillar, Project, ProjectChangelog, WeekReview
 from journal.services.providers import ProviderError
 from journal.services.scoring import ensure_default_pillars, recalculate_user_logs
 
@@ -43,6 +44,9 @@ class Base(TestCase):
         recalculate_user_logs(self.user)
         log.refresh_from_db()
         return log
+
+    def look_back(self):
+        return self.client.get(f"/api/dump/{timezone.localdate()}/").json()["look_back"]
 
     def use_ai(self):
         self.user.llm_provider, self.user.llm_api_key = "anthropic", "k"
@@ -176,13 +180,31 @@ class LookingBackTests(Base):
         self.fill_week()
         self.day(date(2026, 11, 20), "A month back", ("Tests", 0))
         with patch("django.utils.timezone.now", return_value=SUNDAY):
-            data = self.client.get("/api/look-back/").json()
+            data = self.look_back()
             self.assertEqual(data["week_start"], "2026-12-14")
             self.assertEqual((data["memory"]["label"], data["memory"]["day_title"]), ("A month ago", "A month back"))
             self.day(date(2025, 12, 20), "A year back", ("Tests", 0))
-            self.assertEqual(self.client.get("/api/look-back/").json()["memory"]["day_title"], "A year back")
+            self.assertEqual(self.look_back()["memory"]["day_title"], "A year back")
         with patch("django.utils.timezone.now", return_value=SUNDAY + timedelta(days=2)):
-            self.assertIsNone(self.client.get("/api/look-back/").json()["week_start"])
+            self.assertIsNone(self.look_back()["week_start"])
+
+    def test_dump_page_gets_its_day_in_one_answer(self):
+        day = date(2026, 12, 1)
+        log = self.day(day, "Tests day", ("Tests", 0))
+        DayNote.objects.create(user=self.user, date=day, text="Mine")
+        DayNote.objects.create(user=self.other, date=day, text="Not yours")
+        project = Project.objects.create(user=self.user, name="Folio")
+        Project.objects.create(user=self.other, name="Foreign")
+        data = self.client.get(f"/api/dump/{day}/").json()
+        self.assertEqual(data["log"], self.client.get(f"/api/logs/by-date/{day}/").json()["log"])
+        self.assertEqual(data["log"]["id"], log.id)
+        self.assertEqual(data["pillars"], self.client.get("/api/pillars/").json()["pillars"])
+        self.assertEqual([note["text"] for note in data["notes"]], ["Mine"])
+        self.assertEqual(data["projects"], [{"id": project.id, "name": "Folio", "status": project.status}])
+        self.assertIsNone(data["look_back"])
+        self.assertIsNone(self.client.get("/api/dump/2026-12-02/").json()["log"])
+        self.client.logout()
+        self.assertEqual(self.client.get(f"/api/dump/{day}/").status_code, 403)
 
     def test_question_without_ai_finds_other_forms_of_the_word(self):
         self.day(date(2026, 12, 1), "Пробіг 5 км", ("Пробіг 5 км", 2))

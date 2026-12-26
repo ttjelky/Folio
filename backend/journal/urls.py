@@ -5,9 +5,9 @@ from .more_views import (
     changelog_photo_view,
     day_note_view,
     day_notes_view,
+    dump_view,
     export_view,
     import_view,
-    look_back_view,
     project_commits_view,
     project_share_view,
     public_project_view,
@@ -50,6 +50,7 @@ urlpatterns = [
     # Google Calendar
     path("google/disconnect/", google_disconnect_calendar_view, name="google-disconnect"),
     # Daily Logs & AI Synthesis
+    path("dump/<str:iso_date>/", dump_view, name="dump"),
     path("logs/", logs_list_create_view, name="logs-list"),
     path("logs/parse/", parse_daily_dump_view, name="logs-parse"),
     path("logs/extract-items/", extract_items_preview_view, name="logs-extract-items"),
@@ -64,7 +65,6 @@ urlpatterns = [
     path("logs/<int:pk>/items/<int:item_id>/", log_item_detail_view, name="log-item-detail"),
     # Looking back
     path("logs/ask/", ask_view, name="logs-ask"),
-    path("look-back/", look_back_view, name="look-back"),
     path("weeks/<str:iso_date>/", week_view, name="week"),
     path("years/<int:year>/", year_view, name="year"),
     path("notes/", day_notes_view, name="day-notes"),

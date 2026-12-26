@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import secrets
+from datetime import date
+from typing import Any
 
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404
@@ -13,10 +15,11 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from accounts.texts import tr
-from journal.models import ChangelogPhoto, DayNote, Project
+from journal.models import ChangelogPhoto, DayNote, Pillar, Project
 from journal.serializers import (
     ArchiveLogSerializer,
     DayNoteSerializer,
+    PillarSerializer,
     ProjectSerializer,
     PublicProjectSerializer,
 )
@@ -24,9 +27,10 @@ from journal.services.archive import ask_archive, find_memory
 from journal.services.backup import MAX_FILE_BYTES, BackupError, build_export, read_backup
 from journal.services.github import GitHubError, new_commits
 from journal.services.providers import ProviderError
+from journal.services.scoring import ensure_default_pillars
 from journal.services.weeks import describe_week, finished_week, write_week_text
 from journal.services.years import describe_year, finished_year, write_year_text
-from journal.views import _parse_iso_date
+from journal.views import _parse_iso_date, describe_log
 
 
 @api_view(["GET", "POST"])
@@ -80,20 +84,36 @@ def day_note_view(request, pk: int):
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+def _look_back(user, today: date) -> dict[str, Any]:
+    """What the Dump page offers to look back at today."""
+    monday = finished_week(user)
+    left = DayNote.objects.filter(user=user, date__lt=today).order_by("-date").first()
+    return {
+        # Quick notes of an earlier day that never became an entry.
+        "notes_date": left.date.isoformat() if left else None,
+        "year": finished_year(user),
+        "week_start": monday.isoformat() if monday else None,
+        "memory": find_memory(user, today),
+    }
+
+
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
-def look_back_view(request):
-    """What the Dump page offers to look back at today."""
+def dump_view(request, iso_date: str):
+    """Everything the Dump page shows of one day, in one answer: on a small server five are much slower."""
+    day = _parse_iso_date(iso_date)
     today = timezone.localdate()
-    monday = finished_week(request.user)
-    left = DayNote.objects.filter(user=request.user, date__lt=today).order_by("-date").first()
+    ensure_default_pillars(request.user)
+    pillars = Pillar.objects.filter(user=request.user, is_active=True).order_by("sort_order", "id")
+    notes = DayNote.objects.filter(user=request.user, date=day)
     return Response(
         {
-            # Quick notes of an earlier day that never became an entry.
-            "notes_date": left.date.isoformat() if left else None,
-            "year": finished_year(request.user),
-            "week_start": monday.isoformat() if monday else None,
-            "memory": find_memory(request.user, today),
+            "log": describe_log(request.user, day),
+            "pillars": PillarSerializer(pillars, many=True).data,
+            "notes": DayNoteSerializer(notes, many=True).data,
+            # Only what the item dialog needs to offer them.
+            "projects": list(Project.objects.filter(user=request.user).values("id", "name", "status")),
+            "look_back": _look_back(request.user, today) if day == today else None,
         }
     )
 

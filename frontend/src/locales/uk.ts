@@ -330,7 +330,6 @@ export const texts = {
   'Good evening': 'Доброго вечора',
   'Added to your entry': 'Додано до запису',
   'Your article is ready': 'Стаття готова',
-  'Unable to load your kept notes.': 'Не вдалося завантажити збережені нотатки.',
   'Unable to keep this note.': 'Не вдалося зберегти нотатку.',
   'Unable to remove this note.': 'Не вдалося прибрати нотатку.',
   'Unable to put this note back.': 'Не вдалося повернути нотатку.',
