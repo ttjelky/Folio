@@ -421,6 +421,54 @@ button.parsed-action-pill:disabled {
   }
 }
 
+/* ---------- Publishing an update (lib/updateIsland.ts) ---------- */
+
+.proj-devlog-col {
+  position: relative;
+  isolation: isolate;
+}
+
+/* The feed makes room by itself; the browser must not scroll the page to follow an older update. */
+html:has(.update-island) {
+  overflow-anchor: none;
+}
+
+/* The sheet and the new update lie between the two layers. */
+.proj-devlog-col [data-island] {
+  position: relative;
+  z-index: 2;
+  background: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.update-island {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+
+  & > svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+
+  & .dump-island__shade {
+    display: none;
+  }
+
+  & .dump-island__skin--card:not(.is-covered) {
+    fill: var(--sheet);
+  }
+}
+
+.update-island--over {
+  z-index: 3;
+}
+
 /* The scene draws the box of these elements itself. */
 :is(.dump-composer-card, .today-card)[data-island] {
   border-color: transparent;
@@ -1637,6 +1685,7 @@ button.onb-option:active:not(:disabled) {
 
 @media (prefers-reduced-motion: no-preference) {
   .panel-swap,
+  .changelog-card__more-label,
   .page-state {
     animation: settle 0.28s var(--ease-out);
   }

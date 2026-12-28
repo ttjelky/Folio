@@ -1,8 +1,9 @@
-import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 
 import { formatDate } from '../lib/dates'
 import type { ProjectChangelog } from '../lib/folioApi'
 import { t } from '../lib/i18n'
+import { Unfold } from '../lib/unfold'
 import { ChangelogBody } from './ChangelogBody'
 import { PhotoGrid } from './Photos'
 
@@ -18,6 +19,7 @@ export function UpdateCard({ update, actions }: UpdateCardProps) {
   const [isLong, setIsLong] = useState(false)
   const cardRef = useRef<HTMLElement | null>(null)
   const textRef = useRef<HTMLDivElement | null>(null)
+  const unfoldRef = useRef<Unfold | null>(null)
 
   useLayoutEffect(() => {
     const box = textRef.current
@@ -35,12 +37,13 @@ export function UpdateCard({ update, actions }: UpdateCardProps) {
   }, [])
 
   const toggle = () => {
-    // Folding a text that was read to its end must not leave the reader somewhere below it.
-    if (open && cardRef.current && cardRef.current.getBoundingClientRect().top < 0) {
-      cardRef.current.scrollIntoView({ block: 'start' })
-    }
+    const box = textRef.current!
+    unfoldRef.current ??= new Unfold(box, parseFloat(getComputedStyle(box).getPropertyValue('--update-limit')))
+    unfoldRef.current.to(!open, cardRef.current!)
     setOpen(!open)
   }
+
+  useEffect(() => () => unfoldRef.current?.stop(), [])
 
   const handleClick = (e: MouseEvent) => {
     if (!isLong || (e.target as Element).closest('a, button')) return
@@ -54,6 +57,7 @@ export function UpdateCard({ update, actions }: UpdateCardProps) {
       ref={cardRef}
       className={`changelog-card ${update.is_draft ? 'is-draft' : ''} ${isLong ? 'is-long' : ''}`}
       onClick={handleClick}
+      data-update-id={update.id}
       data-node-id="30:161"
     >
       <div className="changelog-card__meta" data-node-id="30:162">
@@ -77,7 +81,9 @@ export function UpdateCard({ update, actions }: UpdateCardProps) {
       </div>
       {isLong && (
         <button type="button" className="text-btn changelog-card__more" aria-expanded={open} onClick={toggle}>
-          {open ? t('Show less') : t('Show the whole update')}
+          <span key={String(open)} className="changelog-card__more-label">
+            {open ? t('Show less') : t('Show the whole update')}
+          </span>
         </button>
       )}
       <PhotoGrid photos={update.photos} title={update.title} />

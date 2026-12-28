@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 
 import { ActionMenu } from '../components/ActionMenu'
 import { AutoTextarea } from '../components/AutoTextarea'
@@ -28,8 +29,10 @@ import {
   type Project,
   type ProjectCommit,
   type ProjectChangelog,
+  type ProjectChangelogResponse,
 } from '../lib/folioApi'
 import { many, t, type Text } from '../lib/i18n'
+import { showPublish, type PublishShow } from '../lib/updateIsland'
 import { CHANGELOG_TAGS, translateTags } from '../lib/changelogTags'
 
 const STATUS_LABELS: Record<Project['status'], Text> = {
@@ -107,6 +110,10 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
   /** Every project keeps its own unsent update, so none is published under another's name. */
   const [drafts, setDrafts] = useState<Record<number, UpdateDraft>>({})
   const [submittingUpdate, setSubmittingUpdate] = useState(false)
+  const stageRef = useRef<HTMLElement | null>(null)
+  const showRef = useRef<PublishShow<ProjectChangelogResponse> | null>(null)
+  /** What the pill has said, for a screen reader. */
+  const [published, setPublished] = useState('')
   const [commits, setCommits] = useState({ projectId: 0, list: [] as ProjectCommit[] })
   const [commitDialogOpen, setCommitDialogOpen] = useState(false)
   const [commitError, setCommitError] = useState('')
@@ -173,6 +180,14 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
       const prev = all[activeId] ?? storedDraft
       return { ...all, [activeId]: { ...prev, ...(typeof change === 'function' ? change(prev) : change) } }
     })
+
+  const draftsRef = useRef(drafts)
+  useEffect(() => {
+    draftsRef.current = drafts
+  }, [drafts])
+
+  // The scene belongs to the sheet of one project.
+  useEffect(() => () => showRef.current?.skip(), [activeId])
 
   // Leaving the page must not lose what is written; only photos are too large to keep.
   useEffect(() => {
@@ -388,41 +403,66 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
   }
 
   const handlePublishChangelog = async (isDraft: boolean) => {
-    if (!activeProject || submittingUpdate) return
+    if (!activeProject || submittingUpdate || !stageRef.current) return
+    const projectId = activeProject.id
+    /** What was typed while this was on its way is the start of the next update. */
+    const isUntouched = (all: Record<number, UpdateDraft>) => (all[projectId] ?? draft) === draft
+    const summary = ({ changelog }: ProjectChangelogResponse) => {
+      const version = changelog.version_or_tag
+      return isDraft ? t('Saved draft {version}.', { version }) : t('Published {version}.', { version })
+    }
+
+    const request = createProjectChangelog(projectId, {
+      authoring_mode: authoringMode,
+      version_or_tag: versionInput.trim() || activeProject.next_version_suggestion,
+      raw_input: authoringMode === 'ai_dump' ? rawDumpNotes.trim() : '',
+      title: authoringMode === 'manual' ? manualTitle.trim() : undefined,
+      summary: authoringMode === 'manual' ? manualSummary.trim() : undefined,
+      content_markdown: authoringMode === 'manual' ? manualMarkdown.trim() : undefined,
+      is_draft: isDraft,
+      photos,
+      github_sha: shownCommits?.find((commit) => composerLines.has(commit.subject))?.sha,
+      item_ids: waitingItems.filter((item) => !unusedItems.includes(item)).map((item) => item.id),
+    }).then((res) => {
+      // At once, or leaving the page during the scene would bring the published notes back.
+      if (isUntouched(draftsRef.current)) saveProjectDraft(userId, projectId, { ...EMPTY_DRAFT })
+      return res
+    })
+
+    // The scene of the update before may still be settling.
+    showRef.current?.skip()
+    const show = showPublish(stageRef.current, {
+      words: composerText.replace(/\s+/g, ' ').trim() || manualTitle.trim(),
+      answer: request,
+      summary,
+      onAnswer: (res) =>
+        flushSync(() => {
+          replaceProject(res.project)
+          setDrafts((all) => (isUntouched(all) ? { ...all, [projectId]: EMPTY_DRAFT } : all))
+          setSubmittingUpdate(false)
+        }),
+      find: (res) =>
+        stageRef.current?.querySelector<HTMLElement>(`[data-update-id="${res.changelog.id}"]`) ?? null,
+      onFail: () => flushSync(() => setSubmittingUpdate(false)),
+    })
+    showRef.current = show
+    setPublished('')
     setSubmittingUpdate(true)
 
     try {
-      const res = await createProjectChangelog(activeProject.id, {
-        authoring_mode: authoringMode,
-        version_or_tag: versionInput.trim() || activeProject.next_version_suggestion,
-        raw_input: authoringMode === 'ai_dump' ? rawDumpNotes.trim() : '',
-        title: authoringMode === 'manual' ? manualTitle.trim() : undefined,
-        summary: authoringMode === 'manual' ? manualSummary.trim() : undefined,
-        content_markdown: authoringMode === 'manual' ? manualMarkdown.trim() : undefined,
-        is_draft: isDraft,
-        photos,
-        github_sha: shownCommits?.find((commit) => composerLines.has(commit.subject))?.sha,
-        item_ids: waitingItems.filter((item) => !unusedItems.includes(item)).map((item) => item.id),
-      })
-
-      replaceProject(res.project)
-      // What was typed while this was on its way is the start of the next update.
-      setDrafts((all) =>
-        (all[activeProject.id] ?? draft) === draft ? { ...all, [activeProject.id]: EMPTY_DRAFT } : all,
-      )
-      if (res.notice) {
-        toast(res.notice, 'info', {
+      const { answer, told } = await show.result
+      if (answer.notice) {
+        toast(answer.notice, 'info', {
           label: t('AI settings'),
           onClick: () => onNavigate('/app/settings'),
         })
+      } else if (told) {
+        setPublished(summary(answer))
       } else {
-        const version = res.changelog.version_or_tag
-        toast(isDraft ? t('Saved draft {version}.', { version }) : t('Published {version}.', { version }))
+        toast(summary(answer))
       }
     } catch (err) {
       toastError(err, t('Unable to save this update.'))
-    } finally {
-      setSubmittingUpdate(false)
     }
   }
 
@@ -563,7 +603,10 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
           </aside>
 
           {/* Right Active Project Devlog Workspace (Figma node 30:126) */}
-          <section className="proj-devlog-col" data-node-id="30:126">
+          <section ref={stageRef} className="proj-devlog-col" data-node-id="30:126">
+            <p className="visually-hidden" role="status">
+              {published}
+            </p>
             {!activeProject ? (
               <div className="empty-archive-card">
                 <p className="eyebrow-mono">{t('NO PROJECTS YET')}</p>

@@ -492,6 +492,40 @@ test('a tap on the chart shows a day, the second one opens it', async ({ page, i
   await expect(page).toHaveURL(/\/app\/articles\/\d+$/)
 })
 
+test('publishing plays in the sheet, and a failure gives the notes back', async ({ page }) => {
+  await start(page)
+  await page.goto('/app/projects')
+  const notes = page.locator('#proj-ai-dump-input')
+  const sheet = page.locator('.proj-composer-card')
+  const publish = page.getByRole('button', { name: 'Structure & publish' })
+  const pill = page.locator('.update-island .dump-island__label')
+
+  await page.route('**/changelogs/', (route) => route.fulfill({ status: 500, json: { detail: 'Not now' } }))
+  await notes.fill('Fixed the quiet door')
+  await publish.click()
+  await expect(pill.filter({ hasText: 'That didn’t work' })).toBeVisible()
+  await expect(page.locator('.update-island')).toHaveCount(0)
+  await expect(notes).toHaveValue('Fixed the quiet door')
+  await expect(publish).toBeEnabled()
+
+  await page.unroute('**/changelogs/')
+  await notes.fill(Array.from({ length: 24 }, (_, n) => `Fixed the quiet door ${n + 1}`).join('\n'))
+  await publish.click()
+  await expect(pill.filter({ hasText: 'Published' })).toBeVisible()
+  const card = page.locator('.changelog-card', { hasText: 'quiet door 1' })
+  await expect(card).toBeVisible()
+  await expect(page.locator('.update-island')).toHaveCount(0)
+  await expect(notes).toHaveValue('')
+  await expect(card.locator('[style]:not([style=""])')).toHaveCount(0)
+  await expect(sheet).not.toHaveAttribute('style', /./)
+  // The feed made room for the update, and the page did not run away after the older ones.
+  await expect(sheet).toBeInViewport({ ratio: 0.9 })
+  await expect(card.getByRole('heading')).toBeInViewport()
+  await expect(sheet).not.toHaveAttribute('inert')
+  await page.reload()
+  await expect(notes).toHaveValue('')
+})
+
 test('a long update is folded, and commits come one at a time', async ({ page }) => {
   await start(page)
   const long = Array.from({ length: 16 }, (_, n) => `- ADDED: Change number ${n + 1}`).join('\n')
@@ -524,8 +558,12 @@ test('a long update is folded, and commits come one at a time', async ({ page })
   const folded = await height()
   await card.getByRole('heading', { name: 'A long one' }).click()
   await expect.poll(height).toBeGreaterThan(folded + 100)
+  // Turned around halfway and back, it still ends up whole and without leftovers.
+  await card.getByRole('button', { name: 'Show less' }).click()
+  await card.getByRole('button', { name: 'Show the whole update' }).click()
   await card.getByRole('button', { name: 'Show less' }).click()
   await expect.poll(height).toBe(folded)
+  await expect(card.locator('[style]:not([style=""])')).toHaveCount(0)
 
   const notes = page.locator('#proj-ai-dump-input')
   await page.getByRole('button', { name: '+ Last commit' }).click()

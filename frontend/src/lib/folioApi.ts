@@ -809,6 +809,8 @@ export async function deleteProjectChangelog(
   return apiRequest(`/api/projects/${projectId}/changelogs/${changelogId}/`, { method: 'DELETE' })
 }
 
+export interface ProjectChangelogResponse { changelog: ProjectChangelog; project: Project; notice: string }
+
 export async function createProjectChangelog(
   projectId: number,
   input: {
@@ -826,7 +828,7 @@ export async function createProjectChangelog(
     /** The newest commit this update tells about. */
     github_sha?: string
   },
-): Promise<{ changelog: ProjectChangelog; project: Project; notice: string }> {
+): Promise<ProjectChangelogResponse> {
   return apiRequest(`/api/projects/${projectId}/changelogs/`, {
     method: 'POST',
     body: input,

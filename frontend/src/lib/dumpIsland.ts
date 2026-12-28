@@ -31,6 +31,7 @@ import {
   type Pace,
   type RoundBox,
 } from './inkMotion'
+import { PillLabel } from './pillLabel'
 import { isDark } from './theme'
 
 /** What the answer put on the page. */
@@ -72,7 +73,6 @@ export interface DumpShow<T> {
 const PACE = {
   foldX: { ms: 440, damping: 0.87 },
   foldY: { ms: 390, damping: 0.86 },
-  pill: { ms: 390, damping: 0.76 },
   thin: { ms: 420, damping: 0.86 },
   swell: { ms: 520, damping: 1 },
   fall: { ms: 700, damping: 1 },
@@ -83,7 +83,6 @@ const PACE = {
   grow: { ms: 460, damping: 0.96 },
 } satisfies Record<string, Pace>
 
-const PILL = 52
 const DROP = 42
 /** How far the liquid reaches between the pill and the drop. */
 const VISCOUS = 46
@@ -91,12 +90,6 @@ const FOLD_MS = 460
 const TELL_MS = 580
 /** Waiting longer than this gets a word of comfort. */
 const PATIENCE_MS = 8000
-
-const ICONS = {
-  wait: '<circle cx="8" cy="8" r="6"/><path d="M8 2a6 6 0 0 1 6 6"/>',
-  done: '<path d="M3 8.6 6.5 12 13 4.8" pathLength="100"/>',
-  fail: '<path d="M8 3.2v5.6M8 12.4v.1"/>',
-}
 
 const FIND = {
   headline: '.hero-studio-headline',
@@ -192,7 +185,7 @@ class Scene {
   #tail: Bead[] = []
   /** Viscosity now; 0 draws every shell on its own. */
   #thick = 0
-  #label: { node: HTMLElement; width: number; stop: () => void } | null = null
+  #label: PillLabel | null = null
   /** Old headings that stay until the prompt bar opens, with the new ones waiting under them. */
   #headings: Array<{ ghost: HTMLElement; node: HTMLElement | null }> = []
 
@@ -240,13 +233,7 @@ class Scene {
       if (calm && clip.opens) clip.settled = true
     }
     this.#pour()
-    if (this.#label && this.#pill) this.#placeLabel(this.#label.node, this.#label.width)
-  }
-
-  #placeLabel(node: HTMLElement, width: number) {
-    const b = this.#pill!.box
-    node.style.transform = `translate(${b.x + b.w / 2}px, ${b.y + b.h / 2}px) translate(-50%, -50%)`
-    node.style.clipPath = `inset(-20px ${Math.max(0, (width - b.w) / 2 + 14)}px)`
+    this.#label?.place()
   }
 
   /** Ink that lies close together is one surface; the rest is drawn shell by shell. */
@@ -368,78 +355,6 @@ class Scene {
     void this.#fade(node, 0, 1, 460, { delay: 70 })
   }
 
-  /* ---------- The pill ---------- */
-
-  #changeLabel(icon: keyof typeof ICONS, words: string, reading = false) {
-    const pill = this.#pill!
-    const old = this.#label
-    if (old) {
-      old.stop()
-      const { style } = old.node
-      const from = Number(style.opacity || 1)
-      this.#label = null
-      this.clock
-        .tween(130, (p) => {
-          style.opacity = `${from * (1 - p)}`
-          style.marginTop = `${-10 * p}px`
-          style.filter = `blur(${p * 5}px)`
-        })
-        .then(() => old.node.remove(), ignore)
-    }
-
-    const node = document.createElement('div')
-    node.className = 'dump-island__label'
-    node.innerHTML = `<svg class="is-${icon}" viewBox="0 0 16 16">${ICONS[icon]}</svg><span><b></b></span>`
-    const line = node.querySelector('span')!
-    const run = node.querySelector('b')!
-    run.textContent = words
-    line.classList.toggle('dump-island__reel', reading)
-    this.#over.append(node)
-
-    let stop: () => void = ignore
-    const loop = run.offsetWidth + 36
-    if (reading && run.offsetWidth > line.offsetWidth) {
-      run.after(run.cloneNode(true))
-      let way = 0
-      stop = this.clock.each((ms) => {
-        way = (way + ms * 0.075) % loop
-        line.style.setProperty('--way', `${-way}px`)
-      })
-    }
-    if (icon === 'done') {
-      const tick = node.querySelector('path')!
-      void this.clock.tween(260, (p) => (tick.style.strokeDashoffset = `${100 * (1 - p)}`), {
-        delay: 130,
-      })
-    }
-
-    void this.clock.tween(
-      240,
-      (p) => {
-        node.style.opacity = `${p}`
-        node.style.marginTop = `${10 * (1 - p)}px`
-        node.style.filter = p < 0.99 ? `blur(${(1 - p) * 5}px)` : ''
-      },
-      { delay: old ? 60 : 150 },
-    )
-    const width = node.offsetWidth
-    this.#label = { node, width, stop }
-    const w = Math.min(width + 44, window.innerWidth - 32)
-    pill.to(
-      { x: pill.cx.goal - w / 2, y: pill.cy.goal - PILL / 2, w, h: PILL, r: PILL / 2 },
-      old ? PACE.pill : PACE.foldX,
-      old ? PACE.pill : PACE.foldY,
-    )
-  }
-
-  #dropLabel(ms: number) {
-    const label = this.#label
-    if (!label) return
-    this.#label = null
-    label.stop()
-    void this.#fade(label.node, 1, 0, ms).then(() => label.node.remove(), ignore)
-  }
-
   /* ---------- 1. The prompt bar becomes a pill ---------- */
 
   async fold(words: string, onWait: () => void) {
@@ -451,6 +366,7 @@ class Scene {
     const box = snug(bar)
     const pill = this.#shell(box, 'card', getComputedStyle(bar).borderTopColor)
     this.#pill = pill
+    this.#label = new PillLabel(this.clock, this.#over, pill)
     pill.drain = snug(submit)
     pill.ink = 1
     // A pointer over the button has turned it light.
@@ -482,7 +398,7 @@ class Scene {
       this.#clips[0].own = place
       pill.to(place, PACE.foldX, PACE.foldY)
     }
-    this.#changeLabel('wait', words, true)
+    this.#label!.show('wait', words, true)
     this.#draw()
     await this.clock.wait(FOLD_MS)
   }
@@ -543,17 +459,17 @@ class Scene {
   /* ---------- 2. Waiting and telling ---------- */
 
   comfort() {
-    if (this.#label) this.#changeLabel('wait', t('Still writing, almost there'))
+    if (this.#label?.shown) this.#label.show('wait', t('Still writing, almost there'))
   }
 
   async tell(summary: string) {
-    this.#changeLabel('done', summary)
+    this.#label!.show('done', summary)
     await this.clock.wait(TELL_MS)
   }
 
   async tellFailure() {
     const pill = this.#pill!
-    this.#changeLabel('fail', t('That didn’t work'))
+    this.#label!.show('fail', t('That didn’t work'))
     void this.clock.tween(
       420,
       (p) => (pill.shift = Math.sin(p * Math.PI * 5) * 9 * (1 - p)),
@@ -564,7 +480,7 @@ class Scene {
 
   /** The prompt bar opens again with the text still in it. */
   async reopen(change: () => void) {
-    this.#dropLabel(90)
+    this.#label!.drop(90)
     this.#replaceText(this.#find('subtitle'), change)
     this.#unfold()
     await this.clock.wait(740)
@@ -597,7 +513,7 @@ class Scene {
     } else {
       const rows = this.#growCards(before)
       if (!rows.length) {
-        this.#dropLabel(110)
+        this.#label!.drop(110)
         this.#unfold()
         this.#showHeadings()
         onScore(null)
@@ -676,7 +592,7 @@ class Scene {
     const x = from.x + from.w / 2
     const middle = from.y + from.h / 2
     const bar = at(this.#find('bar'))
-    this.#dropLabel(110)
+    this.#label!.drop(110)
     // Its mass goes into the drop, so the pill gets thinner, already on its way to the prompt bar.
     pill.to(
       { x: bar.x + bar.w / 2 - 50, y: bar.y + bar.h / 2 - 22, w: 100, h: 44, r: 22 },
