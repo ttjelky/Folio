@@ -96,12 +96,12 @@ def sync_daily_log(daily_log: DailyLog) -> None:
 
 def sync_outdated_events(user) -> None:
     """
-    Updates events of other days whose scores changed since their last sync: editing one day also
+    Updates events of other days that changed since their last sync: editing one day also
     changes the comparison of the next. What Google refuses stays outdated until the next sync.
     """
     if not user.google_calendar_connected:
         return
-    outdated = DailyLog.objects.filter(user=user, synced_at=None).exclude(google_event_id="")
+    outdated = DailyLog.objects.filter(user=user, synced_at=None, is_published=True).exclude(google_event_id="")
     for daily_log in outdated.order_by("-date")[:SYNC_BATCH]:
         try:
             sync_daily_log(daily_log)

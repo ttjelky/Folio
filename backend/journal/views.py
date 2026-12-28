@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone, translation
 from django.utils.formats import date_format
@@ -19,7 +19,7 @@ from rest_framework.response import Response
 from accounts import google
 from accounts.serializers import UserSerializer
 from accounts.texts import is_ukrainian, short_date, tr
-from journal.models import ChecklistItem, DailyLog, DayNote, Pillar, Project, ProjectChangelog, item_points
+from journal.models import ChangelogPhoto, ChecklistItem, DailyLog, DayNote, Pillar, Project, ProjectChangelog, item_points
 from journal.serializers import (
     ChecklistItemSerializer,
     DailyLogSerializer,
@@ -53,6 +53,7 @@ from journal.services.scoring import (
     recalculate_user_logs,
     retire_pillars,
     week_rollup,
+    without_photos,
 )
 
 
@@ -107,12 +108,14 @@ def _replace_log_items(
     """
     kept = [item for item in daily_log.items.all() if item.is_edited] if keep_edited else []
     kept_titles = {name.casefold() for item in kept for name in (item.title, item.found_title) if name}
-    # An item that stays keeps its project and does not come up for a project update again.
-    known = {item.title.casefold(): item for item in daily_log.items.all()}
+    # An item that stays keeps its id and project and does not come up for a project update again.
+    # The editor names it by id, because its title may be new; everything else by title.
+    known = {item.pk: item for item in daily_log.items.all() if item not in kept}
     pillars_by_id = {p.id: p for p in Pillar.objects.filter(user=user)}
     default_pillar = next((p for p in pillars_by_id.values() if p.is_active), None)
     ChecklistItem.objects.filter(daily_log=daily_log).exclude(pk__in=[item.pk for item in kept]).delete()
     items: list[ChecklistItem] = []
+    named_ids = {s["id"] for s in raw_items if isinstance(s, dict) and isinstance(s.get("id"), int)} if by_user else set()
     for spec in raw_items:
         if not isinstance(spec, dict):
             continue
@@ -125,12 +128,16 @@ def _replace_log_items(
         effort = _parse_effort(spec.get("effort"))
         duration_mins = _parse_minutes(spec.get("duration_mins"))
         is_completed = bool(spec.get("is_completed", True))
-        before = known.get(title[:240].casefold())
+        before = known.pop(spec["id"], None) if by_user and isinstance(spec.get("id"), int) else None
+        if before is None:
+            named = {item.title.casefold(): pk for pk, item in known.items() if pk not in named_ids}
+            before = known.pop(named.get(title[:240].casefold()), None)
         project_id = before.project_id if before else None
         if "project_id" in spec:
             project = _find_project(user, spec["project_id"])
             project_id = project.id if project else None
         item = ChecklistItem(
+            id=before.pk if before else None,
             daily_log=daily_log,
             pillar=pillar,
             title=title[:240],
@@ -143,7 +150,8 @@ def _replace_log_items(
         if by_user:
             same = before and all(getattr(before, f) == getattr(item, f) for f in EDITABLE_FIELDS)
             item.is_edited = before.is_edited if same else True
-            item.found_title = before.found_title if before else ""
+            if before:
+                item.found_title = before.found_title or (before.title if before.title != item.title else "")
         else:
             item.found_title = item.title
         items.append(item)
@@ -154,7 +162,7 @@ def _replace_log_items(
         item.save()
 
 
-EDITABLE_FIELDS = ("pillar_id", "effort", "duration_mins", "is_completed", "project_id")
+EDITABLE_FIELDS = ("title", "pillar_id", "effort", "duration_mins", "is_completed", "project_id")
 
 
 def _find_notes(user, day: date, raw_ids: Any):
@@ -355,6 +363,7 @@ def parse_daily_dump_view(request):
                 "is_sample": False,
                 "is_published": True,
                 "before_regenerate": None,
+                "synced_at": None,
             },
         )
         _replace_log_items(request.user, daily_log, synthesized["items"], by_user=False)
@@ -487,7 +496,7 @@ def logs_list_create_view(request):
                     "day_type": day_type,
                     "authoring_mode": authoring_mode,
                     "synthesis_source": "",
-                    "raw_brain_dump": raw_brain_dump or article_markdown,
+                    "raw_brain_dump": raw_brain_dump or without_photos(article_markdown),
                     "day_title": day_title[:160],
                     "lead_subtitle": lead_subtitle[:320],
                     "article_markdown": article_markdown,
@@ -495,6 +504,7 @@ def logs_list_create_view(request):
                     "is_published": is_published,
                     "is_sample": False,
                     "before_regenerate": None,
+                    "synced_at": None,
                 },
             )
             if isinstance(request.data.get("items"), list):
@@ -566,10 +576,10 @@ def logs_list_create_view(request):
         [lg for lg in all_logs if monday - timedelta(days=7) <= lg.date < monday],
     )
     if timeframe == "30d":
-        cutoff = today - timedelta(days=30)
+        cutoff = today - timedelta(days=29)
         chart_source = [lg for lg in chronological if lg.date >= cutoff]
     elif timeframe == "90d":
-        cutoff = today - timedelta(days=90)
+        cutoff = today - timedelta(days=89)
         chart_source = [lg for lg in chronological if lg.date >= cutoff]
     else:
         chart_source = chronological
@@ -605,6 +615,17 @@ def logs_list_create_view(request):
             "chart_points": chart_points,
             **page,
         }
+    )
+
+
+# With these a day of the sample notebook becomes the user's own, and stays when the samples go.
+OWN_WORDS = {"day_title", "lead_subtitle", "raw_brain_dump", "article_blocks", "article_markdown", "items"}
+
+
+def _notes_are_article(daily_log: DailyLog) -> bool:
+    return daily_log.authoring_mode == DailyLog.AuthoringMode.MANUAL and daily_log.raw_brain_dump.strip() in (
+        daily_log.article_markdown.strip(),
+        without_photos(daily_log.article_markdown),
     )
 
 
@@ -654,6 +675,9 @@ def log_detail_view(request, pk: int):
                 sync_outdated_events(request.user)
         return Response({"sync_error": sync_error})
 
+    # The notes of a hand-written day are the words of its article, until the user gives it other notes.
+    is_rewritten = "article_blocks" in request.data or "article_markdown" in request.data
+    notes_follow = is_rewritten and "raw_brain_dump" not in request.data and _notes_are_article(daily_log)
     with transaction.atomic():
         if "day_title" in request.data:
             daily_log.day_title = str(request.data["day_title"]).strip()[:160]
@@ -679,7 +703,11 @@ def log_detail_view(request, pk: int):
             daily_log.article_markdown = str(request.data["article_markdown"])
             daily_log.article_blocks = markdown_to_blocks(daily_log.article_markdown)
 
-        daily_log.before_regenerate = None
+        if notes_follow:
+            daily_log.raw_brain_dump = without_photos(daily_log.article_markdown)
+        if OWN_WORDS & set(request.data):
+            daily_log.is_sample = False
+        daily_log.before_regenerate = daily_log.synced_at = None
         daily_log.save()
 
         if isinstance(request.data.get("items"), list):
@@ -695,7 +723,9 @@ def log_detail_view(request, pk: int):
 @permission_classes([IsAuthenticated])
 def regenerate_log_view(request, pk: int):
     daily_log = get_object_or_404(DailyLog, pk=pk, user=request.user)
-    source_text = str(request.data.get("raw_brain_dump") or daily_log.raw_brain_dump or daily_log.article_markdown).strip()
+    source_text = without_photos(
+        str(request.data.get("raw_brain_dump") or daily_log.raw_brain_dump or daily_log.article_markdown)
+    )
     if not source_text:
         return Response({"detail": tr("Nothing to regenerate.")}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -707,6 +737,9 @@ def regenerate_log_view(request, pk: int):
 
     with transaction.atomic():
         daily_log.before_regenerate = remember_day(daily_log)
+        daily_log.synced_at = None
+        if source_text != daily_log.raw_brain_dump.strip():
+            daily_log.is_sample = False
         daily_log.raw_brain_dump = source_text
         daily_log.day_title = synthesized["day_title"]
         daily_log.lead_subtitle = synthesized["lead_subtitle"]
@@ -761,9 +794,10 @@ def append_to_log_view(request, pk: int):
     pillars = list(
         Pillar.objects.filter(user=request.user, is_active=True).order_by("sort_order", "id")
     ) or ensure_default_pillars(request.user)
-    previous_text = (daily_log.raw_brain_dump or daily_log.article_markdown).strip()
+    previous_text = without_photos(daily_log.raw_brain_dump or daily_log.article_markdown)
     full_text = f"{previous_text}\n\n{addition}".strip()
     is_manual = daily_log.authoring_mode == DailyLog.AuthoringMode.MANUAL
+    notes_follow = _notes_are_article(daily_log)
 
     # LLM calls stay outside the transaction.
     added = synthesize_daily_dump(request.user, addition, pillars)
@@ -787,7 +821,10 @@ def append_to_log_view(request, pk: int):
             ]
             daily_log.article_blocks = blocks
             daily_log.article_markdown = blocks_to_markdown(blocks)
-        daily_log.before_regenerate = None
+            if notes_follow:
+                daily_log.raw_brain_dump = without_photos(daily_log.article_markdown)
+        daily_log.is_sample = False
+        daily_log.before_regenerate = daily_log.synced_at = None
         daily_log.save()
         _find_notes(request.user, daily_log.date, request.data.get("note_ids")).delete()
 
@@ -858,6 +895,7 @@ def log_items_create_view(request, pk: int):
     effort = _parse_effort(request.data.get("effort"))
     duration_mins = _parse_minutes(request.data.get("duration_mins"))
 
+    last = daily_log.items.last()
     ChecklistItem.objects.create(
         daily_log=daily_log,
         pillar=pillar,
@@ -867,8 +905,10 @@ def log_items_create_view(request, pk: int):
         project=_find_project(request.user, request.data.get("project_id")),
         is_completed=True,
         is_edited=True,
-        sort_order=daily_log.items.count(),
+        sort_order=last.sort_order + 1 if last else 0,
     )
+    daily_log.is_sample = False
+    daily_log.save(update_fields=["is_sample"])
     forget_day(daily_log)
     recalculate_user_logs(request.user)
     daily_log.refresh_from_db()
@@ -893,7 +933,9 @@ def log_item_detail_view(request, pk: int, item_id: int):
 
     if "title" in request.data:
         cleaned = str(request.data["title"]).strip()
-        if cleaned:
+        if cleaned and cleaned[:240] != item.title:
+            daily_log.is_sample = False
+            daily_log.save(update_fields=["is_sample"])
             item.found_title = item.found_title or item.title
             item.title = cleaned[:240]
     if "effort" in request.data:
@@ -926,6 +968,7 @@ HEATMAP_BY_PACE = {
     "steady": "med",
     "calibrating": "med",
     "lighter": "soft",
+    "empty": "rest",
     "rest": "rest",
     "sick": "rest",
 }
@@ -1055,7 +1098,10 @@ def calendar_month_view(request):
 @permission_classes([IsAuthenticated])
 def projects_list_create_view(request):
     if request.method == "GET":
-        projects = Project.objects.filter(user=request.user).prefetch_related("changelogs")
+        photos = ChangelogPhoto.objects.only("id", "changelog_id", "sort_order")
+        projects = Project.objects.filter(user=request.user).prefetch_related(
+            "changelogs", Prefetch("changelogs__photos", queryset=photos)
+        )
         total_changelogs = ProjectChangelog.objects.filter(
             project__user=request.user,
             is_draft=False,
@@ -1086,7 +1132,11 @@ def project_detail_view(request, pk: int):
 
     serializer = ProjectSerializer(project, data=request.data, partial=True)
     serializer.is_valid(raise_exception=True)
-    serializer.save()
+    renamed = any(
+        field in serializer.validated_data and serializer.validated_data[field] != getattr(project, field)
+        for field in ("name", "description")
+    )
+    serializer.save(**({"is_sample": False} if renamed else {}))
     return Response(ProjectSerializer(project).data)
 
 
@@ -1114,14 +1164,21 @@ def _markdown_to_sections(text: str) -> list[dict[str, str]]:
     return sections
 
 
-def _clean_sections(raw: list[Any]) -> list[dict[str, str]]:
+def _clean_sections(raw: Any) -> list[dict[str, str]]:
     return [
         {"tag": s["tag"], "text": str(s.get("text", "")).strip()}
-        for s in raw
+        for s in (raw if isinstance(raw, list) else [])
         if isinstance(s, dict)
         and s.get("tag") in CHANGELOG_TAGS
         and str(s.get("text", "")).strip()
     ]
+
+
+def _claim_project(project: Project) -> None:
+    """A sample project the user writes in is their own, and stays when the samples go."""
+    if project.is_sample:
+        project.is_sample = False
+        project.save(update_fields=["is_sample"])
 
 
 def _refresh_latest_version(project: Project) -> None:
@@ -1161,14 +1218,14 @@ def project_changelogs_view(request, pk: int):
         notice, source = structured["notice"], structured["source"]
         title = str(request.data.get("title", "")).strip() or structured["title"]
         summary = str(request.data.get("summary", "")).strip() or structured["summary"]
-        sections = request.data.get("sections") if isinstance(request.data.get("sections"), list) and request.data.get("sections") else structured["sections"]
+        sections = _clean_sections(request.data.get("sections")) or structured["sections"]
         content_markdown = str(request.data.get("content_markdown", "")).strip() or structured["content_markdown"]
     else:
         raw_input = str(request.data.get("raw_input", "")).strip()
         title = str(request.data.get("title", "")).strip()
         summary = str(request.data.get("summary", "")).strip()
         content_markdown = str(request.data.get("content_markdown", "")).strip()
-        sections = request.data.get("sections") if isinstance(request.data.get("sections"), list) else []
+        sections = _clean_sections(request.data.get("sections"))
         if not title and not content_markdown and not sections:
             return Response(
                 {"detail": tr("Provide a changelog title or patch notes.")},
@@ -1196,6 +1253,7 @@ def project_changelogs_view(request, pk: int):
         )
         save_photos(changelog, photos)
         mark_told(changelog, request.data.get("item_ids"))
+        _claim_project(project)
         if not is_draft:
             _refresh_latest_version(project)
 
@@ -1240,6 +1298,8 @@ def project_changelog_detail_view(request, pk: int, changelog_id: int):
         changelog.save()
         if photos is not None:
             save_photos(changelog, photos)
+        if set(request.data) - {"is_draft"}:
+            _claim_project(project)
     _refresh_latest_version(project)
 
     return Response(

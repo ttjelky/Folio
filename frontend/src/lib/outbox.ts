@@ -40,7 +40,7 @@ async function sendDay(userId: number, date: string) {
   const { log } = await fetchLogByDate(date)
   // The connection may have broken after the server had already saved the notes.
   if (!log) await parseBrainDump({ raw_brain_dump: text, date })
-  else if (!log.raw_brain_dump.includes(text)) await appendToDailyLog(log.id, text)
+  else if (!log.raw_brain_dump.trimEnd().endsWith(text)) await appendToDailyLog(log.id, text)
   // Something may have been added to it meanwhile.
   const rest = waitingText(userId, date).slice(text.length).trim()
   if (rest) localStorage.setItem(prefixFor(userId) + date, rest)

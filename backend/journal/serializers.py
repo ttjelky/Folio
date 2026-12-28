@@ -279,6 +279,8 @@ class ProjectChangelogSerializer(serializers.ModelSerializer):
 
     def get_photos(self, obj: ProjectChangelog) -> list[str]:
         # Only the ids: the pictures themselves stay in the database until a browser asks for one.
+        if "photos" in getattr(obj, "_prefetched_objects_cache", {}):
+            return [str(photo.pk) for photo in obj.photos.all()]
         return [str(pk) for pk in obj.photos.values_list("id", flat=True)]
 
     def get_authoring_badge(self, obj: ProjectChangelog) -> str:
@@ -289,11 +291,12 @@ class ProjectChangelogSerializer(serializers.ModelSerializer):
 
 
 def bump_patch_version(version_str: str) -> str:
-    m = re.match(r"^(v?)(\d+)\.(\d+)\.(\d+)(.*)$", (version_str or "").strip())
+    """The next version in the user's own way of counting: v0.4.2 → v0.4.3, 2026.12 → 2026.13."""
+    m = re.match(r"^(\D*(?:\d+\.)*)(\d+)(.*)$", (version_str or "").strip())
     if not m:
         return "v0.1.0"
-    prefix, major, minor, patch, suffix = m.groups()
-    return f"{prefix or 'v'}{major}.{minor}.{int(patch) + 1}{suffix}"
+    before, last, suffix = m.groups()
+    return f"{before}{int(last) + 1:0{len(last)}d}{suffix}"[:32]
 
 
 def humanize_days_ago(target_date: date | None) -> str:
@@ -363,17 +366,20 @@ class ProjectSerializer(serializers.ModelSerializer):
         return read_repo(value)
 
     def get_changelogs(self, obj: Project) -> list[dict]:
-        qs = obj.changelogs.all().order_by("-published_at", "-id")
-        return ProjectChangelogSerializer(qs, many=True).data
+        return ProjectChangelogSerializer(self._updates(obj), many=True).data
+
+    def _updates(self, obj: Project) -> list[ProjectChangelog]:
+        """Newest first. Sorted here, so that updates loaded together with a list are not asked for again."""
+        return sorted(obj.changelogs.all(), key=lambda update: (update.published_at, update.id), reverse=True)
 
     def get_waiting_items(self, obj: Project) -> list[dict]:
         return list(waiting_items(obj).values("id", "title"))
 
     def get_updates_count(self, obj: Project) -> int:
-        return obj.changelogs.filter(is_draft=False).count()
+        return sum(not update.is_draft for update in obj.changelogs.all())
 
     def get_last_updated_label(self, obj: Project) -> str:
-        latest = obj.changelogs.filter(is_draft=False).order_by("-published_at", "-id").first()
+        latest = next((update for update in self._updates(obj) if not update.is_draft), None)
         return humanize_days_ago(latest.published_at if latest else obj.started_on)
 
     def get_days_active(self, obj: Project) -> int:

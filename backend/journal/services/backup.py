@@ -26,7 +26,7 @@ from journal.models import (
 )
 from journal.services.photos import MAX_BYTES as MAX_PHOTO_BYTES
 from journal.services.photos import MAX_PHOTOS
-from journal.services.scoring import markdown_to_blocks, recalculate_user_logs
+from journal.services.scoring import markdown_to_blocks, recalculate_user_logs, without_photos
 
 # Files without a number were made before a copy could be read back; they lack some details.
 FORMAT = 2
@@ -54,7 +54,7 @@ def _day_markdown(log: DailyLog) -> str:
         log.lead_subtitle,
         log.article_markdown,
         f"## {tr('Accomplished')}\n\n" + "\n".join(done) if done else "",
-        f"## {tr('Notes')}\n\n{log.raw_brain_dump}" if log.raw_brain_dump.strip() != log.article_markdown.strip() else "",
+        f"## {tr('Notes')}\n\n{log.raw_brain_dump}" if log.raw_brain_dump.strip() not in (log.article_markdown.strip(), without_photos(log.article_markdown)) else "",
     ]
     return "\n\n".join(part.strip() for part in parts if part.strip()) + "\n"
 

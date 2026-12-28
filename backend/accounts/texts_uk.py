@@ -102,6 +102,8 @@ TEXTS: dict[str, str] = {
     "Steady": "Рівно",
     "Lighter day": "Легший день",
     "Lighter": "Легше",
+    "Nothing counted": "Без балів",
+    "Empty": "Порожньо",
     "Learning your pace · {n}/{all}": "Вивчаю ваш темп · {n}/{all}",
     "Learning": "Вивчаю",
     "{n} pts": "{n} бала",

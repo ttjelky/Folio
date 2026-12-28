@@ -23,6 +23,7 @@ import {
   type LogsArchiveResponse,
   type Pillar,
 } from '../lib/folioApi'
+import { keepLogView, recallLogView, type LogView } from '../lib/logView'
 import { entryNumber, many, minutes, num, pts, t } from '../lib/i18n'
 import { dayShort, weekShort } from '../lib/score'
 
@@ -52,13 +53,14 @@ function formatMonthGroupKey(iso: string): string {
   return formatDate(iso, { month: 'long', year: 'numeric' }).toUpperCase()
 }
 
-export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
+export default function LogPage({ onUserUpdated, onNavigate: leaveFor }: LogPageProps) {
+  const [before] = useState(recallLogView)
   const [pillars, setPillars] = useState<Pillar[]>([])
   const [archive, setArchive] = useState<LogsArchiveResponse | null>(null)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [debouncedQuery, setDebouncedQuery] = useState('')
-  const [selectedPillar, setSelectedPillar] = useState<string>('all')
-  const [range, setRange] = useState<'30d' | '90d' | 'all'>('30d')
+  const [searchQuery, setSearchQuery] = useState(before.query)
+  const [debouncedQuery, setDebouncedQuery] = useState(before.query.endsWith('?') ? '' : before.query)
+  const [selectedPillar, setSelectedPillar] = useState<string>(before.pillar)
+  const [range, setRange] = useState<LogView['range']>(before.range)
   const [loading, setLoading] = useState(true)
   const [seeding, setSeeding] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -66,6 +68,12 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
   const [answer, setAnswer] = useState<{ answer: string; logs: ArchiveLog[] } | null>(null)
   const [asking, setAsking] = useState(false)
   const askRef = useRef<AbortController | null>(null)
+  /** Coming back from an article must find the same days again. */
+  const onNavigate = (path: string) => {
+    const isArticle = path.startsWith('/app/articles/')
+    keepLogView(isArticle ? { query: searchQuery.trim(), pillar: selectedPillar, range } : null)
+    leaveFor(path)
+  }
   const { openWeek, weekDialog } = useWeekDialog(onNavigate)
   const { openYear, yearDialog } = useYearDialog(onNavigate)
   const [loadingEarlier, setLoadingEarlier] = useState(false)
@@ -90,6 +98,12 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
     setAsking(false)
     setAnswer(null)
     setSearchQuery(text)
+  }
+
+  const choosePillar = (pillar: string) => {
+    // An answer is about the whole archive, so the days of the pillar take its place.
+    if (answer || asking) changeQuery('')
+    setSelectedPillar(pillar)
   }
 
   const handleAsk = async (e: FormEvent) => {
@@ -283,7 +297,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
               type="button"
               aria-pressed={selectedPillar === 'all'}
               className={`log-filter-pill ${selectedPillar === 'all' ? 'is-active' : ''}`}
-              onClick={() => setSelectedPillar('all')}
+              onClick={() => choosePillar('all')}
               data-node-id="31:105"
             >
               {t('All')}
@@ -297,7 +311,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
                   type="button"
                   aria-pressed={active}
                   className={`log-filter-pill ${active ? 'is-active' : ''}`}
-                  onClick={() => setSelectedPillar(active ? 'all' : String(p.id))}
+                  onClick={() => choosePillar(active ? 'all' : String(p.id))}
                 >
                   <span className="asset-box asset-box--7" aria-hidden="true">
                     <img className="icon" src={getPillarGlyphSrc(p.theme, '7')} alt="" />
@@ -347,7 +361,7 @@ export default function LogPage({ onUserUpdated, onNavigate }: LogPageProps) {
             {archive.chart_points.length === 0 ? (
               <div className="trajectory-chart-empty">
                 <span>
-                  {isFiltered
+                  {archive.summary.total_dumps > 0
                     ? t('No matching days in this period.')
                     : t('Your daily scores will appear here after your first dump.')}
                 </span>

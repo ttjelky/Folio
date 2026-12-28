@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { ActionMenu } from '../components/ActionMenu'
 import { AutoTextarea } from '../components/AutoTextarea'
@@ -11,6 +11,7 @@ import { ShareDialog } from '../components/ShareDialog'
 import { WorkspaceNav } from '../components/WorkspaceNav'
 import type { FolioUser } from '../lib/authApi'
 import { formatDate } from '../lib/dates'
+import { loadProjectDraft, saveProjectDraft } from '../lib/draftStore'
 import { askConfirm, toast, toastError } from '../lib/feedback'
 import {
   createProject,
@@ -37,6 +38,7 @@ const STATUS_LABELS: Record<Project['status'], Text> = {
 }
 
 interface ProjectsPageProps {
+  userId: number
   onUserUpdated: (user: FolioUser) => void
   onNavigate: (path: string) => void
 }
@@ -48,6 +50,26 @@ const THEMES: { value: string; label: Text }[] = [
   { value: 'health', label: 'Mint' },
   { value: 'neutral', label: 'Stone' },
 ]
+
+/** The next update of one project, while it is being written. */
+interface UpdateDraft {
+  /** Empty while the suggested version is fine. */
+  version: string | null
+  notes: string
+  title: string
+  summary: string
+  markdown: string
+  photos: string[]
+}
+
+const EMPTY_DRAFT: UpdateDraft = {
+  version: null,
+  notes: '',
+  title: '',
+  summary: '',
+  markdown: '',
+  photos: [],
+}
 
 const EMPTY_PROJECT = {
   name: '',
@@ -75,7 +97,7 @@ function formatChangelogDate(iso: string): string {
   return formatDate(iso, { month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase()
 }
 
-export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPageProps) {
+export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: ProjectsPageProps) {
   const [projects, setProjects] = useState<Project[]>([])
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
@@ -85,12 +107,8 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
 
   // Dual-mode composer state
   const [authoringMode, setAuthoringMode] = useState<AuthoringMode>('ai_dump')
-  const [versionInput, setVersionInput] = useState('')
-  const [rawDumpNotes, setRawDumpNotes] = useState('')
-  const [manualTitle, setManualTitle] = useState('')
-  const [manualSummary, setManualSummary] = useState('')
-  const [manualMarkdown, setManualMarkdown] = useState('')
-  const [photos, setPhotos] = useState<string[]>([])
+  /** Every project keeps its own unsent update, so none is published under another's name. */
+  const [drafts, setDrafts] = useState<Record<number, UpdateDraft>>({})
   const [submittingUpdate, setSubmittingUpdate] = useState(false)
   /** Commits that were put into the text, and the newest of them. */
   const [commits, setCommits] = useState({ projectId: 0, sha: '', lines: [] as string[] })
@@ -125,7 +143,6 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
         setProjects(res.projects)
         if (res.projects[0]) {
           setSelectedProjectId(res.projects[0].id)
-          setVersionInput(res.projects[0].next_version_suggestion)
         }
       })
       .catch((err) => {
@@ -144,10 +161,29 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
   const activeProject =
     projects.find((p) => p.id === selectedProjectId) ?? projects[0] ?? null
 
-  const handleSelectProject = (project: Project) => {
-    setSelectedProjectId(project.id)
-    setVersionInput(project.next_version_suggestion)
-  }
+  const activeId = activeProject?.id ?? 0
+  const storedDraft = useMemo(
+    () => ({ ...EMPTY_DRAFT, ...loadProjectDraft<UpdateDraft>(userId, activeId) }),
+    [userId, activeId],
+  )
+  const draft = drafts[activeId] ?? storedDraft
+  const { notes: rawDumpNotes, title: manualTitle, summary: manualSummary, markdown: manualMarkdown, photos } = draft
+  const versionInput = draft.version ?? activeProject?.next_version_suggestion ?? ''
+
+  const changeDraft = (change: Partial<UpdateDraft> | ((prev: UpdateDraft) => Partial<UpdateDraft>)) =>
+    setDrafts((all) => {
+      const prev = all[activeId] ?? storedDraft
+      return { ...all, [activeId]: { ...prev, ...(typeof change === 'function' ? change(prev) : change) } }
+    })
+
+  // Leaving the page must not lose what is written; only photos are too large to keep.
+  useEffect(() => {
+    for (const [id, { version, notes, title, summary, markdown }] of Object.entries(drafts)) {
+      saveProjectDraft(userId, Number(id), { version, notes, title, summary, markdown })
+    }
+  }, [userId, drafts])
+
+  const handleSelectProject = (project: Project) => setSelectedProjectId(project.id)
 
   const replaceProject = (updated: Project) => {
     setProjects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
@@ -213,11 +249,11 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
     if (!confirmed) return
     try {
       await deleteProject(project.id)
+      setDrafts((all) => ({ ...all, [project.id]: EMPTY_DRAFT }))
       const rest = projects.filter((p) => p.id !== project.id)
       setProjects(rest)
       if (project.id === activeProject?.id) {
         setSelectedProjectId(rest[0]?.id ?? null)
-        setVersionInput(rest[0]?.next_version_suggestion ?? '')
       }
       toast(t('Project deleted.'))
     } catch (err) {
@@ -257,7 +293,6 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
         photos: updateDraft.photos,
       })
       replaceProject(res.project)
-      setVersionInput(res.project.next_version_suggestion)
       setUpdateDialogOpen(false)
     } catch (err) {
       toastError(err, t('Unable to save this update.'))
@@ -271,7 +306,6 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
     try {
       const res = await updateProjectChangelog(activeProject.id, changelog.id, { is_draft: isDraft })
       replaceProject(res.project)
-      setVersionInput(res.project.next_version_suggestion)
       toast(isDraft ? t('Moved back to drafts.') : t('Published {version}.', { version: res.changelog.version_or_tag }))
     } catch (err) {
       toastError(err, t('Unable to change this update.'))
@@ -293,7 +327,6 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
     try {
       const project = await deleteProjectChangelog(activeProject.id, changelog.id)
       replaceProject(project)
-      setVersionInput(project.next_version_suggestion)
       toast(t('Update deleted.'))
     } catch (err) {
       toastError(err, t('Unable to delete this update.'))
@@ -301,9 +334,9 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
   }
 
   const appendManualTagLine = (tag: PatchNoteSection['tag']) => {
-    setManualMarkdown((prev) =>
-      prev.trim() ? `${prev.trim()}\n- ${t(tag)}: ` : `- ${t(tag)}: `,
-    )
+    changeDraft(({ markdown }) => ({
+      markdown: markdown.trim() ? `${markdown.trim()}\n- ${t(tag)}: ` : `- ${t(tag)}: `,
+    }))
   }
 
   // An item counts as told once its line is in the text, however it got there.
@@ -314,8 +347,9 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
   const addLines = (titles: string[]) => {
     const lines = titles.map((title) => `- ${title}`).join('\n')
     const join = (prev: string) => (prev.trim() ? `${prev.trim()}\n${lines}` : lines)
-    if (authoringMode === 'ai_dump') setRawDumpNotes(join)
-    else setManualMarkdown(join)
+    changeDraft((prev) =>
+      authoringMode === 'ai_dump' ? { notes: join(prev.notes) } : { markdown: join(prev.markdown) },
+    )
   }
 
   const handleAddCommits = async () => {
@@ -358,24 +392,18 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
       })
 
       replaceProject(res.project)
-      if (!isDraft) {
-        setVersionInput(res.project.next_version_suggestion)
-      }
-      setRawDumpNotes('')
-      setManualTitle('')
-      setManualSummary('')
-      setManualMarkdown('')
-      setPhotos([])
+      // What was typed while this was on its way is the start of the next update.
+      setDrafts((all) =>
+        (all[activeProject.id] ?? draft) === draft ? { ...all, [activeProject.id]: EMPTY_DRAFT } : all,
+      )
       if (res.notice) {
         toast(res.notice, 'info', {
           label: t('AI settings'),
           onClick: () => onNavigate('/app/settings'),
         })
       } else {
-        {
-          const version = res.changelog.version_or_tag
-          toast(isDraft ? t('Saved draft {version}.', { version }) : t('Published {version}.', { version }))
-        }
+        const version = res.changelog.version_or_tag
+        toast(isDraft ? t('Saved draft {version}.', { version }) : t('Published {version}.', { version }))
       }
     } catch (err) {
       toastError(err, t('Unable to save this update.'))
@@ -586,7 +614,12 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                   aria-label={t('New update')}
                   data-node-id="30:141"
                 >
-                  <PhotoArea photos={photos} onChange={setPhotos} className="proj-composer">
+                  <PhotoArea
+                    key={activeProject.id}
+                    photos={photos}
+                    onChange={(next) => changeDraft({ photos: next })}
+                    className="proj-composer"
+                  >
                     {({ button, prints }) => (
                       <>
                         <div className="proj-composer__head" data-node-id="30:142">
@@ -599,7 +632,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                               maxLength={32}
                               size={Math.max(versionInput.length, 4)}
                               value={versionInput}
-                              onChange={(e) => setVersionInput(e.target.value)}
+                              onChange={(e) => changeDraft({ version: e.target.value })}
                               aria-label={t('Version tag')}
                               data-node-id="30:145"
                             />
@@ -625,7 +658,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                               aria-label={t('Raw update notes')}
                               placeholder={t('What changed? Rough notes are enough.')}
                               value={rawDumpNotes}
-                              onValue={setRawDumpNotes}
+                              onValue={(notes) => changeDraft({ notes })}
                             />
                           </div>
                         ) : (
@@ -637,7 +670,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                               aria-label={t('Changelog headline')}
                               maxLength={200}
                               value={manualTitle}
-                              onValue={setManualTitle}
+                              onValue={(title) => changeDraft({ title })}
                             />
                             <AutoTextarea
                               oneLine
@@ -645,7 +678,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                               placeholder={t('Sum it up in a sentence')}
                               aria-label={t('Release summary')}
                               value={manualSummary}
-                              onValue={setManualSummary}
+                              onValue={(summary) => changeDraft({ summary })}
                             />
                             <div className="proj-manual-tag-bar" role="group" aria-label={t('Add a line')}>
                               {CHANGELOG_TAGS.map((tag) => (
@@ -665,7 +698,7 @@ export default function ProjectsPage({ onUserUpdated, onNavigate }: ProjectsPage
                               aria-label={t('Manual patch notes Markdown')}
                               placeholder={t('- ADDED: what is new\n- FIXED: what works again')}
                               value={manualMarkdown}
-                              onValue={setManualMarkdown}
+                              onValue={(markdown) => changeDraft({ markdown })}
                             />
                           </div>
                         )}

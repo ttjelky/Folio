@@ -50,7 +50,7 @@ export interface ArticleBlock {
 }
 
 export interface PaceInfo {
-  state: 'above' | 'steady' | 'lighter' | 'calibrating' | 'rest' | 'sick'
+  state: 'above' | 'steady' | 'lighter' | 'empty' | 'calibrating' | 'rest' | 'sick'
   label: string
   short_label: string
   calibration_days: number
@@ -522,6 +522,7 @@ export async function saveManualLog(input: {
   article_blocks?: ArticleBlock[]
   article_markdown?: string
   items?: Array<{
+    id?: number
     pillar_id: number | null
     title: string
     effort: number
@@ -546,6 +547,8 @@ export async function updateDailyLog(
     article_markdown: string
     article_blocks: ArticleBlock[]
     items: Array<{
+      /** Of an item that is already saved; it stays the same item under a new title. */
+      id?: number
       pillar_id: number | null
       title: string
       effort: number

@@ -53,6 +53,8 @@ interface ManualEditorPageProps {
 
 interface EditableItem extends ItemDraft {
   key: string
+  /** Only of an item that is already saved. */
+  id?: number
   pillar_name: string
   pillar_theme: PillarTheme
   pillar_weight: number
@@ -87,6 +89,7 @@ function newKey(prefix: string): string {
 function toEditableItem(item: ChecklistItem): EditableItem {
   return {
     key: newKey('item'),
+    id: item.id,
     pillar_id: item.pillar_id,
     pillar_name: item.pillar_name,
     pillar_theme: item.pillar_theme,
@@ -129,7 +132,9 @@ export default function ManualEditorPage({
   onNavigate,
 }: ManualEditorPageProps) {
   const [savedLog, setSavedLog] = useState<DailyLog | null>(null)
-  const entryDate = savedLog?.date ?? targetDate ?? todayIso()
+  // The day does not change under someone who writes past midnight.
+  const [openedOn] = useState(todayIso)
+  const entryDate = savedLog?.date ?? targetDate ?? openedOn
   const [previous, setPrevious] = useState<{ score: number | null; date: string | null }>({
     score: null,
     date: null,
@@ -150,6 +155,12 @@ export default function ManualEditorPage({
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadCount, setReloadCount] = useState(0)
   const [dirty, setDirty] = useState(false)
+  /** Counts the changes, so that saving knows whether there were more of them meanwhile. */
+  const changes = useRef(0)
+  const touch = useCallback(() => {
+    changes.current += 1
+    setDirty(true)
+  }, [])
   const [saving, setSaving] = useState(false)
   const [polishing, setPolishing] = useState(false)
   const [extracting, setExtracting] = useState(false)
@@ -188,7 +199,7 @@ export default function ManualEditorPage({
         fetchPillars(signal),
         logId
           ? fetchLogDetail(logId, signal).then((log) => ({ entry: log, before: log }))
-          : fetchLogByDate(targetDate ?? todayIso(), signal).then((res) => ({
+          : fetchLogByDate(targetDate ?? openedOn, signal).then((res) => ({
               entry: res.log,
               before: res.previous,
             })),
@@ -222,7 +233,7 @@ export default function ManualEditorPage({
         if (!signal.aborted) setLoading(false)
       })
     return () => controller.abort()
-  }, [logId, targetDate, reloadCount])
+  }, [logId, targetDate, openedOn, reloadCount])
 
   // Leaving with unsaved text always asks first.
   useEffect(() => {
@@ -253,7 +264,7 @@ export default function ManualEditorPage({
 
   const editBlocks = (change: (prev: ArticleBlock[]) => ArticleBlock[]) => {
     setBlocks(change)
-    setDirty(true)
+    touch()
   }
 
   const updateBlock = (id: string, patch: Partial<ArticleBlock>) =>
@@ -294,13 +305,18 @@ export default function ManualEditorPage({
 
   const removeBlock = (id: string) => {
     const before = blocks
+    const index = before.findIndex((block) => block.id === id)
     editBlocks((prev) => {
       const rest = prev.filter((block) => block.id !== id)
       return rest.length > 0 ? rest : [{ id: newKey('b'), type: 'paragraph', text: '' }]
     })
-    const removed = before.find((block) => block.id === id)
+    const removed = before[index]
     if (removed && (removed.type === 'photo' || blockText(removed).trim())) {
-      toast(t('Block removed.'), 'info', { label: t('Undo'), onClick: () => setBlocks(before) })
+      toast(t('Block removed.'), 'info', {
+        label: t('Undo'),
+        // Only the block comes back; what was written since then stays.
+        onClick: () => editBlocks((prev) => [...prev.slice(0, index), removed, ...prev.slice(index)]),
+      })
     }
   }
 
@@ -351,6 +367,12 @@ export default function ManualEditorPage({
     }
   }
 
+  // Polishing takes a while, and Undo must bring back what was on the page at its end.
+  const written = useRef({ blocks, dayTitle, leadSubtitle })
+  useEffect(() => {
+    written.current = { blocks, dayTitle, leadSubtitle }
+  })
+
   const collectPlainText = () =>
     [dayTitle, leadSubtitle, ...blocks.filter((b) => b.type !== 'photo').map(blockText)]
       .map((text) => text.trim())
@@ -363,12 +385,12 @@ export default function ManualEditorPage({
       toast(t('Write a few lines first.'), 'info')
       return
     }
-    const before = { blocks, dayTitle, leadSubtitle }
     setPolishing(true)
     try {
       const polished = await polishManualArticle(text)
-      if (!dayTitle.trim()) setDayTitle(polished.day_title)
-      if (!leadSubtitle.trim()) setLeadSubtitle(polished.lead_subtitle)
+      const before = written.current
+      if (!before.dayTitle.trim()) setDayTitle(polished.day_title)
+      if (!before.leadSubtitle.trim()) setLeadSubtitle(polished.lead_subtitle)
       editBlocks((prev) => [
         ...polished.article_blocks.map((block) => ({ ...block, id: newKey('b') })),
         ...prev.filter((block) => block.type === 'photo'),
@@ -376,7 +398,7 @@ export default function ManualEditorPage({
       toast(t('Article polished.'), 'done', {
         label: t('Undo'),
         onClick: () => {
-          setBlocks(before.blocks)
+          editBlocks(() => before.blocks)
           setDayTitle(before.dayTitle)
           setLeadSubtitle(before.leadSubtitle)
         },
@@ -386,6 +408,11 @@ export default function ManualEditorPage({
     } finally {
       setPolishing(false)
     }
+  }
+
+  const putItemsBack = (before: EditableItem[]) => {
+    setItems(before)
+    touch()
   }
 
   const handleExtractItems = async () => {
@@ -403,12 +430,12 @@ export default function ManualEditorPage({
         return
       }
       setItems(extracted.items.map((item) => ({ ...toEditableItem(item), is_completed: true })))
-      setDirty(true)
+      touch()
       toast(
         extracted.notice ||
           many(extracted.items.length, 'Found {n} item in your text.', 'Found {n} items in your text.'),
         extracted.notice ? 'info' : 'done',
-        before.length > 0 ? { label: t('Undo'), onClick: () => setItems(before) } : undefined,
+        before.length > 0 ? { label: t('Undo'), onClick: () => putItemsBack(before) } : undefined,
       )
     } catch (err) {
       toastError(err, t('Unable to extract items.'))
@@ -433,14 +460,18 @@ export default function ManualEditorPage({
         ? prev.map((item) => (item.key === editedItem.key ? { ...item, ...details } : item))
         : [...prev, { ...details, key: newKey('item'), is_completed: true }],
     )
-    setDirty(true)
+    touch()
   }
 
   const handleRemoveItem = (item: EditableItem) => {
-    const before = items
+    const index = items.findIndex((x) => x.key === item.key)
     setItems((prev) => prev.filter((x) => x.key !== item.key))
-    setDirty(true)
-    toast(t('Item removed.'), 'info', { label: t('Undo'), onClick: () => setItems(before) })
+    touch()
+    const putBack = () => {
+      setItems((prev) => [...prev.slice(0, index), item, ...prev.slice(index)])
+      touch()
+    }
+    toast(t('Item removed.'), 'info', { label: t('Undo'), onClick: putBack })
   }
 
   const persist = useCallback(
@@ -450,7 +481,8 @@ export default function ManualEditorPage({
         lead_subtitle: leadSubtitle.trim(),
         authoring_mode: 'manual' as const,
         article_blocks: cleanBlocks(blocks),
-        items: items.map(({ pillar_id, project_id, title, effort, duration_mins, is_completed }) => ({
+        items: items.map(({ id, pillar_id, project_id, title, effort, duration_mins, is_completed }) => ({
+          id,
           pillar_id,
           project_id,
           title,
@@ -464,14 +496,24 @@ export default function ManualEditorPage({
         toast(t('There is nothing to save yet.'), 'info')
         return
       }
+      const savedChanges = changes.current
       setSaving(true)
       try {
         const saved = savedLog
           ? await updateDailyLog(savedLog.id, content)
           : await saveManualLog({ ...content, date: entryDate })
         setSavedLog(saved)
-        setDirty(false)
-        setLeaveGuard(null)
+        // The saved items have ids now; under them they stay the same items when saved again.
+        const ids = new Map(items.map((item, index) => [item.key, saved.items[index]?.id]))
+        if (saved.items.length === items.length) {
+          setItems((prev) => prev.map((item) => (ids.has(item.key) ? { ...item, id: ids.get(item.key) } : item)))
+        }
+        // Whatever was typed while this was on its way is still not saved.
+        const isAllSaved = () => changes.current === savedChanges
+        if (isAllSaved()) {
+          setDirty(false)
+          setLeaveGuard(null)
+        }
 
         let syncProblem = ''
         if (syncToCalendar) {
@@ -483,7 +525,7 @@ export default function ManualEditorPage({
         }
         if (syncProblem) toast(t('Saved in Folio, but not in Google Calendar. {problem}', { problem: syncProblem }), 'error')
         else toast(syncToCalendar ? t('Saved and stamped into Google Calendar.') : t('Entry saved.'))
-        if (openAfter) onNavigate(`/app/articles/${saved.id}`)
+        if (openAfter && isAllSaved()) onNavigate(`/app/articles/${saved.id}`)
       } catch (err) {
         toastError(err, t('Unable to save this article.'))
       } finally {
@@ -498,7 +540,7 @@ export default function ManualEditorPage({
     const key = e.key.toLowerCase()
     if (key === 's') {
       e.preventDefault()
-      if (!saving) void persist(false)
+      if (!saving && !loading && loadError === null) void persist(false)
     } else if ((key === 'b' || key === 'i') && e.target instanceof HTMLTextAreaElement) {
       e.preventDefault()
       applyInlineFormat(key === 'b' ? '**' : '*')
@@ -862,7 +904,7 @@ export default function ManualEditorPage({
                 value={dayTitle}
                 onChange={(e) => {
                   setDayTitle(e.target.value.replace(/\n/g, ' '))
-                  setDirty(true)
+                  touch()
                 }}
                 onKeyDown={(e) => {
                   if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
@@ -884,7 +926,7 @@ export default function ManualEditorPage({
                 value={leadSubtitle}
                 onChange={(e) => {
                   setLeadSubtitle(e.target.value)
-                  setDirty(true)
+                  touch()
                 }}
                 data-node-id="57:146"
               />
@@ -974,7 +1016,7 @@ export default function ManualEditorPage({
                                 x.key === item.key ? { ...x, is_completed: !x.is_completed } : x,
                               ),
                             )
-                            setDirty(true)
+                            touch()
                           }}
                         />
                         <span className="checklist-task-card__title">

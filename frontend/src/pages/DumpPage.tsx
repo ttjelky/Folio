@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 
 import iconCalendarPreview from '../assets/figma/icon-calendar-preview.svg'
@@ -18,12 +18,12 @@ import { useWeekDialog } from '../components/WeekDialog'
 import { useYearDialog } from '../components/YearDialog'
 import { PillarChip, WorkspaceNav } from '../components/WorkspaceNav'
 import type { FolioUser } from '../lib/authApi'
-import { currentHour, formatDate, todayIso } from '../lib/dates'
+import { currentHour, formatDate, shiftIso, todayIso } from '../lib/dates'
 import { changesSoFar, recallDay, rememberDay } from '../lib/dayMemory'
 import { loadDraft, saveDraft } from '../lib/draftStore'
 import { showDump, type DumpShow, type DumpStory } from '../lib/dumpIsland'
 import { confirmDeleteEntry, describeSource } from '../lib/entries'
-import { askConfirm, toast, toastError } from '../lib/feedback'
+import { askConfirm, setLeaveGuard, toast, toastError } from '../lib/feedback'
 import {
   addChecklistItem,
   ApiError,
@@ -115,13 +115,45 @@ function joinText(before: string, added: string): string {
   return before.trim() ? `${before.trim()} ${added}` : added
 }
 
-export default function DumpPage({
+/**
+ * Without a date in the address this is today. A page left open over midnight goes on to the new day
+ * once someone comes back to it, but never while something is being written: that belongs to its day.
+ */
+export default function DumpPage(props: DumpPageProps) {
+  const { targetDate, onNavigate } = props
+  const [today, setToday] = useState(todayIso)
+  const busyRef = useRef(false)
+
+  const goOn = useCallback(() => {
+    if (!busyRef.current && document.visibilityState === 'visible') setToday(todayIso())
+  }, [])
+
+  useEffect(() => {
+    window.addEventListener('focus', goOn)
+    document.addEventListener('visibilitychange', goOn)
+    return () => {
+      window.removeEventListener('focus', goOn)
+      document.removeEventListener('visibilitychange', goOn)
+    }
+  }, [goOn])
+
+  const navigate = (path: string) => {
+    if (path === '/app') goOn()
+    onNavigate(path)
+  }
+
+  const activeDate = targetDate || today
+  return <DumpDayPage key={activeDate} {...props} onNavigate={navigate} activeDate={activeDate} busyRef={busyRef} />
+}
+
+function DumpDayPage({
   user,
   targetDate,
+  activeDate,
+  busyRef,
   onUserUpdated,
   onNavigate,
-}: DumpPageProps) {
-  const activeDate = targetDate || todayIso()
+}: DumpPageProps & { activeDate: string; busyRef: RefObject<boolean> }) {
   // A day that was here before is shown at once; the server is asked only for what changed elsewhere.
   const [opened] = useState(() => ({ date: activeDate, day: recallDay(user.id, activeDate) }))
   const [pillars, setPillars] = useState<Pillar[]>(opened.day?.pillars ?? [])
@@ -134,7 +166,9 @@ export default function DumpPage({
     if (!opened.day) return ''
     return opened.day.log ? notesOf(opened.day.log) : loadDraft(user.id, activeDate)
   })
-  const [additionText, setAdditionText] = useState('')
+  const [additionText, setAdditionText] = useState(() =>
+    opened.day?.log ? loadDraft(user.id, activeDate) : '',
+  )
   const [loadingInitial, setLoadingInitial] = useState(!opened.day)
   const [parsing, setParsing] = useState(false)
   const [playing, setPlaying] = useState(false)
@@ -179,7 +213,10 @@ export default function DumpPage({
     }
     const open = (day: DumpDay) => {
       show(day)
-      setDraftText(day.log ? notesOf(day.log) : loadDraft(user.id, activeDate))
+      const unsent = loadDraft(user.id, activeDate)
+      setDraftText(day.log ? notesOf(day.log) : unsent)
+      // With an entry the unsent notes go on in the field for additions.
+      if (day.log) setAdditionText((text) => text || unsent)
       setMode(day.log ? 'filled' : 'write')
     }
     setLoadError(null)
@@ -192,8 +229,7 @@ export default function DumpPage({
         // Something was sent from this page meanwhile, and its answer is newer than this one.
         if (changesSoFar() !== askedAfter) return
         if (Boolean(day.log) !== Boolean(known.log)) {
-          // The entry appeared or was deleted on another device. Unsent notes go on in the field for additions.
-          if (day.log) setAdditionText(loadDraft(user.id, activeDate))
+          // The entry appeared or was deleted on another device.
           return open(day)
         }
         show(day)
@@ -226,7 +262,42 @@ export default function DumpPage({
     if (isLoaded) rememberDay(user.id, activeDate, { log, pillars, notes, projects, look_back: lookBack })
   }, [isLoaded, user.id, activeDate, log, pillars, notes, projects, lookBack])
 
+  // Unsent additions survive a reload too.
+  useEffect(() => {
+    if (isLoaded && log && mode === 'filled') saveDraft(user.id, activeDate, additionText)
+  }, [isLoaded, log, mode, user.id, activeDate, additionText])
+
   const typed = mode === 'filled' ? additionText : draftText
+
+  // Changed notes of an entry are only on this page until they are saved.
+  const hasUnsavedNotes = log !== null && mode !== 'write' && draftText !== notesOf(log)
+  useEffect(() => {
+    if (!hasUnsavedNotes) return
+    setLeaveGuard(() =>
+      askConfirm({
+        title: t('Leave without saving?'),
+        body: t('Your changes to the notes are not saved yet.'),
+        confirmLabel: t('Leave'),
+        cancelLabel: t('Keep writing'),
+        danger: true,
+      }),
+    )
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => {
+      setLeaveGuard(null)
+      window.removeEventListener('beforeunload', warn)
+    }
+  }, [hasUnsavedNotes])
+
+  const isBusy =
+    Boolean(typed.trim()) || hasUnsavedNotes || playing || keeping || regenerating || syncing || itemDialogOpen
+  useEffect(() => {
+    busyRef.current = isBusy
+    return () => {
+      busyRef.current = false
+    }
+  }, [busyRef, isBusy])
 
   const handleKeep = async () => {
     const text = typed.trim()
@@ -438,7 +509,11 @@ export default function DumpPage({
     try {
       const { answer: updated, told } = await playAnswer({
         words,
-        answer: appendToDailyLog(log.id, words, noteIds),
+        answer: appendToDailyLog(log.id, words, noteIds).then((updated) => {
+          // They are in the entry from now on, even if the user has left the page.
+          saveDraft(user.id, activeDate, '')
+          return updated
+        }),
         summary: (answer) => describeNew(newItems(answer), true),
         onAnswer: (answer) => {
           setLog(answer)
@@ -585,6 +660,7 @@ export default function DumpPage({
 
   const handleDeleteEntry = async () => {
     if (!log || !(await confirmDeleteEntry(log, isToday ? 'today' : 'another day'))) return
+    saveDraft(user.id, activeDate, '')
     setLog(null)
     setDraftText('')
     setAdditionText('')
@@ -615,7 +691,8 @@ export default function DumpPage({
   const handleSaveRawDraft = async () => {
     if (!log) return
     try {
-      setLog(await updateDailyLog(log.id, { raw_brain_dump: draftText }))
+      const saved = await updateDailyLog(log.id, { raw_brain_dump: draftText })
+      setLog(saved)
       toast(t('Notes saved. The article stays as it was.'))
     } catch (err) {
       toastError(err, t('Unable to save your notes.'))
@@ -674,7 +751,13 @@ export default function DumpPage({
   const isToday = activeDate === todayIso()
   const waitingNote = waiting && t('Your notes are kept here and will be sent once you are online')
   // One line only: what is waiting comes before what is over.
-  const lookBackTo = !lookBack
+  const yesterday = shiftIso(activeDate, -1)
+  const lookBackTo = isToday && loadDraft(user.id, yesterday).trim()
+    ? {
+        label: t('Unsent notes from {date}', { date: formatSubtitleDate(yesterday) }),
+        open: () => onNavigate(`/app?date=${yesterday}`),
+      }
+    : !lookBack
     ? null
     : lookBack.notes_date
       ? {
@@ -709,7 +792,11 @@ export default function DumpPage({
 
   // "Dump" in the nav also leads back from the detailed view, where the URL is the same.
   const handleNavigate = (path: string) => {
-    if (path === '/app' && !targetDate && log) setMode('filled')
+    if (path === '/app' && !targetDate && log) {
+      setMode('filled')
+      // Nothing is left behind here, so there is nothing to ask about.
+      if (hasUnsavedNotes) return
+    }
     onNavigate(path)
   }
 

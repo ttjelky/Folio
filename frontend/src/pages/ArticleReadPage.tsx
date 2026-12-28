@@ -19,6 +19,8 @@ interface ArticleReadPageProps {
   logId: number
   backLabel?: string
   backPath?: string
+  /** The page the reader came from. */
+  tab?: WorkspaceTab
   onNavigate: (path: string) => void
 }
 
@@ -41,6 +43,7 @@ export default function ArticleReadPage({
   logId,
   backLabel = t('Calendar'),
   backPath = '/app/calendar',
+  tab = 'calendar',
   onNavigate,
 }: ArticleReadPageProps) {
   const [log, setLog] = useState<DailyLog | null>(null)
@@ -132,7 +135,7 @@ export default function ArticleReadPage({
 
   return (
     <div className="reader-page" data-node-id="55:92">
-      <WorkspaceNav active={backLabel.toLowerCase() as WorkspaceTab} onNavigate={onNavigate} />
+      <WorkspaceNav active={tab} onNavigate={onNavigate} />
 
       <header className="reader-topbar" data-node-id="55:93">
         <div className="reader-topbar__left" data-node-id="55:94">

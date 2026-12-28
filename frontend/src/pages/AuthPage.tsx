@@ -184,6 +184,7 @@ export default function AuthPage({ mode, onNavigate, onAuthenticated }: AuthPage
                 value={email}
                 onChange={(e) => {
                   setEmail(e.target.value)
+                  setLinkSent(false)
                   if (fieldErrors.email) {
                     setFieldErrors((prev) => ({ ...prev, email: undefined }))
                   }

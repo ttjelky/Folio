@@ -363,6 +363,8 @@ export const texts = {
   'Unable to save your notes.': 'Не вдалося зберегти нотатки.',
   'Your notes are kept here and will be sent once you are online': 'Нотатки збережено тут, надішлю їх, щойно з’явиться інтернет',
   'Notes from {date} are waiting': '{date}: нотатки чекають на вас',
+  'Unsent notes from {date}': '{date}: є ненадіслані нотатки',
+  'Your changes to the notes are not saved yet.': 'Зміни в нотатках ще не збережено.',
   'Look back at {year}': 'Озирнутися на {year} рік',
   'Look back at your week': 'Озирнутися на свій тиждень',
   'Turning your notes into an article…': 'Складаю статтю з нотаток…',

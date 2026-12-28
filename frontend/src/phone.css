@@ -167,6 +167,22 @@
     gap: 0;
   }
 
+  /* Beside "Today" a long month still has to fit on one line. */
+  .cal-mobile-title {
+    white-space: nowrap;
+  }
+
+  .cal-mobile-title__year {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    color: var(--ink-secondary);
+  }
+
+  .cal-mobile-today {
+    min-height: 44px;
+    padding: 0 10px;
+  }
+
   .cal-mobile-arrow-btn {
     border-color: transparent;
     background: none;
@@ -636,6 +652,25 @@
 }
 
 /* ---------- Ukrainian: longer words on the same screen ---------- */
+
+@media (max-width: 400px) {
+  html[lang='uk'] .settings-row .segmented__option {
+    padding-inline: 10px;
+  }
+
+  html[lang='uk'] .editor-topbar {
+    gap: 6px;
+
+    .reader-back-btn {
+      padding-inline: 8px;
+    }
+
+    .editor-topbar__actions button {
+      padding-inline: 7px;
+      font-size: 13px;
+    }
+  }
+}
 
 @media (max-width: 480px) {
   /* The arrow says enough; the word stays for a screen reader. */

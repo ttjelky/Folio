@@ -10,6 +10,7 @@ import { getLeaveGuard, toastError } from './lib/feedback'
 import { fetchDumpDayEarly } from './lib/folioApi'
 import { reportGoogleResult } from './lib/google'
 import { setLanguage, t, useLanguage, type Text } from './lib/i18n'
+import { keepLogView } from './lib/logView'
 import { sendWaiting } from './lib/outbox'
 import { forgetPush } from './lib/push'
 import ArticleReadPage from './pages/ArticleReadPage'
@@ -24,6 +25,8 @@ import PrivacyPage from './pages/PrivacyPage'
 import ProjectsPage from './pages/ProjectsPage'
 import PublicProjectPage from './pages/PublicProjectPage'
 import SettingsPage from './pages/SettingsPage'
+
+const BACK_TABS = { Calendar: 'calendar', Log: 'log', Dump: 'dump' } as const
 
 interface ParsedLocation {
   pathname: string
@@ -79,7 +82,10 @@ function Pages() {
   // Every text is chosen while drawing, so a new language only needs the page drawn again.
   const language = useLanguage()
   const [loc, setLoc] = useState<ParsedLocation>(() => readLocation())
-  const [prevWorkspace, setPrevWorkspace] = useState<{ label: Text; path: string }>({
+  const [prevWorkspace, setPrevWorkspace] = useState<{
+    label: 'Calendar' | 'Log' | 'Dump'
+    path: string
+  }>({
     label: 'Calendar',
     path: '/app/calendar',
   })
@@ -97,12 +103,14 @@ function Pages() {
       const guard = getLeaveGuard()
       if (guard && !(await guard())) return
       const next = parseTargetUrl(nextUrl)
+      // Read from the address: a page may have noted there what it was showing.
+      const { search } = window.location
       if (loc.pathname === '/app/calendar') {
-        setPrevWorkspace({ label: 'Calendar', path: '/app/calendar' })
+        setPrevWorkspace({ label: 'Calendar', path: `/app/calendar${search}` })
       } else if (loc.pathname === '/app/log') {
-        setPrevWorkspace({ label: 'Log', path: '/app/log' })
+        setPrevWorkspace({ label: 'Log', path: `/app/log${search}` })
       } else if (loc.pathname === '/app' || loc.pathname === '/app/dump') {
-        setPrevWorkspace({ label: 'Dump', path: '/app' })
+        setPrevWorkspace({ label: 'Dump', path: `/app${search}` })
       }
 
       const full = `${next.pathname}${next.search}`
@@ -142,6 +150,13 @@ function Pages() {
     if (user?.onboarding_completed && loc.pathname === '/onboarding') void navigate('/app')
   }, [user, loc.pathname, navigate])
 
+  // Someone who is signed in already has nothing to do on these pages.
+  useEffect(() => {
+    if (!user || (loc.pathname !== '/login' && loc.pathname !== '/register')) return
+    window.history.replaceState({}, '', '/app')
+    setLoc({ pathname: '/app', search: '' })
+  }, [user, loc.pathname])
+
   // Asked again when the connection is back: only then can the notes written offline leave.
   useEffect(() => {
     const controller = new AbortController()
@@ -157,11 +172,9 @@ function Pages() {
           setUser(data.authenticated ? data.user : null)
           if (data.user) void sendWaiting(data.user.id)
         })
-        .catch((err) => {
-          if (controller.signal.aborted) return
-          // fetch rejects with a TypeError when there is no connection at all.
-          if (err instanceof TypeError) setUser(loadLastUser())
-          else setUser(null)
+        .catch(() => {
+          // No connection, or a server that is only waking up: neither means that they signed out.
+          if (!controller.signal.aborted) setUser(loadLastUser())
         })
         .finally(() => {
           if (!controller.signal.aborted) {
@@ -180,7 +193,10 @@ function Pages() {
   const handleAuthenticated = useCallback(
     (authenticatedUser: FolioUser) => {
       setUser(authenticatedUser)
-      void navigate(authenticatedUser.onboarding_completed === false ? '/onboarding' : '/app')
+      // The form also stands in for a page that needs signing in; that page opens then.
+      const { pathname, search } = readLocation()
+      const wanted = pathname.startsWith('/app') ? `${pathname}${search}` : '/app'
+      void navigate(authenticatedUser.onboarding_completed === false ? '/onboarding' : wanted)
     },
     [navigate, setUser],
   )
@@ -198,6 +214,7 @@ function Pages() {
       return
     }
     forgetDays()
+    keepLogView(null)
     setUser(null)
     void navigate('/')
   }, [navigate, setUser])
@@ -290,6 +307,7 @@ function Pages() {
           logId={Number(articleMatch[1])}
           backLabel={t(prevWorkspace.label)}
           backPath={prevWorkspace.path}
+          tab={BACK_TABS[prevWorkspace.label]}
           onNavigate={navigate}
         />
       )
@@ -329,7 +347,7 @@ function Pages() {
     }
 
     if (pathname === '/app/projects') {
-      return <ProjectsPage onUserUpdated={handleUserUpdated} onNavigate={navigate} />
+      return <ProjectsPage userId={user.id} onUserUpdated={handleUserUpdated} onNavigate={navigate} />
     }
 
     if (pathname === '/app/settings') {

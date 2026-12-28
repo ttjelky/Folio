@@ -40,7 +40,7 @@ def restore_day(log: DailyLog) -> None:
     before = log.before_regenerate
     for field in TEXT_FIELDS:
         setattr(log, field, before["log"][field])
-    log.before_regenerate = None
+    log.before_regenerate = log.synced_at = None
     log.save()
     # A pillar, project or update may have been deleted meanwhile.
     alive = {
@@ -55,6 +55,6 @@ def restore_day(log: DailyLog) -> None:
 
 
 def forget_day(log: DailyLog) -> None:
-    """After an edit, Undo would take the edit away too."""
-    DailyLog.objects.filter(pk=log.pk).update(before_regenerate=None)
-    log.before_regenerate = None
+    """After an edit, Undo would take the edit away too, and the event in Google is out of date."""
+    log.before_regenerate = log.synced_at = None
+    log.save(update_fields=["before_regenerate", "synced_at", "updated_at"])

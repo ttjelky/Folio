@@ -16,7 +16,7 @@ CHANGELOG_TAGS = ("ADDED", "IMPROVED", "FIXED", "NOTES")
 KEYWORD_MAP: dict[str, list[str]] = {
     "eng": [
         "code", "coded", "coding", "django", "drf", "react", "typescript", "python",
-        "serializer", "api", "bug", "fix", "fixed", "ship", "shipped", "test", "tests",
+        "serializer", "api", "bug", "fix", "fixed", "fixing", "ship", "shipped", "test", "tests",
         "deploy", "deployed", "frontend", "backend", "sql", "postgres", "db", "database",
         "commit", "pr", "refactor", "refactored", "feature", "build", "built", "architecture",
         "код", "бекенд", "фронтенд", "тест", "тести", "баг", "апі", "сервер", "верстка", "фіча",
@@ -31,7 +31,7 @@ KEYWORD_MAP: dict[str, list[str]] = {
     "health": [
         "run", "ran", "km", "mile", "workout", "gym", "walk", "walked", "swim", "yoga",
         "mobility", "stretch", "sleep", "slept", "rest", "bike", "cycling", "cardio",
-        "pushups", "squats", "hike", "training", "health", "meditation",
+        "running", "pushups", "squats", "hike", "training", "health", "meditation",
         "біг", "пробіг", "км", "тренування", "зал", "спорт", "прогулянка", "сон", "розтяжка",
     ],
     "lavender": [
@@ -47,11 +47,15 @@ KEYWORD_MAP: dict[str, list[str]] = {
 }
 
 
+# Not a letter next; a digit may follow, as in "2h30m".
+WORD_ENDS = r"(?![^\W\d_])"
+
+
 def _extract_duration_mins(clause: str) -> int | None:
     """Minutes, only if the text states them ("90m", "2h 30m", "1,5 год")."""
     lower = clause.lower()
-    hours = re.search(r"\b(\d+(?:[.,]\d+)?)\s*(?:h|hrs?|hours?|год(?:ин[аиу]?)?)\b", lower)
-    minutes = re.search(r"\b(\d{1,3})\s*(?:m|mins?|minutes?|хв(?:илин[аиу]?)?)\b", lower)
+    hours = re.search(rf"\b(\d+(?:[.,]\d+)?)\s*(?:h|hrs?|hours?|год(?:ин[аиу]?)?){WORD_ENDS}", lower)
+    minutes = re.search(rf"(?<![\d.,])(\d{{1,3}})\s*(?:m|mins?|minutes?|хв(?:илин[аиу]?)?){WORD_ENDS}", lower)
     total = 0.0
     if hours:
         total += float(hours[1].replace(",", ".")) * 60
@@ -85,6 +89,16 @@ def _estimate_effort(clause: str, duration_mins: int | None) -> int:
     return 3
 
 
+def _has_keyword(keyword: str, text: str) -> bool:
+    """
+    Whether a word of the text begins with the keyword. A short one ("pr", "art") begins too many other
+    words, so only a short ending may follow it.
+    """
+    ending = "" if len(keyword) > 3 else rf"s?{WORD_ENDS}" if keyword.isascii() else rf"\w{{0,2}}{WORD_ENDS}"
+    # A digit may stand right before it, as in "10km".
+    return re.search(rf"(?<![^\W\d_]){re.escape(keyword)}{ending}", text) is not None
+
+
 def _match_pillar(clause: str, pillars: list[Pillar]) -> Pillar | None:
     if not pillars:
         return None
@@ -101,7 +115,7 @@ def _match_pillar(clause: str, pillars: list[Pillar]) -> Pillar | None:
         # Check keywords by theme AND by pillar slug/name hints
         theme_words = KEYWORD_MAP.get(p.theme, [])
         for kw in theme_words:
-            if re.search(rf"\b{re.escape(kw)}", lower):
+            if _has_keyword(kw, lower):
                 score += 2
         for token in re.findall(r"\w{4,}", f"{p.name} {p.description}".lower()):
             if re.search(rf"\b{re.escape(token.removesuffix('s'))}", lower):

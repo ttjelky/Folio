@@ -1626,6 +1626,7 @@ dialog::backdrop {
 }
 
 .pace-badge--lighter,
+.pace-badge--empty,
 .pace-badge--rest,
 .pace-badge--sick,
 .pace-badge--calibrating {
@@ -2305,6 +2306,7 @@ dialog::backdrop {
 }
 
 .cal-growth-badge--lighter,
+.cal-growth-badge--empty,
 .cal-growth-badge--calibrating,
 .cal-growth-badge--rest,
 .cal-growth-badge--sick {
@@ -3838,6 +3840,15 @@ dialog::backdrop {
 /* The editor has more buttons than fit beside the nav: they take a line of their own under it. */
 @media (min-width: 861px) and (max-width: 1320px) {
   .editor-topbar {
+    height: calc(var(--bar-top) + var(--bar-height) * 2 + 24px);
+    padding-top: calc(var(--bar-top) + var(--bar-height) + 10px);
+    background: linear-gradient(var(--bg-canvas) 80%, transparent);
+  }
+}
+
+/* The same a little earlier for the longer Ukrainian words. */
+@media (min-width: 1321px) and (max-width: 1420px) {
+  html[lang='uk'] .editor-topbar {
     height: calc(var(--bar-top) + var(--bar-height) * 2 + 24px);
     padding-top: calc(var(--bar-top) + var(--bar-height) + 10px);
     background: linear-gradient(var(--bg-canvas) 80%, transparent);

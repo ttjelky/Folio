@@ -147,14 +147,28 @@ function DayArticle({ logId }: { logId: number }) {
   )
 }
 
-export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
-  const [year, setYear] = useState(() => Number(todayIso().slice(0, 4)))
-  const [month, setMonth] = useState(() => Number(todayIso().slice(5, 7)))
+/** The day that was chosen here before an article was opened. */
+function dayFromAddress(): string | null {
+  const day = new URLSearchParams(window.location.search).get('date') ?? ''
+  return /^2[01]\d\d-(0[1-9]|1[0-2])-\d\d$/.test(day) ? day : null
+}
+
+export default function CalendarPage({ user, onNavigate: leaveFor }: CalendarPageProps) {
+  const [opened] = useState(dayFromAddress)
+  const [year, setYear] = useState(() => Number((opened ?? todayIso()).slice(0, 4)))
+  const [month, setMonth] = useState(() => Number((opened ?? todayIso()).slice(5, 7)))
   const [direction, setDirection] = useState<'next' | 'prev'>('next')
   const [data, setData] = useState<CalendarMonthResponse | null>(null)
-  const [selectedDate, setSelectedDate] = useState<string | null>(null)
+  const [selectedDate, setSelectedDate] = useState<string | null>(opened)
   const [loading, setLoading] = useState(true)
   const [allOpen, setAllOpen] = useState(false)
+  /** Coming back from an article must show the same month and day again. */
+  const onNavigate = (path: string) => {
+    if (path !== '/app/calendar' && selectedDate) {
+      window.history.replaceState({}, '', `/app/calendar?date=${selectedDate}`)
+    }
+    leaveFor(path)
+  }
   const { openWeek, weekDialog } = useWeekDialog(onNavigate)
   const [connectingCal, setConnectingCal] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -419,7 +433,10 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
       {/* Mobile Calendar Header (Figma node 23:92) */}
       <div className="cal-mobile-header" data-node-id="23:92">
         <div className="cal-mobile-header__left">
-          <h1 className="cal-mobile-title">{data?.month_name ?? t('Calendar')}</h1>
+          <h1 className="cal-mobile-title">
+            {data?.month_name.replace(/ \d+$/, '') ?? t('Calendar')}
+            {data && <span className="cal-mobile-title__year"> {data.month_name.match(/\d+$/)}</span>}
+          </h1>
           <div className="cal-mobile-sync">
             <span>
               {user.google_calendar_connected
@@ -429,6 +446,15 @@ export default function CalendarPage({ user, onNavigate }: CalendarPageProps) {
           </div>
         </div>
         <div className="cal-mobile-arrows">
+          {monthStart.slice(0, 7) !== todayIso().slice(0, 7) && (
+            <button
+              type="button"
+              className="text-btn cal-mobile-today"
+              onClick={() => turnMobileMonth(goToday)}
+            >
+              {t('Today')}
+            </button>
+          )}
           <button
             type="button"
             className="cal-mobile-arrow-btn"

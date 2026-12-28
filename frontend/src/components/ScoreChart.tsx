@@ -32,6 +32,8 @@ export function ScoreChart({ points, onOpen }: ScoreChartProps) {
   const boxRef = useRef<HTMLDivElement | null>(null)
   const [width, setWidth] = useState(0)
   const [activeIndex, setActiveIndex] = useState<number | null>(null)
+  /** A finger has no hover: its first tap shows the day, a second one on the same day opens it. */
+  const onlyShows = useRef(false)
 
   useEffect(() => {
     const box = boxRef.current
@@ -90,6 +92,9 @@ export function ScoreChart({ points, onOpen }: ScoreChartProps) {
     chart.dots.forEach((dot, i) => {
       if (Math.abs(dot.x - x) < Math.abs(chart.dots[nearest].x - x)) nearest = i
     })
+    if (e.type === 'pointerdown') {
+      onlyShows.current = e.pointerType !== 'mouse' && nearest !== activeIndex
+    }
     setActiveIndex(nearest)
   }
 
@@ -116,10 +121,14 @@ export function ScoreChart({ points, onOpen }: ScoreChartProps) {
             aria-label={t('Daily scores. Use the left and right arrow keys to move between days, Enter to open one.')}
             onPointerMove={handlePointer}
             onPointerDown={handlePointer}
-            onPointerLeave={() => setActiveIndex(null)}
+            onPointerLeave={(e) => {
+              if (e.pointerType === 'mouse') setActiveIndex(null)
+            }}
             onBlur={() => setActiveIndex(null)}
             onKeyDown={handleKeyDown}
-            onClick={() => active && onOpen(active.id)}
+            onClick={() => {
+              if (active && !onlyShows.current) onOpen(active.id)
+            }}
           >
             <clipPath id="score-chart-area">
               <rect x={LEFT - 6} y={TOP - 6} width={width - LEFT} height={BOTTOM - TOP + 12} />

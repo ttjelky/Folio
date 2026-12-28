@@ -383,3 +383,111 @@ test('the dark theme is chosen in Settings and stays, and Auto follows the devic
   await page.emulateMedia({ colorScheme: 'dark' })
   await expect.poll(canvas).toBe(dark)
 })
+
+test('coming back from an article finds the calendar and the log as they were', async ({ page, isMobile }) => {
+  await start(page)
+  // The sample days are recent, so the month before gets two of its own.
+  await page.evaluate(async () => {
+    const token = document.cookie.match(/csrftoken=([^;]+)/)![1]
+    const { today } = await (await fetch('/api/calendar/')).json()
+    const month = new Date(`${today.slice(0, 7)}-01T12:00:00Z`)
+    month.setUTCMonth(month.getUTCMonth() - 1)
+    for (const day of ['10', '11']) {
+      await fetch('/api/logs/', {
+        method: 'POST',
+        headers: { 'X-CSRFToken': token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          date: `${month.toISOString().slice(0, 7)}-${day}`,
+          day_title: `Day ${day}`,
+          article_markdown: 'A quiet day.',
+          items: [{ title: 'Read a book', effort: 2, pillar_id: null, duration_mins: null }],
+        }),
+      })
+    }
+  })
+  await page.goto('/app/calendar')
+  await page.getByRole('button', { name: 'Previous month' }).filter({ visible: true }).click()
+  const title = page.locator(isMobile ? '.cal-mobile-title' : '.cal-month-title')
+  const now = await page.evaluate(async () => (await (await fetch('/api/calendar/')).json()).month_name)
+  await expect(title).not.toContainText(now.split(' ')[0])
+  const month = await title.innerText()
+  const day = page.locator(isMobile ? '.cal-mobile-day:not(.is-outside)' : '.cal-cell:not(.is-outside)').and(page.locator('[aria-label*="points"]'))
+  await day.nth(1).click()
+  await expect(day.nth(1)).toHaveAttribute('aria-pressed', 'true')
+  const date = await day.nth(1).getAttribute('data-date')
+  if (isMobile) {
+    await page.getByRole('button', { name: 'Show the day on the full screen' }).click()
+    await page.getByRole('button', { name: 'Open article page' }).click()
+  } else await day.nth(1).click()
+  await expect(page.locator('.reader-display-title')).toBeVisible()
+  await expect(page.locator('nav a:visible[aria-current=page]')).toHaveText('Calendar')
+  await page.locator('.reader-back-btn').click()
+  await expect(title).toHaveText(month)
+  if (!isMobile) await expect(page.locator(`[data-date="${date}"]`).filter({ visible: true })).toHaveAttribute('aria-pressed', 'true')
+
+  await page.locator('nav a:visible', { hasText: 'Log' }).first().click()
+  const pill = page.locator('.log-filter-pill', { hasText: 'Health' })
+  await pill.click()
+  await page.locator('.archive-entry-title a').first().click()
+  await page.goBack()
+  await expect(pill).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('unsent words stay with their day and their project', async ({ page }) => {
+  await start(page)
+  await page.goto('/app')
+  const more = page.getByRole('textbox', { name: 'Add to this entry' })
+  await more.fill('And one more thing')
+  await page.reload()
+  await expect(more).toHaveValue('And one more thing')
+
+  await page.goto('/app/projects')
+  const notes = page.locator('#proj-ai-dump-input')
+  await notes.fill('Only for the first project')
+  await page.locator('.proj-card').nth(1).click()
+  await expect(notes).toHaveValue('')
+  await page.reload()
+  await expect(notes).toHaveValue('Only for the first project')
+})
+
+test('what is typed while the editor saves is not taken for saved', async ({ page }) => {
+  await start(page)
+  await page.goto(`/app/editor?date=${await emptyDay(page)}`)
+  await page.getByLabel('Day title').fill('A slow day')
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  await page.route('**/api/logs/', async (route) => {
+    await held
+    await route.continue()
+  })
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByLabel('Day title').fill('A slow day, longer')
+  answer()
+  await expect(page.locator('.editor-save-indicator')).toHaveText('Unsaved changes')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.locator('.editor-save-indicator')).toHaveText('All changes saved')
+})
+
+test('a server that does not answer signs nobody out', async ({ page }) => {
+  await start(page)
+  await page.goto('/app/log')
+  await expect(page.locator('.archive-row-card').first()).toBeVisible()
+  await page.route('**/api/auth/me/', (route) => route.fulfill({ status: 502, body: '' }))
+  await page.reload()
+  await expect(page.locator('.archive-row-card').first()).toBeVisible()
+  await page.unroute('**/api/auth/me/')
+  await page.goto('/login')
+  await expect(page).toHaveURL(/\/app$/)
+})
+
+test('a tap on the chart shows a day, the second one opens it', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'a mouse shows the day without a click')
+  await start(page)
+  await page.goto('/app/log')
+  const chart = page.locator('.score-chart svg')
+  await chart.tap()
+  await expect(page.locator('.score-chart__tip')).toBeVisible()
+  await expect(page).toHaveURL(/\/app\/log$/)
+  await chart.tap()
+  await expect(page).toHaveURL(/\/app\/articles\/\d+$/)
+})

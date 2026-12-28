@@ -22,6 +22,20 @@ export function saveDraft(userId: number, date: string, text: string) {
   }
 }
 
+/** The same for the next update of a project; its photos are too large to keep. */
+export function loadProjectDraft<T extends object>(userId: number, projectId: number): Partial<T> {
+  try {
+    return JSON.parse(localStorage.getItem(keyFor(userId, `project-${projectId}`)) ?? '{}') as Partial<T>
+  } catch {
+    return {}
+  }
+}
+
+export function saveProjectDraft(userId: number, projectId: number, draft: Record<string, unknown>) {
+  const isEmpty = Object.values(draft).every((value) => !value)
+  saveDraft(userId, `project-${projectId}`, isEmpty ? '' : JSON.stringify(draft))
+}
+
 const LAST_USER = 'folio:user'
 
 /** Who was signed in here last: without a connection the app opens for them. */

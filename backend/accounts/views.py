@@ -110,7 +110,7 @@ def delete_account_view(request):
     attempts.check()
     answer = str(request.data.get("confirm", ""))
     if user.has_usable_password():
-        is_right, detail = user.check_password(answer), "This is not your password."
+        is_right, detail = user.check_password(answer), tr("This is not your password.")
     else:
         is_right = bool(user.email) and answer.strip().lower() == user.email.lower()
         detail = tr("This is not the email of your account.")

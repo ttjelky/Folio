@@ -150,6 +150,7 @@ PACE_LABELS = {
     "above": ("Above your usual", "Above"),
     "steady": ("Steady pace", "Steady"),
     "lighter": ("Lighter day", "Lighter"),
+    "empty": ("Nothing counted", "Empty"),
 }
 
 
@@ -158,6 +159,9 @@ def classify_pace(log: DailyLog) -> dict[str, Any]:
     days = min(log.baseline_days + is_scored(log), BASELINE_DAYS)
     if log.day_type != DailyLog.DayType.NORMAL:
         state = log.day_type
+    elif log.total_score <= 0:
+        # A day without points is left out of every comparison, so it is not a light one either.
+        state = "empty"
     elif log.baseline_score <= 0:
         state = "calibrating"
     else:
@@ -261,6 +265,11 @@ def blocks_to_markdown(blocks: list[dict[str, Any]]) -> str:
             if text:
                 parts.append(text)
     return "\n\n".join(parts)
+
+
+def without_photos(markdown_text: str) -> str:
+    """The words of an article. An uploaded photo is a data URL of megabytes that no AI should get."""
+    return re.sub(r"!\[[^\]]*\]\([^)]*\)\s*", "", markdown_text or "").strip()
 
 
 def markdown_to_blocks(markdown_text: str) -> list[dict[str, Any]]:
