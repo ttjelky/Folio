@@ -25,7 +25,7 @@ from journal.serializers import (
 )
 from journal.services.archive import ask_archive, find_memory
 from journal.services.backup import MAX_FILE_BYTES, BackupError, build_export, read_backup
-from journal.services.github import GitHubError, new_commits
+from journal.services.github import GitHubError, recent_commits
 from journal.services.providers import ProviderError
 from journal.services.scoring import ensure_default_pillars
 from journal.services.weeks import describe_week, finished_week, write_week_text
@@ -159,7 +159,7 @@ def project_commits_view(request, pk: int):
     if not project.github_repo:
         return Response({"detail": tr("Add a GitHub repository to this project first.")}, status=status.HTTP_409_CONFLICT)
     try:
-        return Response(new_commits(project))
+        return Response({"commits": recent_commits(project)})
     except GitHubError as exc:
         return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 

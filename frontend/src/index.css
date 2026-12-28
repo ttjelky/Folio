@@ -2955,6 +2955,10 @@ dialog::backdrop {
   flex-wrap: wrap;
 }
 
+.proj-composer__extras {
+  flex-wrap: wrap;
+}
+
 .proj-composer__send {
   margin-left: auto;
 }
@@ -2966,6 +2970,7 @@ dialog::backdrop {
   border: 0;
   border-radius: var(--radius-pill);
   background: none;
+  white-space: nowrap;
   font-size: 13.5px;
   font-weight: 500;
   color: var(--ink-primary);
@@ -2973,6 +2978,14 @@ dialog::backdrop {
 
 .proj-composer__items-btn {
   background: var(--sheet-control);
+}
+
+.proj-composer__items-btn--icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  padding: 0;
 }
 
 .proj-composer__items-btn:hover,
@@ -3059,6 +3072,75 @@ dialog::backdrop {
   margin: 0;
   font-size: 14px;
   line-height: 1.5;
+  color: var(--ink-secondary);
+}
+
+/* A long update shows about eight lines until it is clicked. */
+.changelog-card__text {
+  --update-limit: 250px;
+}
+
+.changelog-card__text.is-folded {
+  max-height: var(--update-limit);
+  overflow: hidden;
+  mask-image: linear-gradient(#000 calc(100% - 72px), transparent);
+}
+
+.changelog-card.is-long {
+  cursor: pointer;
+}
+
+.changelog-card__more {
+  align-self: flex-start;
+}
+
+.commit-list {
+  display: flex;
+  flex-direction: column;
+  /* The dialog finds its place while the list still loads, so the height does not wait for it. */
+  height: min(52dvh, 420px);
+  margin-inline: -12px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.commit-list__row {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  text-align: left;
+  transition: background-color 0.15s ease;
+}
+
+.commit-list__row:hover:not(:disabled) {
+  background: var(--bg-subtle);
+}
+
+.commit-list__row:disabled {
+  opacity: 0.55;
+}
+
+.commit-list__subject {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--ink-primary);
+  overflow-wrap: anywhere;
+}
+
+.commit-list__note {
+  padding-inline: 12px;
+}
+
+.commit-list__meta,
+.commit-list__note {
+  margin: 0;
+  font-size: 13px;
   color: var(--ink-secondary);
 }
 

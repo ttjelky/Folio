@@ -14,6 +14,7 @@ from accounts import push
 from accounts.models import PushDevice
 from journal.models import ChecklistItem, DailyLog, DayNote, Pillar, Project, ProjectChangelog, YearReview
 from journal.services.archive import PAGE_DAYS
+from journal.services.github import read_message
 from journal.test_more import JPEG, Base, User
 
 PUSH_URL = "https://fcm.googleapis.com/fcm/send/abc"
@@ -190,7 +191,7 @@ def answer(body):
 
 
 def commit(sha, message, parents=1):
-    return {"sha": sha * 40, "commit": {"message": message}, "parents": [{}] * parents}
+    return {"sha": sha * 40, "commit": {"message": message, "committer": {"date": "2026-12-20T10:00:00Z"}}, "parents": [{}] * parents}
 
 
 class GitHubTests(Base):
@@ -207,32 +208,40 @@ class GitHubTests(Base):
         token = self.post(f"{self.url}share/").json()["share_token"]
         self.assertNotIn("ttj", self.client.get(f"/api/public/projects/{token}/").content.decode())
 
-    def test_only_commits_no_update_tells_about(self):
+    def test_the_whole_message_is_read(self):
+        message = (
+            "Keep unsent work\n\nWork that could be lost\n- A renamed item keeps its project, and\n  its update\n"
+            "- Drafts\n\nThis paragraph is long enough to be broken into two lines by\nthe editor.\n\n"
+            "Co-Authored-By: Someone <a@example.com>\nSigned-off-by: B <b@example.com>\n"
+        )
+        self.assertEqual(
+            read_message(message),
+            "Keep unsent work\nWork that could be lost\n- A renamed item keeps its project, and its update\n- Drafts\n"
+            "This paragraph is long enough to be broken into two lines by the editor.",
+        )
+        self.assertEqual(read_message("\n"), "")
+
+    def test_latest_commits_and_the_update_that_tells_about_them(self):
         self.assertEqual(self.client.get(f"{self.url}commits/").status_code, 409)
         self.patch(self.url, {"github_repo": "ttj/folio"})
         self.patch("/api/settings/", {"github_token": "secret"})
         self.assertTrue(self.client.get("/api/settings/").json()["user"]["has_github_token"])
+        old = {"project": self.project, "version_or_tag": "v0", "title": "Old", "raw_input": "- Add it\n- More"}
+        ProjectChangelog.objects.create(**old)
+        self.post(f"{self.url}changelogs/", {"raw_input": "Something", "version_or_tag": "v1", "github_sha": "b" * 40})
         with patch("journal.services.github.urllib.request.urlopen") as urlopen:
-            urlopen.return_value = answer([commit("b", "Merge", 2), commit("b", "Fix it\n\nBody"), commit("a", "Add it")])
-            res = self.client.get(f"{self.url}commits/").json()
-            self.assertEqual(res, {"commits": ["Add it", "Fix it"], "sha": "b" * 40})
+            urlopen.return_value = answer(
+                [commit("d", "Merge", 2), commit("c", "New\n\nBody"), commit("b", "Fix it"), commit("a", "Add it")]
+            )
+            found = self.client.get(f"{self.url}commits/").json()["commits"]
+            self.assertEqual(
+                [(c["sha"][0], c["subject"], c["told_in"]) for c in found],
+                [("c", "New", ""), ("b", "Fix it", "v1"), ("a", "Add it", "v0")],
+            )
+            self.assertEqual(found[0]["text"], "New\nBody")
             self.assertEqual(urlopen.call_args.args[0].get_header("Authorization"), "Bearer secret")
-
-            old = {"project": self.project, "version_or_tag": "v0", "title": "Old", "published_at": date(2026, 3, 1)}
-            ProjectChangelog.objects.create(**old)
-            urlopen.return_value = answer([])
-            self.assertEqual(self.client.get(f"{self.url}commits/").json(), {"commits": [], "sha": ""})
-            self.assertIn("since=2026-0", urlopen.call_args.args[0].full_url)
-
-            self.post(f"{self.url}changelogs/", {"raw_input": "Add it", "github_sha": res["sha"]})
-            urlopen.return_value = answer({"commits": [commit("c", "One"), commit("d", "Two")]})
-            res = self.client.get(f"{self.url}commits/").json()
-            self.assertEqual(res, {"commits": ["One", "Two"], "sha": "d" * 40})
-            self.assertIn(f"/compare/{'b' * 40}...HEAD", urlopen.call_args.args[0].full_url)
-
-            gone = urllib.error.HTTPError("", 404, "", {}, None)
-            urlopen.side_effect = [gone, answer([commit("e", "Rewritten")])]
-            self.assertEqual(self.client.get(f"{self.url}commits/").json()["commits"], ["Rewritten"])
+            urlopen.return_value = answer({"message": "odd"})
+            self.assertEqual(self.client.get(f"{self.url}commits/").status_code, 502)
             urlopen.side_effect = [urllib.error.HTTPError("", 401, "", {}, None)]
             res = self.client.get(f"{self.url}commits/")
         self.assertEqual(res.status_code, 502)

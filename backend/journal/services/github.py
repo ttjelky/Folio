@@ -7,19 +7,15 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import UTC, datetime, time
 from typing import Any
 
-from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from accounts.texts import tr
-from journal.models import Project, ProjectChangelog
+from journal.models import Project
 
 API = "https://api.github.com"
-MAX_COMMITS = 100
-# A project without updates has no "since", so it starts with its latest commits.
-FIRST_COMMITS = 30
+MAX_COMMITS = 40
 
 
 class GitHubError(Exception):
@@ -69,43 +65,61 @@ def _get(user, path: str, **params: Any) -> Any:
         raise GitHubError(tr("GitHub returned an unreadable answer.")) from exc
 
 
-def _written_at(update: ProjectChangelog) -> datetime:
-    """An update brought back from a file was created just now, but tells about its own day."""
-    if timezone.localdate(update.created_at) == update.published_at:
-        return update.created_at
-    return timezone.make_aware(datetime.combine(update.published_at, time.min))
+# Signatures at the end of a message: names and addresses of people, not a part of the change.
+TRAILER = re.compile(r"(?:[a-z]+-)+by: ", re.IGNORECASE)
+BULLET = re.compile(r"[-*•]\s+")
 
 
-def _fetch(project: Project) -> list[dict[str, Any]]:
-    """Newest first."""
-    user, repo = project.user, f"/repos/{project.github_repo}"
-    told = project.changelogs.exclude(github_sha="").order_by("-published_at", "-created_at").first()
-    if told:
-        try:
-            found = _get(user, f"{repo}/compare/{told.github_sha}...HEAD", per_page=MAX_COMMITS)
-            return found["commits"][::-1]
-        except GitHubError as exc:
-            if exc.status != 404:  # 404: the history was rewritten, so the date has to do
-                raise
-    last = told or project.changelogs.filter(is_draft=False).order_by("-published_at", "-created_at").first()
-    if last:
-        since = _written_at(last).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        return _get(user, f"{repo}/commits", per_page=MAX_COMMITS, since=since)
-    return _get(user, f"{repo}/commits", per_page=FIRST_COMMITS)
+def read_message(message: str) -> str:
+    """The whole message without signatures, its lines no longer broken at 72 characters."""
+    lines: list[str] = []
+    previous = ""
+    for raw in message.strip().splitlines():
+        line = raw.strip()
+        if TRAILER.match(line):
+            continue
+        # A bullet goes on while its lines are indented, a paragraph while they are as long as a line gets.
+        goes_on = previous and (raw[:1].isspace() if BULLET.match(lines[-1]) else len(previous) > 50)
+        if line and goes_on and len(lines) > 1 and not BULLET.match(line):
+            lines[-1] += f" {line}"
+        elif line:
+            lines.append(line)
+        previous = line
+    return "\n".join(lines)
 
 
-def new_commits(project: Project) -> dict[str, Any]:
-    """Subjects of the commits no update tells about yet, oldest first, and the newest commit."""
+def _told_in(project: Project) -> tuple[dict[str, str], dict[str, str]]:
+    """Which update tells about a commit: by its id, and by its line in the notes."""
+    by_sha: dict[str, str] = {}
+    by_line: dict[str, str] = {}
+    for update in project.changelogs.all():
+        by_sha[update.github_sha] = update.version_or_tag
+        for line in f"{update.raw_input}\n{update.content_markdown}".splitlines():
+            by_line[line.strip().removeprefix("- ")] = update.version_or_tag
+    by_sha.pop("", None)
+    return by_sha, by_line
+
+
+def recent_commits(project: Project) -> list[dict[str, str]]:
+    """The latest commits without merges, newest first. `told_in` is the version that already tells about one."""
+    found = _get(project.user, f"/repos/{project.github_repo}/commits", per_page=MAX_COMMITS)
+    by_sha, by_line = _told_in(project)
+    commits = []
     try:
-        commits = _fetch(project)
-        subjects = [
-            commit["commit"]["message"].strip().split("\n")[0].strip()
-            for commit in commits
-            if len(commit["parents"]) < 2
-        ]
-        return {
-            "commits": list(dict.fromkeys(subject for subject in reversed(subjects) if subject)),
-            "sha": commits[0]["sha"] if commits else "",
-        }
+        for item in found:
+            text = read_message(item["commit"]["message"])
+            subject = text.split("\n")[0]
+            if len(item["parents"]) > 1 or not subject:
+                continue
+            commits.append(
+                {
+                    "sha": item["sha"],
+                    "subject": subject,
+                    "text": text,
+                    "date": item["commit"]["committer"]["date"],
+                    "told_in": by_sha.get(item["sha"]) or by_line.get(subject, ""),
+                }
+            )
     except (KeyError, TypeError, AttributeError) as exc:
         raise GitHubError(tr("GitHub returned an unreadable answer.")) from exc
+    return commits

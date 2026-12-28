@@ -147,6 +147,16 @@ class SmallThingsTests(Base):
         saved = self.post(f"/api/projects/{project.pk}/changelogs/", body).json()["changelog"]
         self.assertEqual(saved["sections"], [{"tag": "FIXED", "text": "a"}])
 
+    def test_sections_of_one_tag_stand_together(self):
+        project = Project.objects.create(user=self.user, name="Folio")
+        self.use_ai()
+        tags = ["FIXED", "NOTES", "ADDED", "FIXED", "IMPROVED", "ADDED"]
+        sections = [{"tag": tag, "text": str(n)} for n, tag in enumerate(tags)]
+        with patch("journal.services.providers.generate", return_value={"title": "T", "summary": "", "sections": sections}):
+            saved = self.post(f"/api/projects/{project.pk}/changelogs/", {"raw_input": "Notes"}).json()["changelog"]
+        self.assertEqual([s["text"] for s in saved["sections"]], ["2", "5", "4", "0", "3", "1"])
+        self.assertTrue(saved["content_markdown"].startswith("- ADDED: 2\n- ADDED: 5\n- IMPROVED: 4"))
+
     def test_projects_load_their_updates_together(self):
         def queries():
             with CaptureQueriesContext(connection) as captured:

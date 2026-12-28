@@ -2,15 +2,15 @@ import { useEffect, useMemo, useState } from 'react'
 
 import { ActionMenu } from '../components/ActionMenu'
 import { AutoTextarea } from '../components/AutoTextarea'
-import { ChangelogBody } from '../components/ChangelogBody'
 import { Modal } from '../components/Modal'
 import { LoadError, PageSkeleton } from '../components/PageState'
-import { PhotoArea, PhotoGrid } from '../components/Photos'
+import { PhotoArea } from '../components/Photos'
 import { Segmented } from '../components/Segmented'
 import { ShareDialog } from '../components/ShareDialog'
+import { UpdateCard } from '../components/UpdateCard'
 import { WorkspaceNav } from '../components/WorkspaceNav'
 import type { FolioUser } from '../lib/authApi'
-import { formatDate } from '../lib/dates'
+import { dayOf, formatDate } from '../lib/dates'
 import { loadProjectDraft, saveProjectDraft } from '../lib/draftStore'
 import { askConfirm, toast, toastError } from '../lib/feedback'
 import {
@@ -26,6 +26,7 @@ import {
   type AuthoringMode,
   type PatchNoteSection,
   type Project,
+  type ProjectCommit,
   type ProjectChangelog,
 } from '../lib/folioApi'
 import { many, t, type Text } from '../lib/i18n'
@@ -93,10 +94,6 @@ function editableNotes(changelog: ProjectChangelog): string {
   return translateTags(notes)
 }
 
-function formatChangelogDate(iso: string): string {
-  return formatDate(iso, { month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase()
-}
-
 export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: ProjectsPageProps) {
   const [projects, setProjects] = useState<Project[]>([])
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null)
@@ -110,8 +107,9 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
   /** Every project keeps its own unsent update, so none is published under another's name. */
   const [drafts, setDrafts] = useState<Record<number, UpdateDraft>>({})
   const [submittingUpdate, setSubmittingUpdate] = useState(false)
-  /** Commits that were put into the text, and the newest of them. */
-  const [commits, setCommits] = useState({ projectId: 0, sha: '', lines: [] as string[] })
+  const [commits, setCommits] = useState({ projectId: 0, list: [] as ProjectCommit[] })
+  const [commitDialogOpen, setCommitDialogOpen] = useState(false)
+  const [commitError, setCommitError] = useState('')
   const [loadingCommits, setLoadingCommits] = useState(false)
 
   // One dialog creates and edits a project; `editedProject` is null for a new one.
@@ -352,20 +350,41 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
     )
   }
 
-  const handleAddCommits = async () => {
+  /** The composer's lines, to tell which commits are already there. */
+  const composerLines = new Set(composerText.split('\n').map((line) => line.trim().replace(/^- /, '')))
+
+  /** Not there until they are loaded for this very project. */
+  const shownCommits = commits.projectId === activeProject?.id ? commits.list : null
+
+  const loadCommits = async (project: Project) => {
+    const { commits: found } = await fetchProjectCommits(project.id)
+    setCommits({ projectId: project.id, list: found })
+    return found
+  }
+
+  const handleAddLastCommit = async () => {
     if (!activeProject || loadingCommits) return
     setLoadingCommits(true)
     try {
-      const found = await fetchProjectCommits(activeProject.id)
-      const lines = found.commits.filter((line) => !composerText.includes(line))
-      if (found.commits.length === 0) toast(t('No new commits since the last update.'), 'info')
-      else if (lines.length > 0) addLines(lines)
-      setCommits({ projectId: activeProject.id, sha: found.sha, lines: found.commits })
+      const last = (await loadCommits(activeProject))[0]
+      if (!last) toast(t('This repository has no commits yet.'), 'info')
+      else if (last.told_in) toast(t('The last commit is already in {version}. Another one can be chosen beside it.', { version: last.told_in }), 'info')
+      else if (composerLines.has(last.subject)) toast(t('The last commit is already in the text.'), 'info')
+      else addLines([last.text])
     } catch (err) {
       toastError(err, t('Unable to load the commits.'))
     } finally {
       setLoadingCommits(false)
     }
+  }
+
+  const openCommitDialog = () => {
+    if (!activeProject) return
+    setCommitDialogOpen(true)
+    setCommitError('')
+    loadCommits(activeProject).catch((err) =>
+      setCommitError(err instanceof Error ? err.message : t('Unable to load the commits.')),
+    )
   }
 
   const handlePublishChangelog = async (isDraft: boolean) => {
@@ -382,12 +401,7 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
         content_markdown: authoringMode === 'manual' ? manualMarkdown.trim() : undefined,
         is_draft: isDraft,
         photos,
-        // Without a line of them in the text the update does not tell about these commits.
-        github_sha:
-          commits.projectId === activeProject.id &&
-          commits.lines.some((line) => composerText.includes(line))
-            ? commits.sha
-            : undefined,
+        github_sha: shownCommits?.find((commit) => composerLines.has(commit.subject))?.sha,
         item_ids: waitingItems.filter((item) => !unusedItems.includes(item)).map((item) => item.id),
       })
 
@@ -722,14 +736,30 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
                               </button>
                             )}
                             {activeProject.github_repo && (
-                              <button
-                                type="button"
-                                className="proj-composer__items-btn"
-                                disabled={loadingCommits}
-                                onClick={() => void handleAddCommits()}
-                              >
-                                {loadingCommits ? t('Loading…') : t('+ New commits')}
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  className="proj-composer__items-btn"
+                                  disabled={loadingCommits}
+                                  onClick={() => void handleAddLastCommit()}
+                                >
+                                  {loadingCommits ? t('Loading…') : t('+ Last commit')}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="proj-composer__items-btn proj-composer__items-btn--icon"
+                                  aria-label={t('Choose a commit')}
+                                  title={t('Choose a commit')}
+                                  aria-haspopup="dialog"
+                                  onClick={openCommitDialog}
+                                >
+                                  <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                                    <circle cx="3" cy="8" r="1.4" />
+                                    <circle cx="8" cy="8" r="1.4" />
+                                    <circle cx="13" cy="8" r="1.4" />
+                                  </svg>
+                                </button>
+                              </>
                             )}
                           </div>
 
@@ -770,21 +800,11 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
                     </p>
                   )}
                   {activeProject.changelogs.map((cl) => (
-                    <article
+                    <UpdateCard
                       key={cl.id}
-                      className={`changelog-card ${cl.is_draft ? 'is-draft' : ''}`}
-                      data-node-id="30:161"
-                    >
-                      <div className="changelog-card__meta" data-node-id="30:162">
-                        <div className="changelog-card__left">
-                          <span className="proj-lavender-version">{cl.version_or_tag}</span>
-                          <span className="changelog-card__date">
-                            {formatChangelogDate(cl.published_at)}
-                          </span>
-                          {cl.is_draft && <span className="sample-tag">{t('Draft')}</span>}
-                        </div>
-
-                        <div className="changelog-card__right">
+                      update={cl}
+                      actions={
+                        <>
                           <span className="changelog-mode-badge" data-node-id="30:167">
                             {cl.authoring_badge}
                           </span>
@@ -816,19 +836,9 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
                               },
                             ]}
                           />
-                        </div>
-                      </div>
-
-                      <div className="changelog-card__heading" data-node-id="30:169">
-                        <h3 className="changelog-card__title">{cl.title}</h3>
-                        {cl.summary && (
-                          <p className="changelog-card__summary">{cl.summary}</p>
-                        )}
-                      </div>
-
-                      <ChangelogBody changelog={cl} />
-                      <PhotoGrid photos={cl.photos} title={cl.title} />
-                    </article>
+                        </>
+                      }
+                    />
                   ))}
                 </div>
               </>
@@ -836,6 +846,51 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
           </section>
         </main>
       )}
+
+      <Modal
+        open={commitDialogOpen}
+        title={t('Choose a commit')}
+        onClose={() => setCommitDialogOpen(false)}
+        actions={
+          <button type="button" className="btn-secondary-outline" onClick={() => setCommitDialogOpen(false)}>
+            {t('Cancel')}
+          </button>
+        }
+      >
+        <div className="commit-list" aria-busy={!shownCommits && !commitError}>
+          {commitError ? (
+            <p className="commit-list__note">{commitError}</p>
+          ) : !shownCommits ? (
+            <p className="commit-list__note">{t('Loading…')}</p>
+          ) : shownCommits.length === 0 ? (
+            <p className="commit-list__note">{t('This repository has no commits yet.')}</p>
+          ) : (
+            shownCommits.map((commit) => {
+              const isInText = composerLines.has(commit.subject)
+              return (
+                <button
+                  key={commit.sha}
+                  type="button"
+                  className="commit-list__row"
+                  disabled={isInText}
+                  onClick={() => {
+                    addLines([commit.text])
+                    setCommitDialogOpen(false)
+                  }}
+                >
+                  <span className="commit-list__subject">{commit.subject}</span>
+                  <span className="commit-list__meta">
+                    {formatDate(dayOf(new Date(commit.date)), { month: 'short', day: 'numeric' })}
+                    {isInText
+                      ? ` · ${t('already in the text')}`
+                      : commit.told_in && ` · ${t('already in {version}', { version: commit.told_in })}`}
+                  </span>
+                </button>
+              )
+            })
+          )}
+        </div>
+      </Modal>
 
       <Modal
         open={projectDialogOpen}

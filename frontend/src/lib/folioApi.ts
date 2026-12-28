@@ -763,8 +763,18 @@ export async function deleteProject(id: number): Promise<void> {
   return apiRequest(`/api/projects/${id}/`, { method: 'DELETE' })
 }
 
-/** Commits no update tells about yet, oldest first; `sha` marks the newest of them. */
-export async function fetchProjectCommits(id: number): Promise<{ commits: string[]; sha: string }> {
+export interface ProjectCommit {
+  sha: string
+  subject: string
+  /** The whole message; its first line is the subject. */
+  text: string
+  date: string
+  /** The version of the update that already tells about it, or empty. */
+  told_in: string
+}
+
+/** The latest commits of the project's repository, newest first. */
+export async function fetchProjectCommits(id: number): Promise<{ commits: ProjectCommit[] }> {
   return apiRequest(`/api/projects/${id}/commits/`)
 }
 

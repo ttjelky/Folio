@@ -491,3 +491,50 @@ test('a tap on the chart shows a day, the second one opens it', async ({ page, i
   await chart.tap()
   await expect(page).toHaveURL(/\/app\/articles\/\d+$/)
 })
+
+test('a long update is folded, and commits come one at a time', async ({ page }) => {
+  await start(page)
+  const long = Array.from({ length: 16 }, (_, n) => `- ADDED: Change number ${n + 1}`).join('\n')
+  await page.evaluate(async (content) => {
+    const headers = {
+      'X-CSRFToken': document.cookie.match(/csrftoken=([^;]+)/)![1],
+      'Content-Type': 'application/json',
+    }
+    const { projects } = await (await fetch('/api/projects/')).json()
+    const url = `/api/projects/${projects[0].id}/`
+    await fetch(url, { method: 'PATCH', headers, body: JSON.stringify({ github_repo: 'someone/thing' }) })
+    const body = JSON.stringify({ authoring_mode: 'manual', title: 'A long one', content_markdown: content })
+    await fetch(`${url}changelogs/`, { method: 'POST', headers, body })
+  }, long)
+  const commit = (sha: string, subject: string, told_in = '') => ({
+    sha: sha.repeat(40),
+    subject,
+    text: `${subject}\nWhy it was made`,
+    told_in,
+    date: '2026-12-20T10:00:00Z',
+  })
+  await page.route('**/api/projects/*/commits/', (route) =>
+    route.fulfill({ json: { commits: [commit('a', 'Newest change'), commit('b', 'Older change', 'v1.2.0')] } }),
+  )
+  await page.goto('/app/projects')
+
+  const card = page.locator('.changelog-card', { hasText: 'A long one' })
+  const height = async () => Math.round((await card.boundingBox())!.height)
+  await expect(card.getByRole('button', { name: 'Show the whole update' })).toBeVisible()
+  const folded = await height()
+  await card.getByRole('heading', { name: 'A long one' }).click()
+  await expect.poll(height).toBeGreaterThan(folded + 100)
+  await card.getByRole('button', { name: 'Show less' }).click()
+  await expect.poll(height).toBe(folded)
+
+  const notes = page.locator('#proj-ai-dump-input')
+  await page.getByRole('button', { name: '+ Last commit' }).click()
+  await expect(notes).toHaveValue('- Newest change\nWhy it was made')
+  await page.getByRole('button', { name: 'Choose a commit' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('button', { name: /Newest change/ })).toBeDisabled()
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeInViewport()
+  await dialog.getByRole('button', { name: /Older change.*already in v1\.2\.0/ }).click()
+  await expect(notes).toHaveValue('- Newest change\nWhy it was made\n- Older change\nWhy it was made')
+  await expect(dialog).toBeHidden()
+})

@@ -68,7 +68,7 @@ Folio uses an LLM to parse your text into a structured daily checklist, shows ho
 * **Changelog Articles:** Within each project, users publish **changelog-style articles** (similar to game-dev patch notes / update logs after each milestone or update).
 * **Dual Authoring Modes:**
   * **AI-Assisted Dump:** Dump raw notes/thoughts and let the LLM format them into a structured changelog article.
-  * **From GitHub:** Commits since the last update can be put into the notes with one button.
+  * **From GitHub:** The last commit, or one chosen from the list, can be put into the notes.
   * **Manual Structured Writing:** Write directly with headings, bullet lists, and formatted sections (Markdown / rich editor).
 
 ### 5. `Settings` (Profile, App & AI Configuration)
@@ -105,7 +105,7 @@ Folio uses an LLM to parse your text into a structured daily checklist, shows ho
   * `GET /api/logs/` & `GET /api/logs/{id}/` — Lists and retrieves past dumps/articles for `Log` and `Calendar`.
   * `GET /api/calendar/` — Returns calendar range data with daily dumps, accomplishments, daily scores, and weekly rollups.
   * `GET/POST /api/projects/` & `GET/POST /api/projects/{id}/changelogs/` — CRUD for projects and changelog entries (with optional AI structuring endpoint for raw dumps).
-  * `GET /api/projects/{id}/commits/` — Commits no update tells about yet.
+  * `GET /api/projects/{id}/commits/` — The latest commits, and the update that already tells about each.
   * `GET /api/settings/export/` & `POST /api/settings/import/` — A copy of everything, and bringing it back.
   * `POST /api/auth/delete/` & `POST/DELETE /api/auth/push/` — Deletes the account; turns notifications of a device on and off.
   * `GET/PATCH /api/settings/` — Reads and updates user profile, site settings, model selection, and pillars.

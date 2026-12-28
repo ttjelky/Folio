@@ -21,7 +21,7 @@ export function browserTimezone(): string {
   return currentZoneName(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')
 }
 
-function nowParts(): Record<string, string> {
+function partsOf(moment = new Date()): Record<string, string> {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: userTimezone,
     year: 'numeric',
@@ -29,17 +29,22 @@ function nowParts(): Record<string, string> {
     day: '2-digit',
     hour: '2-digit',
     hourCycle: 'h23',
-  }).formatToParts(new Date())
+  }).formatToParts(moment)
   return Object.fromEntries(parts.map((part) => [part.type, part.value]))
 }
 
 export function todayIso(): string {
-  const { year, month, day } = nowParts()
+  return dayOf(new Date())
+}
+
+/** The day of a moment in the user's timezone. */
+export function dayOf(moment: Date): string {
+  const { year, month, day } = partsOf(moment)
   return `${year}-${month}-${day}`
 }
 
 export function currentHour(): number {
-  return Number(nowParts().hour)
+  return Number(partsOf().hour)
 }
 
 /** Formats a calendar date (YYYY-MM-DD). Noon keeps it on the same day in every timezone. */
