@@ -28,6 +28,72 @@ async function emptyDay(page: Page): Promise<string> {
   })
 }
 
+/** What the page takes for the time now; the server keeps its own. */
+async function atHour(page: Page, hour: number) {
+  const now = new Date()
+  now.setHours(hour, 0, 0, 0)
+  await page.clock.setFixedTime(now)
+}
+
+test('by day everything goes to the notes, and the evening makes an entry of them', async ({ page, context }) => {
+  await start(page)
+  const today = await page.evaluate(async () => {
+    const token = document.cookie.match(/csrftoken=([^;]+)/)![1]
+    const { today } = await (await fetch('/api/calendar/')).json()
+    const { log } = await (await fetch(`/api/logs/by-date/${today}/`)).json()
+    await fetch(`/api/logs/${log.id}/`, { method: 'DELETE', headers: { 'X-CSRFToken': token } })
+    return today as string
+  })
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  await atHour(page, 11)
+  await page.goto('/app')
+  const field = page.getByLabel('Evening brain-dump')
+  const rows = page.locator('.day-notes li')
+  const entry = () =>
+    page.evaluate(async (date) => (await (await fetch(`/api/logs/by-date/${date}/`)).json()).log, today)
+  await expect(page.getByRole('button', { name: 'Turn into an article' })).toHaveCount(0)
+  await field.fill('Fixed the login bug.')
+  await page.getByRole('button', { name: 'Keep it as a note' }).click()
+  await expect(rows).toHaveCount(1)
+  await field.fill('Ran 5km.')
+  await field.press('Control+Enter')
+  await expect(rows).toHaveCount(2)
+  await expect(field).toHaveValue('')
+
+  // Without a connection it waits, and is still only a note afterwards.
+  await context.setOffline(true)
+  await field.fill('Read a book.')
+  await field.press('Control+Enter')
+  await expect(field).toHaveValue('')
+  await context.setOffline(false)
+  await expect(rows).toHaveCount(3)
+  expect(await entry()).toBeNull()
+
+  await atHour(page, 20)
+  await page.reload()
+  await page.getByRole('button', { name: 'Turn into an article' }).click()
+  await expect(page.locator('.today-card .today-list__row')).toHaveCount(3)
+  await expect(rows).toHaveCount(0)
+})
+
+test('after midnight Dump is still about the day that has ended', async ({ page }) => {
+  await start(page)
+  const now = new Date()
+  const asked: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('/api/dump/')) asked.push(request.url())
+  })
+  await atHour(page, 1)
+  await page.goto('/app')
+  await expect(page.locator('.dump-composer-card')).toBeVisible()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  now.setDate(now.getDate() - 1)
+  const yesterday = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+  expect(asked.every((url) => url.includes(yesterday))).toBe(true)
+  await page.locator('.dump-composer-textarea').fill('One more thing')
+  await expect(page.getByRole('button', { name: 'Keep', exact: true })).toBeVisible()
+})
+
 test('notes become an entry with a score', async ({ page }) => {
   await start(page)
   await page.goto(`/app?date=${await emptyDay(page)}`)
@@ -226,6 +292,7 @@ test('the open day in the calendar shows as many items as fit', async ({ page, i
 test('on a phone the prompt bar stands above the keyboard', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'only a phone has a keyboard on the screen')
   await start(page)
+  await atHour(page, 20)
   await page.goto('/app')
   const field = page.getByLabel('Add to this entry').first()
   const bar = page.locator('.dump-composer-card')
@@ -282,6 +349,62 @@ test('the reminder is saved and a password link can be asked for', async ({ page
   await page.getByLabel('Email').fill('nobody@example.com')
   await page.getByRole('button', { name: 'Email me a link' }).click()
   await expect(page.getByRole('status')).toContainText('the link is on its way')
+})
+
+test('kept notes leave no copies behind, also a long one', async ({ page }) => {
+  await start(page)
+  await page.goto(`/app?date=${await emptyDay(page)}`)
+  const field = page.getByLabel('Evening brain-dump')
+  // A flight is too short to be looked for, so the page counts them.
+  await page.evaluate(() => {
+    const counter = window as { flights?: number }
+    counter.flights = 0
+    new MutationObserver((changes) => {
+      for (const node of changes.flatMap((change) => [...change.addedNodes])) {
+        if (node instanceof Element && node.matches('.note-flyer')) counter.flights! += 1
+      }
+    }).observe(document.body, { childList: true, subtree: true })
+  })
+  const long = Array.from({ length: 12 }, (_, i) => `Line ${i}`).join('\n')
+  for (const [i, text] of ['Ran 5km.', long].entries()) {
+    await field.fill(text)
+    await page.getByRole('button', { name: 'Keep', exact: true }).click()
+    await expect(page.locator('.day-notes li')).toHaveCount(i + 1)
+    await expect(page.locator('.note-flyer')).toHaveCount(0)
+    expect(await page.evaluate(() => (window as { flights?: number }).flights)).toBe(i + 1)
+  }
+  for (const left of [1, 0]) {
+    await page.getByRole('button', { name: /Remove the note/ }).first().click()
+    await expect(page.locator('.day-notes li')).toHaveCount(left)
+  }
+  await expect(page.locator('.day-notes')).toHaveCount(0)
+})
+
+test('older notes are folded, and the page scrolls instead of the sheet', async ({ page }) => {
+  await start(page)
+  const day = await emptyDay(page)
+  await page.evaluate(async (date) => {
+    const token = document.cookie.match(/csrftoken=([^;]+)/)![1]
+    for (let i = 1; i <= 12; i += 1) {
+      await fetch('/api/notes/', {
+        method: 'POST',
+        headers: { 'X-CSRFToken': token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date, text: `Note number ${i}.` }),
+      })
+    }
+  }, day)
+  await page.goto(`/app?date=${day}`)
+  const rows = page.locator('.day-notes li')
+  await expect(rows.last()).toContainText('Note number 12.')
+  await expect(rows.filter({ hasText: 'Note number 1.' })).toHaveCount(0)
+
+  await page.getByRole('button', { name: /earlier notes/ }).click()
+  await expect(rows).toHaveCount(12)
+  const submit = page.getByRole('button', { name: 'Turn into an article' })
+  await submit.scrollIntoViewIfNeeded()
+  await expect(submit).toBeInViewport({ ratio: 1 })
+  await page.getByRole('button', { name: 'Show less' }).click()
+  await expect(rows.filter({ hasText: 'Note number 1.' })).toHaveCount(0)
 })
 
 test('notes kept during the day become one entry, and regenerating keeps edits', async ({ page }) => {

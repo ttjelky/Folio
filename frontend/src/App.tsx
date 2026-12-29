@@ -4,7 +4,7 @@ import { FeedbackHost } from './components/FeedbackHost'
 import { PageSkeleton } from './components/PageState'
 import { fetchSession, logoutAccount, type FolioUser } from './lib/authApi'
 import { loadLastUser, saveLastUser } from './lib/draftStore'
-import { setUserTimezone, todayIso } from './lib/dates'
+import { setUserTimezone, writingDay } from './lib/dates'
 import { forgetDays } from './lib/dayMemory'
 import { getLeaveGuard, toastError } from './lib/feedback'
 import { fetchDumpDayEarly } from './lib/folioApi'
@@ -164,7 +164,7 @@ function Pages() {
     const { pathname, search } = readLocation()
     if (lastUser && pathname === '/app' && !search) {
       setUserTimezone(lastUser.timezone_name)
-      fetchDumpDayEarly(todayIso())
+      fetchDumpDayEarly(writingDay())
     }
     const check = () =>
       fetchSession(controller.signal)

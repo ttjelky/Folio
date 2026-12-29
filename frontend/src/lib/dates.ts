@@ -47,6 +47,19 @@ export function currentHour(): number {
   return Number(partsOf().hour)
 }
 
+/** From here until the evening Dump only collects notes; the entry is written in the evening or at night. */
+const MORNING = 5
+export const EVENING = 17
+
+export function isDaytime(hour = currentHour()): boolean {
+  return hour >= MORNING && hour < EVENING
+}
+
+/** The day Dump writes about: after midnight it is still the one that has just ended. */
+export function writingDay(): string {
+  return currentHour() < MORNING ? shiftIso(todayIso(), -1) : todayIso()
+}
+
 /** Formats a calendar date (YYYY-MM-DD). Noon keeps it on the same day in every timezone. */
 export function formatDate(iso: string, options: Intl.DateTimeFormatOptions): string {
   const date = new Date(`${iso}T12:00:00`)

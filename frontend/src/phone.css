@@ -64,6 +64,25 @@
     font-size: 16px;
   }
 
+  .day-notes {
+    margin-inline: 12px;
+    padding-left: 16px;
+    padding-right: 8px;
+  }
+
+  .day-notes__gone {
+    left: 16px;
+    right: 8px;
+  }
+
+  .day-notes li {
+    gap: 10px;
+  }
+
+  .ws-page--hero-studio:has(.day-notes):not(.ws-page--writing) {
+    padding-bottom: 96px;
+  }
+
   /* While it is written in, the bar stands above the keyboard; lib/keyboardDock.ts knows where. */
   .dump-composer-card.is-docked {
     position: fixed;
@@ -83,14 +102,6 @@
     min-height: 26px;
     max-height: calc(var(--visible-height) - 120px);
     overflow-y: auto;
-  }
-
-  .dump-composer-card.is-docked .day-notes {
-    max-height: calc(var(--visible-height) * 0.25);
-  }
-
-  .dump-composer-card.is-docked:has(.day-notes) .dump-composer-textarea {
-    max-height: calc(var(--visible-height) * 0.75 - 140px);
   }
 
   .dump-composer-card.is-docked + * {

@@ -174,6 +174,7 @@ export const texts = {
   ' active': '',
   'Active Focus Pillars': 'Ваші сфери',
   'Edit weights in Settings →': 'Змінити вагу в налаштуваннях →',
+  'Keep it as a note for the evening': 'Зберегти як нотатку на вечір',
   'Keep it as a note for the evening (Ctrl/Cmd + S)': 'Зберегти як нотатку на вечір (Ctrl/Cmd + S)',
   'Keep': 'Відкласти',
   'Stop dictation': 'Зупинити диктування',
@@ -371,6 +372,8 @@ export const texts = {
   'Look back at your week': 'Озирнутися на свій тиждень',
   'Turning your notes into an article…': 'Складаю статтю з нотаток…',
   'Dump what you actually did today': 'Напишіть, що сьогодні справді зробили',
+  'Write as you go, and it becomes an article in the evening': 'Пишіть протягом дня, а ввечері це стане статтею',
+  'What you add is kept as notes until the evening': 'Додане зберігається в нотатках до вечора',
   'Dump what you actually did that day': 'Напишіть, що справді зробили того дня',
   'Evening brain-dump': 'Нотатки про день',
   'Shipped the DRF serializer tests for DailyLog, solved 35 NMT math problems, and ran 5km before the rain started...': 'Закрив тести для застосунку, розв’язав 35 задач з математики й пробіг 5 км до дощу…',
@@ -845,6 +848,8 @@ export const texts = {
 
 /** One, a few, many. The key is the English plural. */
 export const plurals = {
+  '{n} kept notes': ['{n} збережена нотатка', '{n} збережені нотатки', '{n} збережених нотаток'],
+  '{n} earlier notes': ['Ще {n} раніше', 'Ще {n} раніше', 'Ще {n} раніше'],
   '{n} words': ['{n} слово', '{n} слова', '{n} слів'],
   '{n} Pillars': ['{n} сфера', '{n} сфери', '{n} сфер'],
   '{n} items': ['{n} пункт', '{n} пункти', '{n} пунктів'],

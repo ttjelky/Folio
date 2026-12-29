@@ -925,7 +925,9 @@ dialog::backdrop {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 36px;
+  position: relative;
+  --column-gap: 36px;
+  gap: var(--column-gap);
   z-index: 10;
 }
 
@@ -955,6 +957,8 @@ dialog::backdrop {
 }
 
 .dump-composer-card {
+  position: relative;
+  z-index: 1;
   width: 100%;
   padding: 24px 20px 16px 26px;
   border-radius: var(--radius-card);
@@ -990,51 +994,127 @@ dialog::backdrop {
   min-height: 0;
 }
 
-/* Lines kept during the day: they lie above the text they will be joined with. */
+/* Lines kept during the day: a sheet behind the bar that looks out above it. */
 .day-notes {
+  /* How deep the sheet goes under the bar. */
+  --tuck: 28px;
+  position: relative;
   flex: 0 0 auto;
-  max-height: 30vh;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  list-style: none;
+  align-self: stretch;
+  box-sizing: border-box;
+  margin: 0 18px calc(-1 * var(--column-gap) - var(--tuck));
+  padding: 12px 14px calc(var(--tuck) + 12px) 22px;
+  overflow: hidden;
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  background: var(--nav-sun-bg);
+  color: var(--nav-sun-ink);
   font-size: 15px;
   line-height: 1.5;
+  /* Back again only after the bar has opened over it. */
+  transition: opacity 0.25s ease 0.35s;
+}
+
+/* The scene of lib/dumpIsland.ts plays where the bar was, without a bar in front of the sheet. */
+.day-notes.is-busy {
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+.day-notes ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .day-notes li {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: 3em minmax(0, 1fr) 28px;
   align-items: start;
-  gap: 12px;
+  gap: 14px;
+  padding: 5px 0;
+}
+
+.day-notes time,
+.day-notes button,
+.day-notes__count {
+  color: color-mix(in srgb, var(--nav-sun-ink) 74%, var(--nav-sun-bg));
 }
 
 .day-notes time {
-  color: var(--ink-secondary);
   font-variant-numeric: tabular-nums;
 }
 
-.day-notes span {
+.day-notes li > span {
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
 
 .day-notes button {
-  width: 24px;
-  height: 24px;
-  padding: 0;
   border: 0;
   border-radius: var(--radius-pill);
   background: none;
-  font-size: 16px;
-  line-height: 1;
-  color: var(--ink-secondary);
   transition: background-color 0.15s ease;
 }
 
 .day-notes button:hover:not(:disabled) {
-  background: var(--bg-subtle);
+  background: color-mix(in srgb, var(--nav-sun-ink) 9%, transparent);
+}
+
+.day-notes button:focus-visible {
+  outline-color: var(--nav-sun-ink);
+  outline-offset: -2px;
+}
+
+.day-notes li button {
+  width: 28px;
+  height: 28px;
+  margin-top: -3px;
+  padding: 0;
+  font-size: 17px;
+  line-height: 1;
+}
+
+.day-notes__more {
+  margin-bottom: 3px;
+  margin-left: -12px;
+  padding: 4px 12px;
+  font-size: 14px;
+}
+
+.day-notes__count {
+  margin: 0;
+  font-size: 14px;
+}
+
+/* Copies of lib/noteSheet.ts: a row that is gone, and a kept text on its way from the field. */
+.day-notes__gone {
+  position: absolute;
+  left: 22px;
+  right: 14px;
+  pointer-events: none;
+}
+
+.note-flyer {
+  position: absolute;
+  z-index: 75;
+  pointer-events: none;
+
+  & > div {
+    position: absolute;
+    top: 0;
+    left: 0;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+  }
+}
+
+/* The notes are never scrolled in a box of their own: the page gets longer instead. */
+.ws-page--hero-studio:has(.day-notes):not(.ws-page--writing) {
+  height: auto;
+  min-height: 100dvh;
+  /* A flying text may reach over the side; the page must not get wider for it. */
+  overflow: clip visible;
+  padding-bottom: 40px;
 }
 
 /* The yellow bar is the text cursor: it follows the insertion point and blinks. */
@@ -5776,7 +5856,9 @@ button.settings-row:hover {
   max-width: 820px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  position: relative;
+  --column-gap: 16px;
+  gap: var(--column-gap);
   z-index: 10;
 }
 
@@ -6052,7 +6134,7 @@ button.settings-row:hover {
 
 .filled-center {
   min-height: 0;
-  max-height: calc(100dvh - 80px - clamp(8px, 3.6vh, 44px) - 120px);
+  max-height: calc(100dvh - 80px - clamp(8px, 3.6vh, 44px) - 120px + var(--notes-room, 0px));
 }
 
 .filled-center > * {
@@ -6164,7 +6246,7 @@ button.settings-row:hover {
   }
 
   .filled-center {
-    gap: 12px;
+    --column-gap: 12px;
   }
 
   .filled-center .hero-studio-header {
@@ -6219,12 +6301,12 @@ button.settings-row:hover {
   }
 
   .hero-studio-center {
-    gap: 20px;
+    --column-gap: 20px;
   }
 
   .filled-center {
-    gap: 10px;
-    max-height: calc(100dvh - 18px - 190px);
+    --column-gap: 10px;
+    max-height: calc(100dvh - 18px - 190px + var(--notes-room, 0px));
   }
 
   .filled-center .hero-studio-header {
@@ -6329,7 +6411,7 @@ button.settings-row:hover {
 /* Short phones: the article title itself is the link, so its buttons give their room to the checklist. */
 @media (max-width: 860px) and (max-height: 760px) {
   .filled-center {
-    max-height: calc(100dvh - 18px - 122px);
+    max-height: calc(100dvh - 18px - 122px + var(--notes-room, 0px));
   }
 
   .today-card--article .today-card__head,

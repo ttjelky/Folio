@@ -18,7 +18,7 @@ import { useWeekDialog } from '../components/WeekDialog'
 import { useYearDialog } from '../components/YearDialog'
 import { PillarChip, WorkspaceNav } from '../components/WorkspaceNav'
 import type { FolioUser } from '../lib/authApi'
-import { currentHour, formatDate, shiftIso, todayIso } from '../lib/dates'
+import { currentHour, EVENING, formatDate, isDaytime, shiftIso, writingDay } from '../lib/dates'
 import { changesSoFar, recallDay, rememberDay } from '../lib/dayMemory'
 import { loadDraft, saveDraft } from '../lib/draftStore'
 import { showDump, type DumpShow, type DumpStory } from '../lib/dumpIsland'
@@ -83,7 +83,7 @@ const SAMPLE_PROMPTS = {
 function getGreeting(): string {
   const hour = currentHour()
   if (hour >= 5 && hour < 12) return t('Good morning')
-  if (hour >= 12 && hour < 17) return t('Good afternoon')
+  if (hour >= 12 && hour < EVENING) return t('Good afternoon')
   return t('Good evening')
 }
 
@@ -115,17 +115,32 @@ function joinText(before: string, added: string): string {
   return before.trim() ? `${before.trim()} ${added}` : added
 }
 
+/** Whether it is day now; asked again as the time goes by. */
+function useDaytime(): boolean {
+  const [daytime, setDaytime] = useState(() => isDaytime())
+  useEffect(() => {
+    const look = () => setDaytime(isDaytime())
+    const timer = window.setInterval(look, 30_000)
+    document.addEventListener('visibilitychange', look)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', look)
+    }
+  }, [])
+  return daytime
+}
+
 /**
- * Without a date in the address this is today. A page left open over midnight goes on to the new day
+ * Without a date in the address this is today, and after midnight still the day that has just ended. A page left open over midnight goes on to the new day
  * once someone comes back to it, but never while something is being written: that belongs to its day.
  */
 export default function DumpPage(props: DumpPageProps) {
   const { targetDate, onNavigate } = props
-  const [today, setToday] = useState(todayIso)
+  const [today, setToday] = useState(writingDay)
   const busyRef = useRef(false)
 
   const goOn = useCallback(() => {
-    if (!busyRef.current && document.visibilityState === 'visible') setToday(todayIso())
+    if (!busyRef.current && document.visibilityState === 'visible') setToday(writingDay())
   }, [])
 
   useEffect(() => {
@@ -188,6 +203,9 @@ function DumpDayPage({
   /** Quick lines of this day that no entry has taken in yet. */
   const [notes, setNotes] = useState<DayNote[]>(opened.day?.notes ?? [])
   const [keeping, setKeeping] = useState(false)
+  const isToday = activeDate === writingDay()
+  /** By day everything written about today is only kept; the evening makes an entry of it. */
+  const onlyKeeps = useDaytime() && isToday
   /** It is not known then whether the day already has an entry. */
   const [loadedOffline, setLoadedOffline] = useState(false)
   /** Notes of this day that wait for a connection. */
@@ -314,6 +332,12 @@ function DumpDayPage({
         saveDraft(user.id, activeDate, '')
       }
     } catch (err) {
+      if (isOffline(err) && keepForLater(user.id, activeDate, text, 'note')) {
+        setWaiting(waitingText(user.id, activeDate))
+        if (mode === 'filled') setAdditionText('')
+        else changeDraft('')
+        return
+      }
       toastError(err, t('Unable to keep this note.'))
     } finally {
       setKeeping(false)
@@ -748,7 +772,6 @@ function DumpDayPage({
     )
   }
 
-  const isToday = activeDate === todayIso()
   const waitingNote = waiting && t('Your notes are kept here and will be sent once you are online')
   // One line only: what is waiting comes before what is over.
   const yesterday = shiftIso(activeDate, -1)
@@ -822,7 +845,9 @@ function DumpDayPage({
                 {formatSubtitleDate(activeDate)} ·{' '}
                 {parsing
                   ? t('Turning your notes into an article…')
-                  : waitingNote || (isToday
+                  : waitingNote || (onlyKeeps
+                      ? t('Write as you go, and it becomes an article in the evening')
+                      : isToday
                       ? t('Dump what you actually did today')
                       : t('Dump what you actually did that day'))}
               </p>
@@ -849,6 +874,7 @@ function DumpDayPage({
               onBigChange={setWritingBig}
               notes={notes}
               keeping={keeping}
+              onlyKeeps={onlyKeeps}
               onKeep={() => void handleKeep()}
               onRemoveNote={(note) => void handleRemoveNote(note)}
             >
@@ -882,7 +908,9 @@ function DumpDayPage({
               parsing
                 ? t('Adding it to your entry…')
                 : waitingNote ||
-                  (isToday
+                  (onlyKeeps
+                    ? t('What you add is kept as notes until the evening')
+                    : isToday
                     ? t('Today is saved, and you can keep adding to it')
                     : t('This day is saved, and you can keep adding to it'))
             }
@@ -917,6 +945,7 @@ function DumpDayPage({
               onBigChange={setWritingBig}
               notes={notes}
               keeping={keeping}
+              onlyKeeps={onlyKeeps}
               onKeep={() => void handleKeep()}
               onRemoveNote={(note) => void handleRemoveNote(note)}
             >

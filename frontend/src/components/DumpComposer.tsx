@@ -18,6 +18,8 @@ import iconVoice from '../assets/figma/icon-voice.svg'
 import type { DayNote, Pillar } from '../lib/folioApi'
 import { many, t } from '../lib/i18n'
 import { useKeyboardDock } from '../lib/keyboardDock'
+import { takeOff, type Takeoff } from '../lib/noteSheet'
+import { DayNotes } from './DayNotes'
 import { PillarChip } from './WorkspaceNav'
 
 interface DumpComposerProps {
@@ -41,11 +43,13 @@ interface DumpComposerProps {
   onBigChange: (big: boolean) => void
   /** The bar is small again as soon as the notes are sent. */
   shrinksWhenSent?: boolean
-  /** Lines kept earlier today. They lie above the text and are sent together with it. */
+  /** Lines kept earlier today. They lie on a sheet behind the bar and are sent together with it. */
   notes: DayNote[]
   /** Keeps the text as such a line, without the AI. */
   onKeep: () => void
   keeping: boolean
+  /** By day the main button keeps the text too: an entry is written in the evening. */
+  onlyKeeps: boolean
   onRemoveNote: (note: DayNote) => void
   /** Extra actions on the left side of the toolbar. */
   children?: ReactNode
@@ -74,10 +78,12 @@ export function DumpComposer({
   notes,
   onKeep,
   keeping,
+  onlyKeeps,
   onRemoveNote,
   children,
 }: DumpComposerProps) {
   const cardRef = useRef<HTMLFormElement | null>(null)
+  const takeoffRef = useRef<Takeoff | null>(null)
   const [long, setLong] = useState(false)
   const { docked, release } = useKeyboardDock(cardRef, !busy)
   const big = long && !docked && !(busy && shrinksWhenSent)
@@ -111,15 +117,22 @@ export function DumpComposer({
       document.removeEventListener('keydown', close)
     }
   }, [showPillars])
+  const mainLabel = onlyKeeps ? t('Keep it as a note for the evening') : submitLabel
   const wordCount = value.trim() ? value.trim().split(/\s+/).length : 0
 
   const send = () => {
+    if (onlyKeeps) return keep()
     if (docked) {
       // The island (lib/dumpIsland.ts) starts from where the bar stands on the page.
       flushSync(release)
       cardRef.current?.querySelector('textarea')?.blur()
     }
     onSubmit()
+  }
+
+  const keep = () => {
+    if (!keeping) takeoffRef.current = takeOff(cardRef.current?.querySelector('textarea'))
+    onKeep()
   }
 
   const handleSubmit = (e: FormEvent) => {
@@ -136,157 +149,141 @@ export function DumpComposer({
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
       // Always: nobody means to save the page as a file here.
       e.preventDefault()
-      onKeep()
+      keep()
     }
   }
 
   return (
-    <form
-      ref={cardRef}
-      className={`dump-composer-card ${busy ? 'is-busy' : ''} ${big ? 'is-big' : ''} ${docked ? 'is-docked' : ''}`}
-      aria-busy={busy}
-      data-node-id="4:28"
-      onSubmit={handleSubmit}
-      onMouseDown={(e) => {
-        // A press on a button must not close the keyboard: the button would move away from under it.
-        if (docked && !(e.target instanceof HTMLTextAreaElement)) e.preventDefault()
-      }}
-    >
-      <PromptField
-        id={id}
-        label={label}
-        placeholder={notes.length > 0 ? t('Anything else?') : placeholder}
-        rows={rows}
-        value={value}
-        readOnly={busy}
-        onChange={onChange}
-        onKeyDown={handleKeyDown}
-        big={big}
-        onLines={handleLines}
+    <>
+      <DayNotes notes={notes} busy={busy} brief={big} onRemove={onRemoveNote} takeoffRef={takeoffRef} />
+      <form
+        ref={cardRef}
+        className={`dump-composer-card ${busy ? 'is-busy' : ''} ${big ? 'is-big' : ''} ${docked ? 'is-docked' : ''}`}
+        aria-busy={busy}
+        data-node-id="4:28"
+        onSubmit={handleSubmit}
+        onMouseDown={(e) => {
+          // A press on a button must not close the keyboard: the button would move away from under it.
+          if (docked && !(e.target instanceof HTMLTextAreaElement)) e.preventDefault()
+        }}
       >
-        {notes.length > 0 && (
-          <ul className="day-notes" aria-label={t('Kept notes')}>
-            {notes.map((note) => (
-              <li key={note.id}>
-                <time>{note.created_at}</time>
-                <span>{note.text}</span>
-                <button
-                  type="button"
-                  aria-label={t('Remove the note from {time}', { time: note.created_at })}
-                  disabled={busy}
-                  onClick={() => onRemoveNote(note)}
-                >
-                  ×
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </PromptField>
+        <PromptField
+          id={id}
+          label={label}
+          placeholder={notes.length > 0 ? t('Anything else?') : placeholder}
+          rows={rows}
+          value={value}
+          readOnly={busy}
+          onChange={onChange}
+          onKeyDown={handleKeyDown}
+          big={big}
+          onLines={handleLines}
+        />
 
-      <div className="dump-composer-toolbar" data-node-id="4:32">
-        <div className="dump-composer-left" data-node-id="4:33">
-          <button
-            type="button"
-            className="dump-icon-btn"
-            title={addLabel}
-            aria-label={addLabel}
-            disabled={addDisabled}
-            onClick={onAdd}
-            data-node-id="4:34"
-          >
-            <span className="asset-box asset-box--18" aria-hidden="true">
-              <img className="icon" src={iconAdd} alt="" />
-            </span>
-          </button>
-
-          <div className="dump-pillars-popover-wrap" ref={pillarsRef}>
+        <div className="dump-composer-toolbar" data-node-id="4:32">
+          <div className="dump-composer-left" data-node-id="4:33">
             <button
               type="button"
-              className="dump-pillars-selector"
-              aria-expanded={showPillars}
-              onClick={() => setShowPillars((prev) => !prev)}
-              data-node-id="4:36"
+              className="dump-icon-btn"
+              title={addLabel}
+              aria-label={addLabel}
+              disabled={addDisabled}
+              onClick={onAdd}
+              data-node-id="4:34"
             >
-              <span className="asset-box asset-box--16" aria-hidden="true">
-                <img className="icon" src={iconPillars} alt="" />
-              </span>
-              <span>
-                {many(pillars.length, '{n} Pillar', '{n} Pillars')}
-                <span className="dump-pillars-selector__more">{t(' active')}</span>
+              <span className="asset-box asset-box--18" aria-hidden="true">
+                <img className="icon" src={iconAdd} alt="" />
               </span>
             </button>
 
-            {showPillars && (
-              <div className="dump-pillars-dropdown" role="region" aria-label={t('Active Focus Pillars')}>
-                <div className="dump-pillars-dropdown__list">
-                  {pillars.map((p) => (
-                    <PillarChip key={p.id} name={p.name} weight={p.weight} theme={p.theme} size="sm" />
-                  ))}
+            <div className="dump-pillars-popover-wrap" ref={pillarsRef}>
+              <button
+                type="button"
+                className="dump-pillars-selector"
+                aria-expanded={showPillars}
+                onClick={() => setShowPillars((prev) => !prev)}
+                data-node-id="4:36"
+              >
+                <span className="asset-box asset-box--16" aria-hidden="true">
+                  <img className="icon" src={iconPillars} alt="" />
+                </span>
+                <span>
+                  {many(pillars.length, '{n} Pillar', '{n} Pillars')}
+                  <span className="dump-pillars-selector__more">{t(' active')}</span>
+                </span>
+              </button>
+
+              {showPillars && (
+                <div className="dump-pillars-dropdown" role="region" aria-label={t('Active Focus Pillars')}>
+                  <div className="dump-pillars-dropdown__list">
+                    {pillars.map((p) => (
+                      <PillarChip key={p.id} name={p.name} weight={p.weight} theme={p.theme} size="sm" />
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className="dump-pillars-dropdown__edit"
+                    onClick={() => onNavigate('/app/settings')}
+                  >
+                    {t('Edit weights in Settings →')}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  className="dump-pillars-dropdown__edit"
-                  onClick={() => onNavigate('/app/settings')}
-                >
-                  {t('Edit weights in Settings →')}
-                </button>
-              </div>
+              )}
+            </div>
+
+            {children && (
+              <span className="dump-toolbar-divider" aria-hidden="true" data-node-id="57:92" />
             )}
+            {children}
           </div>
 
-          {children && (
-            <span className="dump-toolbar-divider" aria-hidden="true" data-node-id="57:92" />
-          )}
-          {children}
-        </div>
+          <div className="dump-composer-right" data-node-id="4:41">
+            <span className="dump-word-count" data-node-id="4:42">
+              {many(wordCount, '{n} word', '{n} words')}
+            </span>
 
-        <div className="dump-composer-right" data-node-id="4:41">
-          <span className="dump-word-count" data-node-id="4:42">
-            {many(wordCount, '{n} word', '{n} words')}
-          </span>
+            {wordCount > 0 && !onlyKeeps && (
+              <button
+                type="button"
+                className="dump-keep-btn"
+                title={t('Keep it as a note for the evening (Ctrl/Cmd + S)')}
+                disabled={busy || keeping}
+                onClick={keep}
+              >
+                {t('Keep')}
+              </button>
+            )}
 
-          {wordCount > 0 && (
             <button
               type="button"
-              className="dump-keep-btn"
-              title={t('Keep it as a note for the evening (Ctrl/Cmd + S)')}
-              disabled={busy || keeping}
-              onClick={onKeep}
+              className={`dump-icon-btn ${listening ? 'is-listening' : ''}`}
+              aria-label={listening ? t('Stop dictation') : t('Dictate')}
+              aria-pressed={listening}
+              title={listening ? t('Stop dictation') : t('Dictate')}
+              onClick={onVoice}
+              data-node-id="4:43"
             >
-              {t('Keep')}
+              <span className="asset-box asset-box--18" aria-hidden="true">
+                <img className="icon" src={iconVoice} alt="" />
+              </span>
             </button>
-          )}
 
-          <button
-            type="button"
-            className={`dump-icon-btn ${listening ? 'is-listening' : ''}`}
-            aria-label={listening ? t('Stop dictation') : t('Dictate')}
-            aria-pressed={listening}
-            title={listening ? t('Stop dictation') : t('Dictate')}
-            onClick={onVoice}
-            data-node-id="4:43"
-          >
-            <span className="asset-box asset-box--18" aria-hidden="true">
-              <img className="icon" src={iconVoice} alt="" />
-            </span>
-          </button>
-
-          <button
-            type="submit"
-            className="dump-parse-submit-btn"
-            disabled={busy || keeping || (wordCount === 0 && notes.length === 0)}
-            aria-label={submitLabel}
-            title={`${submitLabel} (Ctrl/Cmd + Enter)`}
-            data-node-id="4:46"
-          >
-            <span className="asset-box asset-box--18" aria-hidden="true">
-              <img className="icon" src={iconParseSubmit} alt="" />
-            </span>
-          </button>
+            <button
+              type="submit"
+              className="dump-parse-submit-btn"
+              disabled={busy || keeping || (wordCount === 0 && (onlyKeeps || notes.length === 0))}
+              aria-label={mainLabel}
+              title={`${mainLabel} (Ctrl/Cmd + Enter)`}
+              data-node-id="4:46"
+            >
+              <span className="asset-box asset-box--18" aria-hidden="true">
+                <img className="icon" src={iconParseSubmit} alt="" />
+              </span>
+            </button>
+          </div>
         </div>
-      </div>
-    </form>
+      </form>
+    </>
   )
 }
 
@@ -354,8 +351,6 @@ interface PromptFieldProps {
   big: boolean
   /** How many lines the text takes now. */
   onLines: (lines: number) => void
-  /** What lies above the text. */
-  children?: ReactNode
 }
 
 /**
@@ -373,7 +368,6 @@ function PromptField({
   onKeyDown,
   big,
   onLines,
-  children,
 }: PromptFieldProps) {
   const fieldRef = useRef<HTMLTextAreaElement | null>(null)
   const caretRef = useRef<HTMLSpanElement | null>(null)
@@ -428,16 +422,18 @@ function PromptField({
     const observer = new ResizeObserver(placeCaret)
     observer.observe(field)
     void document.fonts.ready.then(placeCaret)
+    // Cyrillic letters load only once they are typed, and are wider than those that stood in for them.
+    document.fonts.addEventListener('loadingdone', placeCaret)
     return () => {
       for (const type of events) field.removeEventListener(type, placeCaret)
       document.removeEventListener('selectionchange', placeCaret)
+      document.fonts.removeEventListener('loadingdone', placeCaret)
       observer.disconnect()
     }
   }, [placeCaret])
 
   return (
     <div className="dump-composer-input-row" data-node-id="4:29">
-      {children}
       <label className="visually-hidden" htmlFor={id}>
         {label}
       </label>
