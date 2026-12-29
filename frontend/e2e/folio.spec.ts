@@ -82,6 +82,16 @@ test('done items and a photo go into a project update that can be shared', async
   await expect(photo).toBeVisible()
   await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
 
+  // The photo opens on the page itself and goes back into its print.
+  await photo.click()
+  const viewer = visitor.getByRole('dialog', { name: /photo 1/ })
+  await expect(viewer.getByRole('img')).toBeVisible()
+  await expect(photo).toBeHidden()
+  await visitor.keyboard.press('Escape')
+  await expect(viewer).toHaveCount(0)
+  await expect(photo).toBeVisible()
+  expect(visitor.context().pages()).toHaveLength(1)
+
   await page.getByRole('button', { name: 'Stop sharing' }).click()
   await expect(page.getByRole('button', { name: 'Create link' })).toBeVisible()
   await visitor.reload()

@@ -324,6 +324,7 @@ html[lang='uk'] {
 
   .ws-page--projects .proj-header-bar {
     flex-shrink: 0;
+    height: 48px;
   }
 
   .ws-page--projects .proj-workspace {
@@ -355,7 +356,13 @@ html[lang='uk'] {
     flex-shrink: 0;
   }
 
+  /* It begins at the top of the window, and what is read goes on under the navigation. */
   .proj-devlog-pane {
+    /* The navigation, the title and the gaps around them. */
+    --above: 153px;
+    margin-top: calc(-1 * var(--above));
+    padding-top: calc(var(--above) + 16px);
+    mask-image: linear-gradient(#000 calc(100% - 32px), transparent);
     margin-right: calc(-1 * var(--gutter));
     padding-right: var(--gutter);
     scrollbar-width: thin;

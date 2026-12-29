@@ -214,6 +214,8 @@ export const texts = {
   'Remove photo {n}': 'Прибрати фото {n}',
   'Reading photo': 'Читаю фото',
   '{title}, photo {n}': '{title}, фото {n}',
+  'Previous photo': 'Попереднє фото',
+  'Next photo': 'Наступне фото',
 
   // Chart
   'Daily scores. Use the left and right arrow keys to move between days, Enter to open one.': 'Бали за день. Стрілки ліворуч і праворуч ведуть між днями, Enter відкриває день.',

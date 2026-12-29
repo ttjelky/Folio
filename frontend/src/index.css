@@ -7166,6 +7166,125 @@ button.settings-row:hover {
   }
 }
 
+/* ---------- A photo opened on the page (components/PhotoViewer.tsx) ---------- */
+
+.photo-viewer {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: none;
+  cursor: zoom-out;
+  touch-action: pinch-zoom;
+}
+
+.photo-viewer::backdrop {
+  background: none;
+}
+
+.photo-viewer__shade {
+  position: absolute;
+  inset: 0;
+  background: light-dark(rgba(28, 25, 23, 0.74), rgba(0, 0, 0, 0.8));
+}
+
+.photo-viewer__sheet {
+  position: absolute;
+  background: light-dark(#ffffff, #ece8e1);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12), 0 24px 70px rgba(0, 0, 0, 0.3);
+}
+
+.photo-viewer__sheet img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 12px;
+  /* Between the print and the whole photo the frame uncovers it from the top. */
+  object-fit: cover;
+  object-position: top;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.photo-viewer__btn {
+  position: absolute;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  animation: photo-viewer-btn 0.25s 0.15s ease backwards;
+}
+
+.photo-viewer[data-closing] .photo-viewer__btn {
+  opacity: 0;
+}
+
+@keyframes photo-viewer-btn {
+  from {
+    opacity: 0;
+  }
+}
+
+.photo-viewer__btn svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.photo-viewer__btn--close {
+  top: 20px;
+  right: 20px;
+}
+
+.photo-viewer__btn--previous,
+.photo-viewer__btn--next {
+  top: calc(50% - 23px);
+}
+
+.photo-viewer__btn--previous {
+  left: 20px;
+}
+
+.photo-viewer__btn--next {
+  right: 20px;
+}
+
+@media (max-width: 860px) {
+  .photo-viewer__btn--close {
+    top: max(14px, env(safe-area-inset-top));
+    right: 14px;
+  }
+
+  .photo-viewer__btn--previous,
+  .photo-viewer__btn--next {
+    top: auto;
+    bottom: max(16px, env(safe-area-inset-bottom));
+  }
+
+  .photo-viewer__btn--previous {
+    left: calc(50% - 54px);
+  }
+
+  .photo-viewer__btn--next {
+    right: calc(50% - 54px);
+  }
+}
+
 /* ---------- Public page of a project ---------- */
 
 .public-page {

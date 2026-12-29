@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 
 import { toast, toastError } from '../lib/feedback'
 import { many, t } from '../lib/i18n'
 import { readPhoto } from '../lib/photos'
+import { PhotoViewer, type ViewedPhoto } from './PhotoViewer'
 
 const MAX_PHOTOS = 4
 
@@ -141,16 +142,42 @@ export function PhotoArea({ photos, onChange, className = '', children }: PhotoA
   )
 }
 
-/** The photos under a project update; small prints that open in full size. */
+/** The photos under a project update: small prints that grow into the whole photo. */
 export function PhotoGrid({ photos, title }: { photos: string[]; title: string }) {
+  const listRef = useRef<HTMLDivElement | null>(null)
+  const [viewer, setViewer] = useState<{ photos: ViewedPhoto[]; start: number } | null>(null)
+
+  const open = async (e: MouseEvent<HTMLAnchorElement>, start: number) => {
+    // With a key held the link still opens a tab.
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
+    e.preventDefault()
+    const prints = [...listRef.current!.querySelectorAll<HTMLElement>(':scope > a')]
+    try {
+      await prints[start].querySelector('img')!.decode()
+    } catch {
+      return
+    }
+    setViewer({ start, photos: prints.map((print, i) => ({ print, src: photoSrc(photos[i]) })) })
+  }
+
   if (photos.length === 0) return null
   return (
-    <div className="update-photos">
-      {photos.map((photo, index) => (
-        <a key={photo} href={photoSrc(photo)} target="_blank" rel="noreferrer">
-          <img src={photoSrc(photo)} alt={t('{title}, photo {n}', { title, n: index + 1 })} loading="lazy" />
-        </a>
-      ))}
-    </div>
+    <>
+      <div ref={listRef} className="update-photos">
+        {photos.map((photo, index) => (
+          <a
+            key={photo}
+            href={photoSrc(photo)}
+            target="_blank"
+            rel="noreferrer"
+            aria-haspopup="dialog"
+            onClick={(e) => void open(e, index)}
+          >
+            <img src={photoSrc(photo)} alt={t('{title}, photo {n}', { title, n: index + 1 })} loading="lazy" />
+          </a>
+        ))}
+      </div>
+      {viewer && <PhotoViewer {...viewer} title={title} onClosed={() => setViewer(null)} />}
+    </>
   )
 }
