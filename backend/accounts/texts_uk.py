@@ -79,6 +79,7 @@ TEXTS: dict[str, str] = {
     "This entry has changed since, so it cannot be put back.": "Запис уже змінився, тож повернути його не можна.",
     "Write what you want to add first.": "Спершу напишіть, що додати.",
     "Item title is required.": "Напишіть назву пункту.",
+    "The order must be a list of project ids.": "Порядок — це список номерів проєктів.",
     "Year and month must be numbers.": "Рік і місяць мають бути числами.",
     "This month is out of range.": "Такого місяця в календарі немає.",
     "Write something first.": "Спершу щось напишіть.",

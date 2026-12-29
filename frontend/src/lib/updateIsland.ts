@@ -29,6 +29,7 @@ import {
   type RoundBox,
 } from './inkMotion'
 import { PILL, PillLabel } from './pillLabel'
+import { scrollerOf, sightOf } from './scroller'
 
 export interface PublishStory<T> {
   /** The words the pill reads. */
@@ -237,9 +238,11 @@ class PublishScene {
 
   /** Long notes push the top of the sheet off the screen, and the pill waits there. */
   #bringIntoView(y: number) {
-    const from = window.scrollY
+    const scroller = scrollerOf(this.#under)
+    const from = scroller.scrollTop
+    const top = Math.max(120, sightOf(scroller).top + 50)
     const middle = this.#under.getBoundingClientRect().top + y
-    const goal = clamp(middle, 120, Math.max(120, window.innerHeight * 0.55))
+    const goal = clamp(middle, top, Math.max(top, window.innerHeight * 0.55))
     const way = middle - goal
     if (Math.abs(way) < 1) return
     let free = false
@@ -250,7 +253,7 @@ class PublishScene {
     void this.clock.tween(
       560,
       (p) => {
-        if (!free) window.scrollTo({ top: from + way * p, behavior: 'instant' })
+        if (!free) scroller.scrollTo({ top: from + way * p, behavior: 'instant' })
       },
       { easing: ease.sine },
     )

@@ -59,6 +59,30 @@ class ProjectItemTests(Base):
         self.project = Project.objects.create(user=self.user, name="Folio")
         Project.objects.create(user=self.other, name="Secret")
 
+    def test_projects_keep_the_order_the_user_gave_them(self):
+        def names():
+            return [p["name"] for p in self.client.get("/api/projects/").json()["projects"]]
+
+        def put(ids):
+            return self.client.put("/api/projects/order/", {"ids": ids}, content_type="application/json").status_code
+
+        second = Project.objects.create(user=self.user, name="Second")
+        third = Project.objects.create(user=self.user, name="Third")
+        secret = Project.objects.get(name="Secret")
+        before = Project.objects.get(pk=second.pk).updated_at
+        self.assertEqual(put([second.pk, secret.pk, self.project.pk, third.pk]), 204)
+        self.assertEqual(names(), ["Second", "Folio", "Third"])
+        secret.refresh_from_db()
+        second.refresh_from_db()
+        self.assertEqual((secret.sort_order, second.updated_at), (0, before))
+
+        # Work on a project no longer moves it, and a new one comes first.
+        self.patch(f"/api/projects/{third.pk}/", {"description": "Changed"})
+        self.post("/api/projects/", {"name": "New"})
+        self.assertEqual(names(), ["New", "Second", "Folio", "Third"])
+        for wrong in ("x", [1, "2"], [True], None):
+            self.assertEqual(put(wrong), 400)
+
     def parse(self, text):
         return self.post("/api/logs/parse/", {"raw_brain_dump": text}).json()["log"]
 

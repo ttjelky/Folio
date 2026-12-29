@@ -759,6 +759,11 @@ export async function updateProject(
   return apiRequest(`/api/projects/${id}/`, { method: 'PATCH', body: input })
 }
 
+/** The user's own order: the ids of all projects from the top. */
+export async function saveProjectOrder(ids: number[]): Promise<void> {
+  return apiRequest('/api/projects/order/', { method: 'PUT', body: { ids } })
+}
+
 export async function deleteProject(id: number): Promise<void> {
   return apiRequest(`/api/projects/${id}/`, { method: 'DELETE' })
 }

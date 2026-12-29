@@ -1120,6 +1120,22 @@ def projects_list_create_view(request):
     return Response(ProjectSerializer(project).data, status=status.HTTP_201_CREATED)
 
 
+@api_view(["PUT"])
+@permission_classes([IsAuthenticated])
+def projects_order_view(request):
+    """The user's own order of projects: their ids from the top. A project it does not name stays above, as a new one."""
+    ids = request.data.get("ids")
+    if not isinstance(ids, list) or not all(type(pk) is int for pk in ids):
+        raise ValidationError({"detail": tr("The order must be a list of project ids.")})
+    places = {pk: place for place, pk in enumerate(ids, start=1)}
+    projects = list(Project.objects.filter(user=request.user))
+    for project in projects:
+        project.sort_order = places.get(project.pk, 0)
+    # Moving a project is not work on it, so `updated_at` stays.
+    Project.objects.bulk_update(projects, ["sort_order"])
+    return Response(status=status.HTTP_204_NO_CONTENT)
+
+
 @api_view(["GET", "PATCH", "DELETE"])
 @permission_classes([IsAuthenticated])
 def project_detail_view(request, pk: int):

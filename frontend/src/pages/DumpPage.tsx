@@ -402,7 +402,7 @@ function DumpDayPage({
 
   const showNotice = (notice: string) => {
     if (!notice) return
-    toast(notice, 'info', { label: t('AI settings'), onClick: () => onNavigate('/app/settings') })
+    toast(notice, 'info', { label: t('AI settings'), onClick: () => onNavigate('/app/settings?section=articles') })
   }
 
   const syncEntry = async (logId: number) => {
@@ -680,7 +680,7 @@ function DumpDayPage({
   const handleCalendar = async () => {
     if (!log || syncing) return
     if (user.google_calendar_connected) return syncEntry(log.id)
-    if (!user.google_available) return onNavigate('/app/settings')
+    if (!user.google_available) return onNavigate('/app/settings?section=connections')
     try {
       await goToGoogle('/app')
     } catch (err) {

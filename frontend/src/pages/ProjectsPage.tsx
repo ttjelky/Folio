@@ -12,6 +12,7 @@ import { UpdateCard } from '../components/UpdateCard'
 import { WorkspaceNav } from '../components/WorkspaceNav'
 import type { FolioUser } from '../lib/authApi'
 import { dayOf, formatDate } from '../lib/dates'
+import { useDragSort } from '../lib/dragSort'
 import { loadProjectDraft, saveProjectDraft } from '../lib/draftStore'
 import { askConfirm, toast, toastError } from '../lib/feedback'
 import {
@@ -22,6 +23,7 @@ import {
   fetchProjectCommits,
   fetchProjects,
   loadDemoNotebook,
+  saveProjectOrder,
   updateProject,
   updateProjectChangelog,
   type AuthoringMode,
@@ -186,6 +188,12 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
     draftsRef.current = drafts
   }, [drafts])
 
+  // Another project is read from its top.
+  const paneRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    paneRef.current?.scrollTo({ top: 0, behavior: 'instant' })
+  }, [activeId])
+
   // The scene belongs to the sheet of one project.
   useEffect(() => () => showRef.current?.skip(), [activeId])
 
@@ -200,6 +208,42 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
 
   const replaceProject = (updated: Project) => {
     setProjects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
+  }
+
+  /** Orders are saved one after another, so the last one wins. */
+  const orderQueue = useRef(Promise.resolve())
+  const handleSort = (ids: number[]) => {
+    const before = projects.map((p) => p.id)
+    const arrange = (order: number[]) =>
+      setProjects((prev) => [...prev].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)))
+    arrange(ids)
+    // Without a chosen project the first one is open, and it must stay open.
+    setSelectedProjectId(activeId || null)
+    orderQueue.current = orderQueue.current
+      .then(() => saveProjectOrder(ids))
+      .catch((err) => {
+        arrange(before)
+        toastError(err, t('Unable to save the new order.'))
+      })
+  }
+
+  const listRef = useRef<HTMLElement | null>(null)
+  useDragSort(listRef, !loading && !loadError, handleSort)
+
+  /** The same without dragging, for the keyboard and screen readers. */
+  const moveActions = (index: number) => {
+    const inRow = window.matchMedia('(max-width: 860px)').matches
+    const move = (to: number) => () => {
+      const ids = projects.map((p) => p.id)
+      ids.splice(to, 0, ...ids.splice(index, 1))
+      handleSort(ids)
+    }
+    return [
+      ...(index > 0 ? [{ label: inRow ? t('Move left') : t('Move up'), onSelect: move(index - 1) }] : []),
+      ...(index < projects.length - 1
+        ? [{ label: inRow ? t('Move right') : t('Move down'), onSelect: move(index + 1) }]
+        : []),
+    ]
   }
 
   const openProjectDialog = (project: Project | null) => {
@@ -454,7 +498,7 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
       if (answer.notice) {
         toast(answer.notice, 'info', {
           label: t('AI settings'),
-          onClick: () => onNavigate('/app/settings'),
+          onClick: () => onNavigate('/app/settings?section=articles'),
         })
       } else if (told) {
         setPublished(summary(answer))
@@ -508,11 +552,11 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
       ) : (
         <main className="proj-workspace" data-node-id="30:83">
           {/* Left Projects Sidebar (Figma node 30:84) */}
-          <aside className="proj-sidebar" aria-label={t('Projects list')} data-node-id="30:84">
-            {projects.map((proj) => {
+          <aside ref={listRef} className="proj-sidebar" aria-label={t('Projects list')} data-node-id="30:84">
+            {projects.map((proj, index) => {
               const isSelected = activeProject?.id === proj.id
               return (
-                <div key={proj.id} className="proj-card-wrap">
+                <div key={proj.id} className="proj-card-wrap" data-sort-id={proj.id}>
                   <button
                     type="button"
                     className={`proj-card ${isSelected ? 'is-selected' : ''}`}
@@ -550,7 +594,7 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
                       </span>
                     </div>
                   </button>
-                  <div className="proj-card__corner">
+                  <div className="proj-card__corner" data-no-drag>
                     <ActionMenu
                       label={t('Actions for {name}', { name: proj.name })}
                       onDark={isSelected}
@@ -580,6 +624,7 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
                                 onSelect: () => void handleSetStatus(proj, 'archived'),
                               },
                             ]),
+                        ...moveActions(index),
                         {
                           label: t('Delete project'),
                           danger: true,
@@ -603,290 +648,292 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
           </aside>
 
           {/* Right Active Project Devlog Workspace (Figma node 30:126) */}
-          <section ref={stageRef} className="proj-devlog-col" data-node-id="30:126">
-            <p className="visually-hidden" role="status">
-              {published}
-            </p>
-            {!activeProject ? (
-              <div className="empty-archive-card">
-                <p className="eyebrow-mono">{t('NO PROJECTS YET')}</p>
-                <h2 className="empty-archive-card__title">
-                  {t('Track the life of your projects with patch notes')}
-                </h2>
-                <p className="empty-archive-card__copy">
-                  {t('Create a project and log what changed: from rough notes that Folio structures for you, or written by hand.')}
-                </p>
-                <div className="empty-archive-card__actions">
-                  <button
-                    type="button"
-                    className="onb-continue-btn"
-                    onClick={() => openProjectDialog(null)}
-                  >
-                    {t('+ Create your first project')}
-                  </button>
-                  <button
-                    type="button"
-                    className="empty-archive-cta"
-                    disabled={seeding}
-                    onClick={() => void handleSeedDemoProjects()}
-                  >
-                    {seeding ? t('Loading…') : t('Load the sample notebook')}
-                  </button>
+          <div ref={paneRef} className="proj-devlog-pane">
+            <section ref={stageRef} className="proj-devlog-col" data-node-id="30:126">
+              <p className="visually-hidden" role="status">
+                {published}
+              </p>
+              {!activeProject ? (
+                <div className="empty-archive-card">
+                  <p className="eyebrow-mono">{t('NO PROJECTS YET')}</p>
+                  <h2 className="empty-archive-card__title">
+                    {t('Track the life of your projects with patch notes')}
+                  </h2>
+                  <p className="empty-archive-card__copy">
+                    {t('Create a project and log what changed: from rough notes that Folio structures for you, or written by hand.')}
+                  </p>
+                  <div className="empty-archive-card__actions">
+                    <button
+                      type="button"
+                      className="onb-continue-btn"
+                      onClick={() => openProjectDialog(null)}
+                    >
+                      {t('+ Create your first project')}
+                    </button>
+                    <button
+                      type="button"
+                      className="empty-archive-cta"
+                      disabled={seeding}
+                      onClick={() => void handleSeedDemoProjects()}
+                    >
+                      {seeding ? t('Loading…') : t('Load the sample notebook')}
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <>
-                {/* Project Hero Card (Figma node 30:127) */}
-                <header className="proj-hero-card" data-node-id="30:127">
-                  <div className="proj-hero-card__top" data-node-id="30:128">
-                    <div className="proj-hero-card__identity">
-                      <span
-                        className={`proj-hero-monogram proj-monogram--${activeProject.color_theme}`}
-                        aria-hidden="true"
-                      >
-                        {activeProject.monogram || activeProject.name[0]}
-                      </span>
-                      <h2 className="proj-hero-card__title">{activeProject.name}</h2>
-                      <span className="proj-lavender-version">
-                        {activeProject.latest_version}
+              ) : (
+                <>
+                  {/* Project Hero Card (Figma node 30:127) */}
+                  <header className="proj-hero-card" data-node-id="30:127">
+                    <div className="proj-hero-card__top" data-node-id="30:128">
+                      <div className="proj-hero-card__identity">
+                        <span
+                          className={`proj-hero-monogram proj-monogram--${activeProject.color_theme}`}
+                          aria-hidden="true"
+                        >
+                          {activeProject.monogram || activeProject.name[0]}
+                        </span>
+                        <h2 className="proj-hero-card__title">{activeProject.name}</h2>
+                        <span className="proj-lavender-version">
+                          {activeProject.latest_version}
+                        </span>
+                      </div>
+
+                      <span className="proj-hero-card__meta" data-node-id="30:139">
+                        {many(activeProject.updates_count, '{n} update', '{n} updates')}
+                        {activeProject.share_token && t(' · public')}
                       </span>
                     </div>
 
-                    <span className="proj-hero-card__meta" data-node-id="30:139">
-                      {many(activeProject.updates_count, '{n} update', '{n} updates')}
-                      {activeProject.share_token && t(' · public')}
-                    </span>
-                  </div>
+                    {activeProject.description && (
+                      <p className="proj-hero-card__desc" data-node-id="30:140">
+                        {activeProject.description}
+                      </p>
+                    )}
+                  </header>
 
-                  {activeProject.description && (
-                    <p className="proj-hero-card__desc" data-node-id="30:140">
-                      {activeProject.description}
-                    </p>
-                  )}
-                </header>
-
-                {/* The next update: a sheet in the project's colour (Figma node 30:141) */}
-                <section
-                  className={`proj-composer-card proj-composer-card--${activeProject.color_theme}`}
-                  aria-label={t('New update')}
-                  data-node-id="30:141"
-                >
-                  <PhotoArea
-                    key={activeProject.id}
-                    photos={photos}
-                    onChange={(next) => changeDraft({ photos: next })}
-                    className="proj-composer"
+                  {/* The next update: a sheet in the project's colour (Figma node 30:141) */}
+                  <section
+                    className={`proj-composer-card proj-composer-card--${activeProject.color_theme}`}
+                    aria-label={t('New update')}
+                    data-node-id="30:141"
                   >
-                    {({ button, prints }) => (
-                      <>
-                        <div className="proj-composer__head" data-node-id="30:142">
-                          <label className="proj-composer__version">
-                            <span>{t('Next update')}</span>
-                            <input
-                              type="text"
-                              autoComplete="off"
-                              spellCheck={false}
-                              maxLength={32}
-                              size={Math.max(versionInput.length, 4)}
-                              value={versionInput}
-                              onChange={(e) => changeDraft({ version: e.target.value })}
-                              aria-label={t('Version tag')}
-                              data-node-id="30:145"
-                            />
-                          </label>
+                    <PhotoArea
+                      key={activeProject.id}
+                      photos={photos}
+                      onChange={(next) => changeDraft({ photos: next })}
+                      className="proj-composer"
+                    >
+                      {({ button, prints }) => (
+                        <>
+                          <div className="proj-composer__head" data-node-id="30:142">
+                            <label className="proj-composer__version">
+                              <span>{t('Next update')}</span>
+                              <input
+                                type="text"
+                                autoComplete="off"
+                                spellCheck={false}
+                                maxLength={32}
+                                size={Math.max(versionInput.length, 4)}
+                                value={versionInput}
+                                onChange={(e) => changeDraft({ version: e.target.value })}
+                                aria-label={t('Version tag')}
+                                data-node-id="30:145"
+                              />
+                            </label>
 
-                          <Segmented
-                            label={t('How to write this update')}
-                            value={authoringMode}
-                            options={[
-                              { value: 'ai_dump', label: t('From notes') },
-                              { value: 'manual', label: t('Write manually') },
-                            ]}
-                            onChange={setAuthoringMode}
-                          />
-                        </div>
-
-                        {authoringMode === 'ai_dump' ? (
-                          <div key="notes" className="panel-swap" data-node-id="30:152">
-                            <AutoTextarea
-                              id="proj-ai-dump-input"
-                              className="proj-composer__text"
-                              rows={3}
-                              aria-label={t('Raw update notes')}
-                              placeholder={t('What changed? Rough notes are enough.')}
-                              value={rawDumpNotes}
-                              onValue={(notes) => changeDraft({ notes })}
+                            <Segmented
+                              label={t('How to write this update')}
+                              value={authoringMode}
+                              options={[
+                                { value: 'ai_dump', label: t('From notes') },
+                                { value: 'manual', label: t('Write manually') },
+                              ]}
+                              onChange={setAuthoringMode}
                             />
                           </div>
-                        ) : (
-                          <div key="manual" className="proj-composer__manual panel-swap">
-                            <AutoTextarea
-                              oneLine
-                              className="proj-composer__title"
-                              placeholder={t('Headline')}
-                              aria-label={t('Changelog headline')}
-                              maxLength={200}
-                              value={manualTitle}
-                              onValue={(title) => changeDraft({ title })}
-                            />
-                            <AutoTextarea
-                              oneLine
-                              className="proj-composer__text"
-                              placeholder={t('Sum it up in a sentence')}
-                              aria-label={t('Release summary')}
-                              value={manualSummary}
-                              onValue={(summary) => changeDraft({ summary })}
-                            />
-                            <div className="proj-manual-tag-bar" role="group" aria-label={t('Add a line')}>
-                              {CHANGELOG_TAGS.map((tag) => (
-                                <button
-                                  key={tag}
-                                  type="button"
-                                  className={`patch-tag patch-tag--${tag.toLowerCase()} patch-tag--btn`}
-                                  onClick={() => appendManualTagLine(tag)}
-                                >
-                                  + {t(tag)}
-                                </button>
-                              ))}
+
+                          {authoringMode === 'ai_dump' ? (
+                            <div key="notes" className="panel-swap" data-node-id="30:152">
+                              <AutoTextarea
+                                id="proj-ai-dump-input"
+                                className="proj-composer__text"
+                                rows={3}
+                                aria-label={t('Raw update notes')}
+                                placeholder={t('What changed? Rough notes are enough.')}
+                                value={rawDumpNotes}
+                                onValue={(notes) => changeDraft({ notes })}
+                              />
                             </div>
-                            <AutoTextarea
-                              className="proj-composer__text proj-composer__text--mono"
-                              rows={3}
-                              aria-label={t('Manual patch notes Markdown')}
-                              placeholder={t('- ADDED: what is new\n- FIXED: what works again')}
-                              value={manualMarkdown}
-                              onValue={(markdown) => changeDraft({ markdown })}
-                            />
-                          </div>
-                        )}
+                          ) : (
+                            <div key="manual" className="proj-composer__manual panel-swap">
+                              <AutoTextarea
+                                oneLine
+                                className="proj-composer__title"
+                                placeholder={t('Headline')}
+                                aria-label={t('Changelog headline')}
+                                maxLength={200}
+                                value={manualTitle}
+                                onValue={(title) => changeDraft({ title })}
+                              />
+                              <AutoTextarea
+                                oneLine
+                                className="proj-composer__text"
+                                placeholder={t('Sum it up in a sentence')}
+                                aria-label={t('Release summary')}
+                                value={manualSummary}
+                                onValue={(summary) => changeDraft({ summary })}
+                              />
+                              <div className="proj-manual-tag-bar" role="group" aria-label={t('Add a line')}>
+                                {CHANGELOG_TAGS.map((tag) => (
+                                  <button
+                                    key={tag}
+                                    type="button"
+                                    className={`patch-tag patch-tag--${tag.toLowerCase()} patch-tag--btn`}
+                                    onClick={() => appendManualTagLine(tag)}
+                                  >
+                                    + {t(tag)}
+                                  </button>
+                                ))}
+                              </div>
+                              <AutoTextarea
+                                className="proj-composer__text proj-composer__text--mono"
+                                rows={3}
+                                aria-label={t('Manual patch notes Markdown')}
+                                placeholder={t('- ADDED: what is new\n- FIXED: what works again')}
+                                value={manualMarkdown}
+                                onValue={(markdown) => changeDraft({ markdown })}
+                              />
+                            </div>
+                          )}
 
-                        {prints}
+                          {prints}
 
-                        <div className="proj-composer__bar" data-node-id="30:154">
-                          <div className="proj-composer__extras">
-                            {button}
-                            {unusedItems.length > 0 && (
-                              <button
-                                type="button"
-                                className="proj-composer__items-btn"
-                                onClick={() => addLines(unusedItems.map((item) => item.title))}
-                              >
-                                {many(
-                                  unusedItems.length,
-                                  '+ {n} done item from your days',
-                                  '+ {n} done items from your days',
-                                )}
-                              </button>
-                            )}
-                            {activeProject.github_repo && (
-                              <>
+                          <div className="proj-composer__bar" data-node-id="30:154">
+                            <div className="proj-composer__extras">
+                              {button}
+                              {unusedItems.length > 0 && (
                                 <button
                                   type="button"
                                   className="proj-composer__items-btn"
-                                  disabled={loadingCommits}
-                                  onClick={() => void handleAddLastCommit()}
+                                  onClick={() => addLines(unusedItems.map((item) => item.title))}
                                 >
-                                  {loadingCommits ? t('Loading…') : t('+ Last commit')}
+                                  {many(
+                                    unusedItems.length,
+                                    '+ {n} done item from your days',
+                                    '+ {n} done items from your days',
+                                  )}
                                 </button>
-                                <button
-                                  type="button"
-                                  className="proj-composer__items-btn proj-composer__items-btn--icon"
-                                  aria-label={t('Choose a commit')}
-                                  title={t('Choose a commit')}
-                                  aria-haspopup="dialog"
-                                  onClick={openCommitDialog}
-                                >
-                                  <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                                    <circle cx="3" cy="8" r="1.4" />
-                                    <circle cx="8" cy="8" r="1.4" />
-                                    <circle cx="13" cy="8" r="1.4" />
-                                  </svg>
-                                </button>
-                              </>
-                            )}
-                          </div>
+                              )}
+                              {activeProject.github_repo && (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="proj-composer__items-btn"
+                                    disabled={loadingCommits}
+                                    onClick={() => void handleAddLastCommit()}
+                                  >
+                                    {loadingCommits ? t('Loading…') : t('+ Last commit')}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="proj-composer__items-btn proj-composer__items-btn--icon"
+                                    aria-label={t('Choose a commit')}
+                                    title={t('Choose a commit')}
+                                    aria-haspopup="dialog"
+                                    onClick={openCommitDialog}
+                                  >
+                                    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                                      <circle cx="3" cy="8" r="1.4" />
+                                      <circle cx="8" cy="8" r="1.4" />
+                                      <circle cx="13" cy="8" r="1.4" />
+                                    </svg>
+                                  </button>
+                                </>
+                              )}
+                            </div>
 
-                          <div className="proj-composer__send" data-node-id="30:156">
-                            <button
-                              type="button"
-                              className="proj-composer__draft-btn"
-                              disabled={submittingUpdate || composerIsEmpty}
-                              onClick={() => void handlePublishChangelog(true)}
-                            >
-                              {t('Save draft')}
-                            </button>
-                            <button
-                              type="button"
-                              className="proj-structure-cta"
-                              disabled={submittingUpdate || composerIsEmpty}
-                              onClick={() => void handlePublishChangelog(false)}
-                              data-node-id="30:159"
-                            >
-                              {submittingUpdate
-                                ? t('Working…')
-                                : authoringMode === 'ai_dump'
-                                  ? t('Structure & publish')
-                                  : t('Publish update')}
-                            </button>
+                            <div className="proj-composer__send" data-node-id="30:156">
+                              <button
+                                type="button"
+                                className="proj-composer__draft-btn"
+                                disabled={submittingUpdate || composerIsEmpty}
+                                onClick={() => void handlePublishChangelog(true)}
+                              >
+                                {t('Save draft')}
+                              </button>
+                              <button
+                                type="button"
+                                className="proj-structure-cta"
+                                disabled={submittingUpdate || composerIsEmpty}
+                                onClick={() => void handlePublishChangelog(false)}
+                                data-node-id="30:159"
+                              >
+                                {submittingUpdate
+                                  ? t('Working…')
+                                  : authoringMode === 'ai_dump'
+                                    ? t('Structure & publish')
+                                    : t('Publish update')}
+                              </button>
+                            </div>
                           </div>
-                        </div>
-                      </>
-                    )}
-                  </PhotoArea>
-                </section>
-
-                {/* Changelogs Feed (Figma node 30:161) */}
-                <div key={activeProject.id} className="proj-changelogs-list panel-swap">
-                  {activeProject.changelogs.length === 0 && (
-                    <p className="proj-changelogs-empty">
-                      {t('No updates yet. The first one you publish will appear here.')}
-                    </p>
-                  )}
-                  {activeProject.changelogs.map((cl) => (
-                    <UpdateCard
-                      key={cl.id}
-                      update={cl}
-                      actions={
-                        <>
-                          <span className="changelog-mode-badge" data-node-id="30:167">
-                            {cl.authoring_badge}
-                          </span>
-                          {cl.is_draft && (
-                            <button
-                              type="button"
-                              className="solid-btn"
-                              onClick={() => void handleSetDraft(cl, false)}
-                            >
-                              {t('Publish')}
-                            </button>
-                          )}
-                          <ActionMenu
-                            label={t('Actions for {name}', { name: cl.version_or_tag })}
-                            actions={[
-                              { label: t('Edit update'), onSelect: () => openUpdateDialog(cl) },
-                              ...(cl.is_draft
-                                ? []
-                                : [
-                                    {
-                                      label: t('Move to drafts'),
-                                      onSelect: () => void handleSetDraft(cl, true),
-                                    },
-                                  ]),
-                              {
-                                label: t('Delete update'),
-                                danger: true,
-                                onSelect: () => void handleDeleteUpdate(cl),
-                              },
-                            ]}
-                          />
                         </>
-                      }
-                    />
-                  ))}
-                </div>
-              </>
-            )}
-          </section>
+                      )}
+                    </PhotoArea>
+                  </section>
+
+                  {/* Changelogs Feed (Figma node 30:161) */}
+                  <div key={activeProject.id} className="proj-changelogs-list panel-swap">
+                    {activeProject.changelogs.length === 0 && (
+                      <p className="proj-changelogs-empty">
+                        {t('No updates yet. The first one you publish will appear here.')}
+                      </p>
+                    )}
+                    {activeProject.changelogs.map((cl) => (
+                      <UpdateCard
+                        key={cl.id}
+                        update={cl}
+                        actions={
+                          <>
+                            <span className="changelog-mode-badge" data-node-id="30:167">
+                              {cl.authoring_badge}
+                            </span>
+                            {cl.is_draft && (
+                              <button
+                                type="button"
+                                className="solid-btn"
+                                onClick={() => void handleSetDraft(cl, false)}
+                              >
+                                {t('Publish')}
+                              </button>
+                            )}
+                            <ActionMenu
+                              label={t('Actions for {name}', { name: cl.version_or_tag })}
+                              actions={[
+                                { label: t('Edit update'), onSelect: () => openUpdateDialog(cl) },
+                                ...(cl.is_draft
+                                  ? []
+                                  : [
+                                      {
+                                        label: t('Move to drafts'),
+                                        onSelect: () => void handleSetDraft(cl, true),
+                                      },
+                                    ]),
+                                {
+                                  label: t('Delete update'),
+                                  danger: true,
+                                  onSelect: () => void handleDeleteUpdate(cl),
+                                },
+                              ]}
+                            />
+                          </>
+                        }
+                      />
+                    ))}
+                  </div>
+                </>
+              )}
+            </section>
+          </div>
         </main>
       )}
 

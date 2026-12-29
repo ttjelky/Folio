@@ -255,6 +255,7 @@ test('on a phone the prompt bar stands above the keyboard', async ({ page, isMob
 test('the reminder is saved and a password link can be asked for', async ({ page }) => {
   await start(page)
   await page.goto('/app/settings')
+  await page.getByRole('button', { name: 'Day and reminders' }).click()
   await page.getByRole('switch', { name: 'Evening reminder' }).click()
   await expect(page.getByLabel('Reminder time')).toHaveValue('20:30')
   await page.getByLabel('Reminder time').fill('21:15')
@@ -263,6 +264,7 @@ test('the reminder is saved and a password link can be asked for', async ({ page
   await page.reload()
   await expect(page.getByLabel('Reminder time')).toHaveValue('21:15')
 
+  await page.getByRole('button', { name: 'Account and data' }).click()
   await page.getByRole('button', { name: 'Sign out' }).click()
   await page.waitForURL('/')
   await page.goto('/login')
@@ -323,7 +325,7 @@ test('the log looks back at a year', async ({ page }) => {
 
 test('a downloaded copy comes back and an account can be deleted', async ({ page }) => {
   const email = await start(page)
-  await page.goto('/app/settings')
+  await page.goto('/app/settings?section=account')
   const copy = await page.request.get('/api/settings/export/')
   await page
     .getByLabel('File from Folio')
@@ -358,8 +360,8 @@ test('the first page and the account speak Ukrainian', async ({ page }) => {
   await page.getByRole('button', { name: 'Створити акаунт' }).click()
   await page.waitForURL('**/onboarding')
 
-  await page.goto('/app/settings')
-  await page.getByText('English', { exact: true }).click()
+  await page.goto('/app/settings?section=look')
+  await page.getByRole('radio', { name: 'English' }).click()
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
@@ -369,7 +371,7 @@ test('the dark theme is chosen in Settings and stays, and Auto follows the devic
   const canvas = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
   await page.emulateMedia({ colorScheme: 'light' })
   await start(page)
-  await page.goto('/app/settings')
+  await page.goto('/app/settings?section=look')
   const light = await canvas()
   await page.getByRole('radio', { name: 'Dark' }).click()
   const dark = await canvas()
@@ -575,4 +577,88 @@ test('a long update is folded, and commits come one at a time', async ({ page })
   await dialog.getByRole('button', { name: /Older change.*already in v1\.2\.0/ }).click()
   await expect(notes).toHaveValue('- Newest change\nWhy it was made\n- Older change\nWhy it was made')
   await expect(dialog).toBeHidden()
+})
+
+test('projects are dragged into another order, and it stays', async ({ page, isMobile }) => {
+  await start(page)
+  await page.goto('/app/projects')
+  const cards = page.locator('.proj-card')
+  const names = () => page.locator('.proj-card__name').allTextContents()
+  await expect(cards).toHaveCount(3)
+  const [first, second, third] = await names()
+  const open = page.locator('.proj-hero-card__title')
+  await expect(open).toHaveText(first)
+
+  const from = (await cards.nth(0).boundingBox())!
+  const over = (await cards.nth(1).boundingBox())!
+  const press = { x: from.x + 30, y: from.y + 20 }
+  const end = isMobile
+    ? { x: press.x + over.width, y: press.y }
+    : { x: press.x, y: press.y + over.height }
+  const saved = page.waitForResponse((res) => res.url().endsWith('/api/projects/order/'))
+  if (isMobile) {
+    // A finger has to rest first; a real one, because the browser may take the touch for scrolling.
+    const client = await page.context().newCDPSession(page)
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: Array<{ x: number; y: number }>) =>
+      client.send('Input.dispatchTouchEvent', { type, touchPoints: points })
+    await touch('touchStart', [press])
+    await expect(page.locator('[data-dragged]')).toHaveCount(1)
+    for (const part of [0.3, 0.6, 1]) {
+      await touch('touchMove', [{ x: press.x + (end.x - press.x) * part, y: end.y }])
+    }
+    await touch('touchEnd', [])
+  } else {
+    await page.mouse.move(press.x, press.y)
+    await page.mouse.down()
+    await page.mouse.move(end.x, end.y, { steps: 6 })
+    await expect(page.locator('[data-dragged]')).toHaveCount(1)
+    await page.mouse.up()
+  }
+  expect((await saved).ok()).toBe(true)
+  expect(await names()).toEqual([second, first, third])
+  // Moving is not choosing: the same project is still open.
+  await expect(open).toHaveText(first)
+  await page.reload()
+  await expect(cards).toHaveCount(3)
+  expect(await names()).toEqual([second, first, third])
+
+  // The same from the menu, and Escape gives an item back.
+  await page.getByRole('button', { name: `Actions for ${second}` }).click()
+  const moved = page.waitForResponse((res) => res.url().endsWith('/api/projects/order/'))
+  await page.getByRole('menuitem', { name: isMobile ? 'Move right' : 'Move down' }).click()
+  await moved
+  expect(await names()).toEqual([first, second, third])
+  if (isMobile) return
+  await page.mouse.move(press.x, press.y)
+  await page.mouse.down()
+  await page.mouse.move(end.x, end.y, { steps: 4 })
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await expect(page.locator('[data-dragged]')).toHaveCount(0)
+  expect(await names()).toEqual([first, second, third])
+})
+
+test('the list of projects and the chosen project scroll apart', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'on a phone the page has one scroll')
+  await start(page)
+  await page.setViewportSize({ width: 1280, height: 600 })
+  await page.goto('/app/projects')
+  const list = page.locator('.proj-sidebar')
+  const pane = page.locator('.proj-devlog-pane')
+  await page.locator('.proj-card', { hasText: 'Folio' }).click()
+  const top = (box: typeof list) => box.evaluate((el) => Math.round(el.scrollTop))
+  await list.evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }))
+
+  await pane.hover()
+  await page.mouse.wheel(0, 120)
+  await expect.poll(() => top(pane)).toBe(120)
+  expect(await top(list)).toBe(0)
+  await list.hover()
+  await page.mouse.wheel(0, 40)
+  await expect.poll(() => top(list)).toBe(40)
+  expect(await top(pane)).toBe(120)
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+
+  await page.locator('.proj-card', { hasText: 'NMT Math Prep' }).click()
+  await expect.poll(() => top(pane)).toBe(0)
 })

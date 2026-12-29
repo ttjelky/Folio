@@ -1087,7 +1087,7 @@ export default function ManualEditorPage({
                     <button
                       type="button"
                       className="inline-link"
-                      onClick={() => onNavigate('/app/settings')}
+                      onClick={() => onNavigate('/app/settings?section=connections')}
                     >
                       {t('Connect Google Calendar in Settings')}
                     </button>

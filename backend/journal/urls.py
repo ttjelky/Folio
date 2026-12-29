@@ -35,6 +35,7 @@ from .views import (
     project_changelogs_view,
     project_detail_view,
     projects_list_create_view,
+    projects_order_view,
     regenerate_log_view,
     restore_log_view,
     settings_view,
@@ -73,6 +74,7 @@ urlpatterns = [
     path("calendar/", calendar_month_view, name="calendar-month"),
     # Projects & Devlogs
     path("projects/", projects_list_create_view, name="projects-list"),
+    path("projects/order/", projects_order_view, name="projects-order"),
     path("projects/<int:pk>/", project_detail_view, name="project-detail"),
     path("projects/<int:pk>/changelogs/", project_changelogs_view, name="project-changelogs"),
     path(

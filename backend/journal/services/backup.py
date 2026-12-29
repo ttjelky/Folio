@@ -209,7 +209,9 @@ def _add_projects(user, rows: list[dict[str, Any]], archive: zipfile.ZipFile, ad
     """Projects by name and updates by the id they had in the file."""
     by_name = {p.name.casefold(): p for p in Project.objects.filter(user=user)}
     updates: dict[int, ProjectChangelog] = {}
-    for row in rows:
+    # The file lists projects in the user's order; they follow the ones that are already here.
+    last = max((p.sort_order for p in by_name.values()), default=0)
+    for place, row in enumerate(rows, start=last + 1):
         name = _text(row["name"], 120).strip()
         if not name:
             continue
@@ -219,6 +221,7 @@ def _add_projects(user, rows: list[dict[str, Any]], archive: zipfile.ZipFile, ad
                 user=user,
                 name=name,
                 description=_text(row.get("description")),
+                sort_order=place,
                 status=_choice(row.get("status"), Project.Status, Project.Status.ACTIVE),
                 started_on=_day(row["started_on"]),
                 is_sample=bool(row.get("is_sample")),

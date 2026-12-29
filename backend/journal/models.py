@@ -272,11 +272,14 @@ class Project(models.Model):
         help_text="Secret part of the public page address; empty while the project is private.",
     )
     is_sample = models.BooleanField(default=False, help_text="Created by the sample notebook, not by the user.")
+    sort_order = models.PositiveIntegerField(
+        default=0, help_text="Place in the user's own order, from 1; 0 until they move something, and for a new project."
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ["status", "-updated_at", "id"]
+        ordering = ["sort_order", "status", "-updated_at", "id"]
         constraints = [
             models.UniqueConstraint(fields=["user", "slug"], name="unique_user_project_slug"),
         ]

@@ -231,6 +231,22 @@
     background: var(--bg-subtle);
   }
 
+  /* A hairline between two projects; the edge of the chosen one parts it well enough. */
+  .proj-card-wrap:not(:has(.is-selected)) + .proj-card-wrap:not(:has(.is-selected))::before {
+    content: '';
+    position: absolute;
+    top: -7px;
+    left: 19px;
+    right: 19px;
+    height: 1px;
+    background: var(--border-strong);
+    transition: opacity 0.15s ease;
+  }
+
+  .proj-sidebar[data-sorting] .proj-card-wrap::before {
+    opacity: 0;
+  }
+
   .proj-hero-card {
     padding: 8px 24px 4px;
     border: 0;
@@ -291,5 +307,58 @@ html[lang='uk'] {
 
   .archive-score-box {
     width: 116px;
+  }
+}
+
+/* ---------- Projects: the list and the chosen project scroll apart ---------- */
+
+/* A lower window keeps one scroll for the page, or little would be left of either pane. */
+@media (min-width: 861px) and (min-height: 560px) {
+  .ws-page--projects:has(.proj-workspace) {
+    /* The panes reach the sides of the window, so the wheel works there too. */
+    --gutter: max(48px, (100vw - 1344px) / 2);
+    height: 100dvh;
+    min-height: 0;
+    padding-bottom: 0;
+  }
+
+  .ws-page--projects .proj-header-bar {
+    flex-shrink: 0;
+  }
+
+  .ws-page--projects .proj-workspace {
+    flex: 1 1 0;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+    margin-top: -16px;
+  }
+
+  .proj-sidebar,
+  .proj-devlog-pane {
+    padding-block: 16px 56px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    /* What scrolls away melts at the edge. */
+    mask-image: linear-gradient(transparent, #000 16px, #000 calc(100% - 32px), transparent);
+  }
+
+  .proj-sidebar {
+    margin-left: calc(-1 * var(--gutter));
+    margin-right: -12px;
+    padding-left: var(--gutter);
+    padding-right: 12px;
+    scrollbar-width: none;
+  }
+
+  .proj-sidebar > * {
+    flex-shrink: 0;
+  }
+
+  .proj-devlog-pane {
+    margin-right: calc(-1 * var(--gutter));
+    padding-right: var(--gutter);
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
   }
 }

@@ -3,6 +3,7 @@
  * into place, and a click halfway turns it around without a jump.
  */
 import { clamp, Clock, lerp, smooth, Spring } from './inkMotion'
+import { scrollerOf, sightOf } from './scroller'
 
 const PACE = { ms: 560, damping: 1 }
 /** Where the spring stands when the text is open. It counts in pixels, so 1 would be far too coarse. */
@@ -23,8 +24,10 @@ export class Unfold {
 
   /** `card` is what must stay in sight when a text that was read to its end folds. */
   to(open: boolean, card: HTMLElement) {
+    const scroller = scrollerOf(card)
+    const cardTop = card.getBoundingClientRect().top - sightOf(scroller).top
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      if (!open && card.getBoundingClientRect().top < 0) card.scrollIntoView({ block: 'start' })
+      if (!open && cardTop < 0) card.scrollIntoView({ block: 'start' })
       return
     }
     const from = this.#open?.x ?? (open ? 0 : OPEN)
@@ -45,9 +48,8 @@ export class Unfold {
     this.#clock = clock
     this.#open = spring
 
-    const cardTop = card.getBoundingClientRect().top
-    const back = !open && cardTop < 0 ? window.scrollY + cardTop - 16 : null
-    const scroll = window.scrollY
+    const scroll = scroller.scrollTop
+    const back = !open && cardTop < 0 ? scroll + cardTop - 16 : null
 
     clock.draw = () => {
       const p = clamp(spring.x / OPEN, 0, 1)
@@ -65,7 +67,7 @@ export class Unfold {
         node.style.translate = low && p < 1 ? `0 ${RISE * (1 - smooth(h - y, 0, 110))}px` : ''
       }
       if (back !== null && from > 0) {
-        window.scrollTo({ top: lerp(scroll, back, clamp(1 - spring.x / from, 0, 1)), behavior: 'instant' })
+        scroller.scrollTo({ top: lerp(scroll, back, clamp(1 - spring.x / from, 0, 1)), behavior: 'instant' })
       }
       if (spring.resting) this.stop()
     }

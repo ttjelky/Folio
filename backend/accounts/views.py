@@ -203,7 +203,7 @@ def password_reset_view(request):
 # ==============================================================================
 
 GOOGLE_STATE_KEY = "google_oauth"
-GOOGLE_NEXT_PATHS = {"/app", "/app/settings", "/app/calendar", "/onboarding"}
+GOOGLE_NEXT_PATHS = {"/app", "/app/settings", "/app/settings?section=connections", "/app/calendar", "/onboarding"}
 
 
 @api_view(["GET", "POST"])
@@ -239,7 +239,7 @@ def google_callback_view(request):
 
     def back(result: str):
         path = pending["next"] if connecting else "/login"
-        return redirect(f"{settings.FRONTEND_URL}{path}?google={result}")
+        return redirect(f"{settings.FRONTEND_URL}{path}{'&' if '?' in path else '?'}google={result}")
 
     if not pending or not secrets.compare_digest(pending["state"], request.GET.get("state", "")):
         return redirect(f"{settings.FRONTEND_URL}/login?google=expired")

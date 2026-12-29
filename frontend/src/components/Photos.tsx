@@ -141,11 +141,11 @@ export function PhotoArea({ photos, onChange, className = '', children }: PhotoA
   )
 }
 
-/** The photos under a project update; each opens in full size. */
+/** The photos under a project update; small prints that open in full size. */
 export function PhotoGrid({ photos, title }: { photos: string[]; title: string }) {
   if (photos.length === 0) return null
   return (
-    <div className={`update-photos ${photos.length === 1 ? 'is-single' : ''}`}>
+    <div className="update-photos">
       {photos.map((photo, index) => (
         <a key={photo} href={photoSrc(photo)} target="_blank" rel="noreferrer">
           <img src={photoSrc(photo)} alt={t('{title}, photo {n}', { title, n: index + 1 })} loading="lazy" />

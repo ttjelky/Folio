@@ -303,7 +303,7 @@ export default function CalendarPage({ user, onNavigate: leaveFor }: CalendarPag
   }
 
   const handleConnectGoogleCalendar = async () => {
-    if (!user.google_available) return onNavigate('/app/settings')
+    if (!user.google_available) return onNavigate('/app/settings?section=connections')
     setConnectingCal(true)
     try {
       await goToGoogle('/app/calendar')

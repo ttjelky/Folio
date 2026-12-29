@@ -20,7 +20,7 @@ import {
   type Rgba,
   type Shape,
 } from './jelly'
-import { tuckUnder, untuck } from './tuck'
+import { scrollerOf } from './scroller'
 
 const MARGIN = 16
 const MIN_WIDTH = 280
@@ -337,9 +337,6 @@ export class Island {
     const start = this.insetsOf(from.box)
     const shift = this.makeRoom(this.button)
     this.place(this.fit({ x: start.x, y: start.y + (this.corner.y === 'top' ? -shift : shift) }))
-    // The page may still be sliding under the card.
-    this.tuck()
-    window.addEventListener('scroll', this.tuck, { passive: true })
     if (this.prefersLessMotion()) {
       this.fadeIn()
       return
@@ -440,7 +437,6 @@ export class Island {
 
   /** For a dialog that is gone without folding back. */
   dispose() {
-    this.untuck()
     this.stop()
     this.showButton()
   }
@@ -546,7 +542,6 @@ export class Island {
   private release() {
     const { dialog } = this
     this.closing = true
-    this.untuck()
     dialog.close()
     const focused = document.activeElement
     dialog.inert = true
@@ -628,7 +623,7 @@ export class Island {
     const rect = button.getBoundingClientRect()
     const screen = viewport()
     const { offsetHeight } = this.dialog
-    const page = document.documentElement
+    const page = scrollerOf(button)
     const missing =
       this.corner.y === 'top'
         ? rect.top + offsetHeight - (screen.height - MARGIN)
@@ -636,11 +631,11 @@ export class Island {
     const wanted = this.corner.y === 'top' ? Math.max(missing, 0) : Math.min(missing, 0)
     const shift = clamp(
       wanted,
-      -window.scrollY,
-      Math.max(0, page.scrollHeight - screen.height - window.scrollY),
+      -page.scrollTop,
+      Math.max(0, page.scrollHeight - page.clientHeight - page.scrollTop),
     )
     if (shift !== 0) {
-      window.scrollBy({ top: shift, behavior: this.prefersLessMotion() ? 'instant' : 'smooth' })
+      page.scrollBy({ top: shift, behavior: this.prefersLessMotion() ? 'instant' : 'smooth' })
     }
     return shift
   }
@@ -779,7 +774,6 @@ export class Island {
 
   private watchContent() {
     this.settled = true
-    if (this.button) this.tuck()
     this.bodyHeight = this.body.offsetHeight
     if (!this.jelly) this.cardHeight = this.dialog.offsetHeight
     this.resizeObserver.observe(this.body)
@@ -965,17 +959,9 @@ export class Island {
     this.moveTo(label, { x: left, y: top })
   }
 
-  private readonly tuck = () => tuckUnder(this.dialog.getBoundingClientRect())
-
-  private untuck() {
-    window.removeEventListener('scroll', this.tuck)
-    untuck()
-  }
-
   private readonly keepOnScreen = () => {
     const next = this.fit(this.home)
     if (next.x !== this.home.x || next.y !== this.home.y) this.place(next)
-    if (this.button) this.tuck()
   }
 }
 

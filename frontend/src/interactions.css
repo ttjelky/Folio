@@ -429,7 +429,8 @@ button.parsed-action-pill:disabled {
 }
 
 /* The feed makes room by itself; the browser must not scroll the page to follow an older update. */
-html:has(.update-island) {
+html:has(.update-island),
+.proj-devlog-pane:has(.update-island) {
   overflow-anchor: none;
 }
 

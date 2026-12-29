@@ -46,6 +46,49 @@ type Editing =
 
 const MAX_PILLARS = 8
 
+const SECTIONS = [
+  { id: 'pillars', title: 'Focus pillars', icon: 'M4 6h16M4 12h10M4 18h6' },
+  { id: 'articles', title: 'Articles', icon: 'M5 19l1-4L16 5l3 3L9 18l-4 1zM13 19h6' },
+  { id: 'day', title: 'Day and reminders', icon: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l3 2' },
+  { id: 'look', title: 'Look and language', icon: 'M12 4a8 8 0 1 0 0 16zM12 4a8 8 0 0 1 0 16M12 8h3.6M12 12h4M12 16h3.6' },
+  {
+    id: 'connections',
+    title: 'Connections',
+    icon: 'M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
+  },
+  {
+    id: 'account',
+    title: 'Account and data',
+    icon: 'M12 4.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM5 19.5c.8-3 3.5-4.5 7-4.5s6.2 1.5 7 4.5',
+  },
+] as const satisfies ReadonlyArray<{ id: string; title: Text; icon: string }>
+
+type SectionId = (typeof SECTIONS)[number]['id']
+
+/** The section is in the address, so a link can open it and a reload stays there. */
+function sectionFromAddress(): SectionId {
+  const wanted = new URLSearchParams(window.location.search).get('section')
+  return SECTIONS.find(({ id }) => id === wanted)?.id ?? 'pillars'
+}
+
+const TONES: Record<Tone, Text> = { editorial: 'Editorial', concise: 'Short', reflective: 'Reflective' }
+
+const LOOKS: Record<Theme, Text> = { auto: 'Auto|theme', light: 'Light|theme', dark: 'Dark|theme' }
+
+/** One and the same day in every style; an empty title is a style without titles. */
+const SAMPLES: Record<Tone, Array<{ title?: Text; text: Text }>> = {
+  editorial: [
+    { title: 'One line, one morning', text: 'The login bug hid in a single line, and by noon it was gone.' },
+    { title: 'Along the river', text: 'Five kilometres, slower than last week and much happier.' },
+  ],
+  concise: [{ text: 'Fixed the login bug before noon. Ran 5 km in the evening, slower than last week.' }],
+  reflective: [
+    {
+      text: 'Who would have thought that one line could take a whole morning. The run along the river helped me let the day go.',
+    },
+  ],
+}
+
 const THEMES: Array<{ value: PillarTheme; label: Text }> = [
   { value: 'eng', label: 'Blue' },
   { value: 'study', label: 'Rose' },
@@ -84,7 +127,7 @@ function sampleCounts(days: number, projects: number) {
   }
 }
 
-/** Every setting is one row with its value; pressing the row opens only that setting. */
+/** Sections on the left tell what they are set to; the chosen one is a sheet in its own colour. */
 export default function SettingsPage({
   user,
   onUserUpdated,
@@ -92,6 +135,8 @@ export default function SettingsPage({
   onNavigate,
 }: SettingsPageProps) {
   const theme = useTheme()
+  const [section, setSection] = useState(sectionFromAddress)
+  const navRef = useRef<HTMLElement | null>(null)
   const [pillars, setPillars] = useState<Pillar[]>([])
   const [stats, setStats] = useState<SettingsResponse['stats'] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -128,6 +173,19 @@ export default function SettingsPage({
       })
     return () => controller.abort()
   }, [onUserUpdated, reloadCount])
+
+  const openSection = (id: SectionId) => {
+    setSection(id)
+    window.history.replaceState({}, '', `/app/settings?section=${id}`)
+  }
+
+  // On a phone the sections are a row that scrolls.
+  const loaded = stats !== null
+  useEffect(() => {
+    const nav = navRef.current
+    const tab = nav?.querySelector<HTMLElement>('[aria-current]')
+    if (nav && tab) nav.scrollTo({ left: tab.offsetLeft - (nav.clientWidth - tab.offsetWidth) / 2, behavior: 'smooth' })
+  }, [section, loaded])
 
   const edit = (next: Editing) => {
     setEditing(next)
@@ -208,7 +266,7 @@ export default function SettingsPage({
   const handleConnectCalendar = async () => {
     setTogglingCal(true)
     try {
-      await goToGoogle('/app/settings')
+      await goToGoogle('/app/settings?section=connections')
     } catch (err) {
       toastError(err, t('Unable to open Google sign-in.'))
       setTogglingCal(false)
@@ -282,6 +340,22 @@ export default function SettingsPage({
   const provider = PROVIDERS.find((p) => p.value === user.llm_provider) ?? PROVIDERS[0]
   const timezone = user.timezone_name || browserTimezone()
   const canRemind = user.email_available || push === 'on' || push === 'off'
+  const tone: Tone = user.article_tone || 'editorial'
+  const heaviest = Math.max(1, ...pillars.map((p) => p.weight))
+  const aiState =
+    provider.value === 'local' ? t('Off') : user.has_custom_api_key ? provider.label : t('No key yet')
+  /** What a section is set to, in a few words. */
+  const states: Record<SectionId, string> = {
+    pillars: pillars.map((p) => p.name).join(', '),
+    articles: `${t(TONES[tone])} · ${provider.value === 'local' ? t('No AI') : aiState}`,
+    day: user.reminder_time ? t('Reminder at {time}', { time: user.reminder_time }) : t('No reminder'),
+    look: `${t(LOOKS[theme])} · ${LANGUAGES.find((l) => l.value === getLanguage())?.label ?? ''}`,
+    connections:
+      [user.google_calendar_connected && t('Google Calendar'), user.has_github_token && 'GitHub']
+        .filter(Boolean)
+        .join(', ') || t('Nothing connected'),
+    account: user.email,
+  }
   const dialogProps = { open: dialogOpen, onClose: closeDialog }
 
   return (
@@ -294,121 +368,82 @@ export default function SettingsPage({
         {loadError ? (
           <LoadError message={loadError} onRetry={() => setReloadCount((n) => n + 1)} />
         ) : !stats ? (
-          <PageSkeleton shape="list" />
+          <PageSkeleton shape="split" />
         ) : (
-          <main className="settings-sections">
-            <Section title={t('Focus pillars')} copy={t('A pillar with 2× adds twice as much to your daily score.')}>
-              {pillars.map((pillar) => (
-                <Row
-                  key={pillar.id}
-                  dot={pillar.theme}
-                  label={pillar.name}
-                  value={times(pillar.weight)}
-                  onClick={() => edit({ kind: 'pillar', pillar })}
-                />
+          <main className="settings-workspace">
+            <nav ref={navRef} className="settings-nav" aria-label={t('Sections of the settings')}>
+              {SECTIONS.map(({ id, title, icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`settings-tab settings-tab--${id}`}
+                  aria-current={id === section ? 'true' : undefined}
+                  onClick={() => openSection(id)}
+                >
+                  <span className="settings-tab__icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24">
+                      <path d={icon} />
+                    </svg>
+                  </span>
+                  <span className="settings-tab__text">
+                    <span className="settings-tab__title">{t(title)}</span>
+                    <span className="settings-tab__state">{states[id]}</span>
+                  </span>
+                </button>
               ))}
-              {pillars.length < MAX_PILLARS && (
-                <Row label={t('+ Add pillar')} quiet onClick={() => edit({ kind: 'pillar', pillar: null })} />
-              )}
-            </Section>
+            </nav>
 
-            <Section title={t('Articles')}>
+            {section === 'pillars' && (
+              <Sheet id="pillars" copy={t('A pillar with 2× adds twice as much to your daily score.')}>
+                <ul className="pillar-bars">
+                  {pillars.map((pillar) => (
+                    <li key={pillar.id}>
+                      <button
+                        type="button"
+                        className={`pillar-bar theme-dot--${pillar.theme}`}
+                        style={{ width: `${(pillar.weight / heaviest) * 100}%` }}
+                        onClick={() => edit({ kind: 'pillar', pillar })}
+                      >
+                        <span className="pillar-bar__name">{pillar.name}</span>
+                        <span className="pillar-bar__weight">{times(pillar.weight)}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {pillars.length < MAX_PILLARS && (
+                  <button
+                    type="button"
+                    className="parsed-action-pill settings-add"
+                    onClick={() => edit({ kind: 'pillar', pillar: null })}
+                  >
+                    {t('+ Add pillar')}
+                  </button>
+                )}
+              </Sheet>
+            )}
+
+            {section === 'articles' && (
+              <Sheet id="articles" copy={t('How Folio turns your notes into an entry.')}>
               <Row label={t('Style')}>
                 <Segmented<Tone>
                   label={t('Article style')}
-                  value={user.article_tone || 'editorial'}
-                  options={[
-                    { value: 'editorial', label: t('Editorial') },
-                    { value: 'concise', label: t('Short') },
-                    { value: 'reflective', label: t('Reflective') },
-                  ]}
+                  value={tone}
+                  options={(Object.keys(TONES) as Tone[]).map((value) => ({ value, label: t(TONES[value]) }))}
                   onChange={(article_tone) => void saveNow({ article_tone })}
                 />
               </Row>
+              <StyleSample tone={tone} />
               <Row
                 label={t('AI')}
-                value={
-                  provider.value === 'local'
-                    ? t('Off')
-                    : user.has_custom_api_key
-                      ? provider.label
-                      : t('No key yet')
-                }
+                hint={provider.value !== 'local' && user.has_custom_api_key ? user.llm_model : undefined}
+                value={aiState}
                 onClick={() => edit({ kind: 'ai' })}
               />
-            </Section>
+              </Sheet>
+            )}
 
-            <Section title={t('Google Calendar')}>
-              {user.google_calendar_connected ? (
-                <>
-                  <Row label={t('Connected')} hint={user.google_connected_email}>
-                    <button
-                      type="button"
-                      className="parsed-action-pill"
-                      disabled={togglingCal}
-                      onClick={() => void handleDisconnectCalendar()}
-                    >
-                      {t('Disconnect')}
-                    </button>
-                  </Row>
-                  <Row label={t('Add new days automatically')}>
-                    <Switch
-                      label={t('Add new days automatically')}
-                      checked={user.auto_sync_calendar ?? true}
-                      onChange={(auto_sync_calendar) => void saveNow({ auto_sync_calendar })}
-                    />
-                  </Row>
-                </>
-              ) : (
-                <Row
-                  label={t('Not connected')}
-                  hint={
-                    user.google_available
-                      ? t('Folio only uses its own separate calendar.')
-                      : t('This server has no Google keys yet. The README explains how to add them.')
-                  }
-                >
-                  {user.google_available && (
-                    <button
-                      type="button"
-                      className="parsed-action-pill"
-                      disabled={togglingCal}
-                      onClick={() => void handleConnectCalendar()}
-                    >
-                      {togglingCal ? t('Opening…') : t('Connect')}
-                    </button>
-                  )}
-                </Row>
-              )}
-            </Section>
-
-            <Section title={t('Account')}>
-              <Row label={t('Language')}>
-                <Segmented<Language>
-                  label={t('Language')}
-                  value={getLanguage()}
-                  options={LANGUAGES}
-                  onChange={(language) => void saveNow({ language })}
-                />
-              </Row>
-              <Row label={t('Theme')}>
-                <Segmented<Theme>
-                  label={t('Theme')}
-                  value={theme}
-                  options={[
-                    { value: 'auto', label: t('Auto|theme') },
-                    { value: 'light', label: t('Light|theme') },
-                    { value: 'dark', label: t('Dark|theme') },
-                  ]}
-                  onChange={setTheme}
-                />
-              </Row>
-              <Row
-                label={t('Name')}
-                value={user.first_name || t('Add')}
-                onClick={() => edit({ kind: 'name' })}
-              />
-              <Row label={t('Email')} value={user.email} onClick={() => edit({ kind: 'email' })} />
+            {section === 'day' && (
+              <Sheet id="day" copy={t('When your day ends, and a nudge if it is still empty.')}>
               <Row
                 label={t('Time zone')}
                 value={zoneLabel(timezone)}
@@ -473,12 +508,90 @@ export default function SettingsPage({
                   />
                 </Row>
               )}
+              </Sheet>
+            )}
+
+            {section === 'look' && (
+              <Sheet id="look" copy={t('The theme is kept on this device, the language in your account.')}>
+              <Row label={t('Language')}>
+                <Segmented<Language>
+                  label={t('Language')}
+                  value={getLanguage()}
+                  options={LANGUAGES}
+                  onChange={(language) => void saveNow({ language })}
+                />
+              </Row>
+              <Row label={t('Theme')}>
+                <Segmented<Theme>
+                  label={t('Theme')}
+                  value={theme}
+                  options={(Object.keys(LOOKS) as Theme[]).map((value) => ({ value, label: t(LOOKS[value]) }))}
+                  onChange={setTheme}
+                />
+              </Row>
+              </Sheet>
+            )}
+
+            {section === 'connections' && (
+              <Sheet id="connections" copy={t('Folio works without them too.')}>
+              {user.google_calendar_connected ? (
+                <>
+                  <Row label={t('Google Calendar')} hint={user.google_connected_email}>
+                    <button
+                      type="button"
+                      className="parsed-action-pill"
+                      disabled={togglingCal}
+                      onClick={() => void handleDisconnectCalendar()}
+                    >
+                      {t('Disconnect')}
+                    </button>
+                  </Row>
+                  <Row label={t('Add new days automatically')}>
+                    <Switch
+                      label={t('Add new days automatically')}
+                      checked={user.auto_sync_calendar ?? true}
+                      onChange={(auto_sync_calendar) => void saveNow({ auto_sync_calendar })}
+                    />
+                  </Row>
+                </>
+              ) : (
+                <Row
+                  label={t('Google Calendar')}
+                  hint={
+                    user.google_available
+                      ? t('Folio only uses its own separate calendar.')
+                      : t('This server has no Google keys yet. The README explains how to add them.')
+                  }
+                >
+                  {user.google_available && (
+                    <button
+                      type="button"
+                      className="parsed-action-pill"
+                      disabled={togglingCal}
+                      onClick={() => void handleConnectCalendar()}
+                    >
+                      {togglingCal ? t('Opening…') : t('Connect')}
+                    </button>
+                  )}
+                </Row>
+              )}
               <Row
                 label={t('GitHub token')}
                 hint={t('Only for commits of private repositories.')}
                 value={user.has_github_token ? t('Saved') : t('Add')}
                 onClick={() => edit({ kind: 'github' })}
               />
+              </Sheet>
+            )}
+
+            {section === 'account' && (
+              <Sheet id="account" copy={t('Everything you write here is yours to take along.')}>
+              <Row
+                label={t('Name')}
+                value={user.first_name || t('Add')}
+                onClick={() => edit({ kind: 'name' })}
+              />
+              <Row label={t('Email')} value={user.email} onClick={() => edit({ kind: 'email' })} />
               <Row label={t('Your data')} hint={t('All days and projects as Markdown and JSON.')}>
                 <a className="parsed-action-pill" href="/api/settings/export/" download>
                   {t('Download')}
@@ -523,8 +636,6 @@ export default function SettingsPage({
                   {changingSamples ? t('Working…') : hasSamples ? t('Remove') : t('Add')}
                 </button>
               </Row>
-            </Section>
-
             <div className="settings-leave">
               <button type="button" className="btn-secondary-outline" onClick={() => void onLogout()}>
                 {t('Sign out')}
@@ -533,6 +644,8 @@ export default function SettingsPage({
                 {t('Delete account')}
               </button>
             </div>
+              </Sheet>
+            )}
           </main>
         )}
       </div>
@@ -655,13 +768,34 @@ export default function SettingsPage({
   )
 }
 
-function Section({ title, copy, children }: { title: string; copy?: string; children: ReactNode }) {
+function Sheet({ id, copy, children }: { id: SectionId; copy: string; children: ReactNode }) {
+  const title = SECTIONS.find((section) => section.id === id)!.title
   return (
-    <section>
-      <h2 className="settings-section__title">{title}</h2>
-      {copy && <p className="settings-section__copy">{copy}</p>}
-      <div className="settings-list">{children}</div>
+    <section className={`settings-sheet settings-sheet--${id}`} aria-labelledby="settings-section">
+      <h2 id="settings-section" className="settings-sheet__title">
+        {t(title)}
+      </h2>
+      <p className="settings-sheet__copy">{copy}</p>
+      {children}
     </section>
+  )
+}
+
+/** All samples lie on one another, so the paper has the height of the longest one. */
+function StyleSample({ tone }: { tone: Tone }) {
+  return (
+    <div className="style-sample">
+      {(Object.keys(SAMPLES) as Tone[]).map((style) => (
+        <div key={style} className={style === tone ? 'is-shown' : ''} aria-hidden={style !== tone}>
+          {SAMPLES[style].map(({ title, text }) => (
+            <div key={text}>
+              {title && <p className="style-sample__title">{t(title)}</p>}
+              <p>{t(text)}</p>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -669,17 +803,14 @@ interface RowProps {
   label: string
   hint?: string
   value?: string
-  dot?: PillarTheme
-  quiet?: boolean
   /** With it the whole row is one button. */
   onClick?: () => void
   children?: ReactNode
 }
 
-function Row({ label, hint, value, dot, quiet = false, onClick, children }: RowProps) {
+function Row({ label, hint, value, onClick, children }: RowProps) {
   const content = (
     <>
-      {dot && <span className={`theme-dot theme-dot--${dot}`} aria-hidden="true" />}
       <span className="settings-row__label">
         {label}
         {hint && <span className="settings-row__hint">{hint}</span>}
@@ -689,11 +820,7 @@ function Row({ label, hint, value, dot, quiet = false, onClick, children }: RowP
     </>
   )
   return onClick ? (
-    <button
-      type="button"
-      className={`settings-row ${quiet ? 'settings-row--quiet' : ''}`}
-      onClick={onClick}
-    >
+    <button type="button" className="settings-row" onClick={onClick}>
       {content}
     </button>
   ) : (

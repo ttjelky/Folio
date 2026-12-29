@@ -576,8 +576,10 @@ class FolioJournalApiTests(TestCase):
 
 @override_settings(GOOGLE_CLIENT_ID="client", GOOGLE_CLIENT_SECRET="secret")
 class GoogleSignInTests(TestCase):
-    def _finish(self, claims, scope="openid https://www.googleapis.com/auth/calendar.app.created"):
-        start = self.client.post("/api/auth/google/start/", {"next": "/app/settings"}, content_type="application/json")
+    def _finish(
+        self, claims, scope="openid https://www.googleapis.com/auth/calendar.app.created", next_path="/app/settings"
+    ):
+        start = self.client.post("/api/auth/google/start/", {"next": next_path}, content_type="application/json")
         self.assertIn("accounts.google.com", start.json()["auth_url"])
         state = self.client.session["google_oauth"]["state"]
         payload = base64.urlsafe_b64encode(json.dumps({"aud": "client", **claims}).encode()).decode().rstrip("=")
@@ -609,6 +611,9 @@ class GoogleSignInTests(TestCase):
         self.assertTrue(res.url.endswith("/app/settings?google=connected"))
         user.refresh_from_db()
         self.assertEqual((user.google_connected_email, user.google_refresh_token), ("other@gmail.com", "r"))
+
+        res = self._finish({"sub": "3", "email": "other@gmail.com"}, next_path="/app/settings?section=connections")
+        self.assertTrue(res.url.endswith("/app/settings?section=connections&google=connected"))
 
     def test_wrong_state_and_missing_setup_are_refused(self):
         self.client.post("/api/auth/google/start/", {}, content_type="application/json")
