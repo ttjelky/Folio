@@ -77,10 +77,18 @@ def day_notes_view(request):
     return Response(DayNoteSerializer(note).data, status=status.HTTP_201_CREATED)
 
 
-@api_view(["DELETE"])
+@api_view(["PATCH", "DELETE"])
 @permission_classes([IsAuthenticated])
 def day_note_view(request, pk: int):
-    get_object_or_404(DayNote, pk=pk, user=request.user).delete()
+    note = get_object_or_404(DayNote, pk=pk, user=request.user)
+    if request.method == "PATCH":
+        text = str(request.data.get("text", "")).strip()
+        if not text:
+            return Response({"detail": tr("Write something first.")}, status=status.HTTP_400_BAD_REQUEST)
+        note.text = text
+        note.save(update_fields=["text"])
+        return Response(DayNoteSerializer(note).data)
+    note.delete()
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 

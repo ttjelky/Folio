@@ -55,6 +55,8 @@ from journal.services.scoring import (
     week_rollup,
     without_photos,
 )
+from journal.services.stopping import claim_answer, stop_request
+from journal.services.undo import UndoError, forget_event, keep_day, keep_project, keep_update, undo
 
 
 def _parse_iso_date(raw: Any) -> date:
@@ -346,6 +348,7 @@ def parse_daily_dump_view(request):
     ) or ensure_default_pillars(request.user)
 
     synthesized = synthesize_daily_dump(request.user, raw_dump, pillars)
+    claim_answer(request)
 
     with transaction.atomic():
         daily_log, _ = DailyLog.objects.update_or_create(
@@ -663,6 +666,7 @@ def log_detail_view(request, pk: int):
 
     if request.method == "DELETE":
         event_id = daily_log.google_event_id
+        undo_token = keep_day(daily_log)
         daily_log.delete()
         recalculate_user_logs(request.user)
         sync_error = ""
@@ -671,9 +675,10 @@ def log_detail_view(request, pk: int):
         except google.GoogleError as exc:
             sync_error = tr("{error} Its event is still in Google Calendar.", error=exc)
         else:
+            forget_event(request.user, undo_token)
             if request.user.auto_sync_calendar:
                 sync_outdated_events(request.user)
-        return Response({"sync_error": sync_error})
+        return Response({"sync_error": sync_error, "undo": undo_token})
 
     # The notes of a hand-written day are the words of its article, until the user gives it other notes.
     is_rewritten = "article_blocks" in request.data or "article_markdown" in request.data
@@ -734,6 +739,7 @@ def regenerate_log_view(request, pk: int):
     ) or ensure_default_pillars(request.user)
     listed = list(daily_log.items.filter(is_edited=True).values_list("title", flat=True))
     synthesized = synthesize_daily_dump(request.user, source_text, pillars, listed)
+    claim_answer(request)
 
     with transaction.atomic():
         daily_log.before_regenerate = remember_day(daily_log)
@@ -802,6 +808,7 @@ def append_to_log_view(request, pk: int):
     # LLM calls stay outside the transaction.
     added = synthesize_daily_dump(request.user, addition, pillars)
     rewritten = None if is_manual else synthesize_daily_dump(request.user, full_text, pillars)
+    claim_answer(request)
 
     with transaction.atomic():
         daily_log.raw_brain_dump = full_text
@@ -1143,8 +1150,9 @@ def project_detail_view(request, pk: int):
     if request.method == "GET":
         return Response(ProjectSerializer(project).data)
     if request.method == "DELETE":
+        undo_token = keep_project(project)
         project.delete()
-        return Response(status=status.HTTP_204_NO_CONTENT)
+        return Response({"undo": undo_token})
 
     serializer = ProjectSerializer(project, data=request.data, partial=True)
     serializer.is_valid(raise_exception=True)
@@ -1251,6 +1259,7 @@ def project_changelogs_view(request, pk: int):
             title = tr("Release {version}", version=version_or_tag)
         if not sections and content_markdown:
             sections = _markdown_to_sections(content_markdown)
+    claim_answer(request)
 
     with transaction.atomic():
         changelog = ProjectChangelog.objects.create(
@@ -1291,9 +1300,10 @@ def project_changelog_detail_view(request, pk: int, changelog_id: int):
     changelog = get_object_or_404(ProjectChangelog, pk=changelog_id, project=project)
 
     if request.method == "DELETE":
+        undo_token = keep_update(changelog)
         changelog.delete()
         _refresh_latest_version(project)
-        return Response(ProjectSerializer(project).data)
+        return Response({"project": ProjectSerializer(project).data, "undo": undo_token})
 
     limits = {"version_or_tag": 32, "title": 200}
     for field in ("version_or_tag", "title", "summary", "raw_input", "content_markdown"):
@@ -1324,6 +1334,60 @@ def project_changelog_detail_view(request, pk: int, changelog_id: int):
             "project": ProjectSerializer(project).data,
         }
     )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def restructure_changelog_view(request, pk: int, changelog_id: int):
+    """Another try for an update whose notes the AI could not structure. Without an answer it stays as it is."""
+    project = get_object_or_404(Project, pk=pk, user=request.user)
+    changelog = get_object_or_404(ProjectChangelog, pk=changelog_id, project=project)
+    structured = None
+    if changelog.raw_input and changelog.synthesis_source == BUILTIN:
+        structured = synthesize_project_changelog(
+            request.user, project.name, changelog.raw_input, changelog.version_or_tag
+        )
+    if structured and structured["source"] != BUILTIN:
+        changelog.title = structured["title"][:200]
+        changelog.summary = structured["summary"]
+        changelog.sections = structured["sections"]
+        changelog.content_markdown = structured["content_markdown"]
+        changelog.synthesis_source = structured["source"]
+        changelog.save()
+    return Response(
+        {
+            "changelog": ProjectChangelogSerializer(changelog).data,
+            "project": ProjectSerializer(project).data,
+            "notice": structured["notice"] if structured else "",
+        }
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def stop_view(request):
+    """Stops an AI request of this user, unless its answer is saved already."""
+    return Response({"stopped": stop_request(request.user, request.data.get("request_id"))})
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def undo_view(request):
+    """Brings back a day, project or update that was deleted a moment ago."""
+    try:
+        restored = undo(request.user, str(request.data.get("token", "")))
+    except UndoError as exc:
+        return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
+    if restored["kind"] == "update":
+        _refresh_latest_version(Project.objects.get(pk=restored["project_id"]))
+    if restored["kind"] == "day" and request.user.auto_sync_calendar and request.user.google_calendar_connected:
+        try:
+            if restored["had_event"]:
+                sync_daily_log(DailyLog.objects.select_related("user").get(pk=restored["id"]))
+        except google.GoogleError:
+            pass  # The day is back; its page offers to sync it.
+        sync_outdated_events(request.user)
+    return Response({key: restored[key] for key in ("kind", "id")})
 
 
 # ==============================================================================

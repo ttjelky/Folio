@@ -183,7 +183,7 @@ function land(sheet: HTMLElement, row: HTMLElement, { text, box, look }: Takeoff
     field.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay: 170, fill: 'backwards' })
   }
   place.animate([{ opacity: 0 }, { opacity: 0 }], { id: 'row', duration: FLIGHT })
-  for (const node of row.querySelectorAll('time, button')) {
+  for (const node of row.querySelectorAll('time, .day-notes__remove')) {
     node.animate([{ opacity: 0 }, { opacity: 1 }], {
       id: 'row',
       duration: 200,

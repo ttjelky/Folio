@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 're
 
 import { toast, toastError } from '../lib/feedback'
 import { many, t } from '../lib/i18n'
-import { readPhoto } from '../lib/photos'
+import { imagesOf, pastedImages, readPhoto } from '../lib/photos'
 import { PhotoViewer, type ViewedPhoto } from './PhotoViewer'
 
 const MAX_PHOTOS = 4
@@ -10,10 +10,6 @@ const MAX_PHOTOS = 4
 /** A photo is either a saved one (its id) or a new one (a data URL). */
 function photoSrc(photo: string): string {
   return photo.startsWith('data:') ? photo : `/api/photos/${photo}/`
-}
-
-function imagesOf(data: DataTransfer | null): File[] {
-  return [...(data?.files ?? [])].filter((file) => file.type.startsWith('image/'))
 }
 
 interface PhotoAreaProps {
@@ -118,9 +114,8 @@ export function PhotoArea({ photos, onChange, className = '', children }: PhotoA
         if (files.length) void add(files)
       }}
       onPaste={(e) => {
-        const files = imagesOf(e.clipboardData)
-        // Text copied from an office app brings its picture along; the text is what was meant.
-        if (files.length === 0 || e.clipboardData.types.includes('text/plain')) return
+        const files = pastedImages(e.clipboardData)
+        if (files.length === 0) return
         e.preventDefault()
         void add(files)
       }}

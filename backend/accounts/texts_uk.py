@@ -130,6 +130,11 @@ TEXTS: dict[str, str] = {
     "Yesterday": "Учора",
     "{n}d ago": "{n} дн. тому",
     "{n}w ago": "{n} тиж. тому",
+    # stop and undo
+    "Stopped. Nothing was changed.": "Зупинено. Нічого не змінилося.",
+    "It is too late to undo this.": "Скасувати це вже не можна.",
+    "This day already has another entry, so the deleted one cannot come back.": "Цей день уже має інший запис, тож видалений повернути не можна.",
+    "The project of this update is gone.": "Проєкту цього оновлення вже немає.",
     # backup
     "Accomplished": "Зроблено",
     "Notes": "Нотатки",

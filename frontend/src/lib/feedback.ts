@@ -1,10 +1,15 @@
 import type { ReactNode } from 'react'
 
+export interface ToastAction {
+  label: string
+  onClick: () => void
+}
+
 export interface ToastMessage {
   id: number
   text: string
   tone: 'done' | 'info' | 'error'
-  action?: { label: string; onClick: () => void }
+  actions: ToastAction[]
 }
 
 export interface ConfirmRequest {
@@ -50,14 +55,16 @@ export function dismissToast(id: number) {
 export function toast(
   text: string,
   tone: ToastMessage['tone'] = 'done',
-  action?: ToastMessage['action'],
-) {
+  action: ToastAction | ToastAction[] = [],
+): number {
   const others = state.toasts.filter((item) => item.text !== text)
-  setState({ toasts: [...others, { id: nextId++, text, tone, action }].slice(-3) })
+  const id = nextId++
+  setState({ toasts: [...others, { id, text, tone, actions: [action].flat() }].slice(-3) })
+  return id
 }
 
-export function toastError(err: unknown, fallback: string) {
-  toast(err instanceof Error && err.message ? err.message : fallback, 'error')
+export function toastError(err: unknown, fallback: string, action?: ToastAction): number {
+  return toast(err instanceof Error && err.message ? err.message : fallback, 'error', action)
 }
 
 /** Shows Folio's own confirmation dialog; resolves to false when it is dismissed. */

@@ -54,11 +54,16 @@ function Toast({ item }: { item: ToastMessage }) {
   const [paused, setPaused] = useState(false)
   const [leaving, setLeaving] = useState(false)
 
+  // On a phone the buttons then get a line of their own.
+  const isWide = item.actions.length > 1 || (item.actions.length === 1 && item.text.length > 26)
+
   useEffect(() => {
     if (paused || leaving) return
-    const timer = window.setTimeout(() => setLeaving(true), item.tone === 'error' ? 9000 : 5000)
+    // A button needs time to be noticed.
+    const isLong = item.tone === 'error' || item.actions.length > 0
+    const timer = window.setTimeout(() => setLeaving(true), isLong ? 9000 : 5000)
     return () => window.clearTimeout(timer)
-  }, [paused, leaving, item.tone])
+  }, [paused, leaving, item])
 
   useEffect(() => {
     if (!leaving) return
@@ -68,7 +73,7 @@ function Toast({ item }: { item: ToastMessage }) {
 
   return (
     <div
-      className={`toast toast--${item.tone} ${leaving ? 'is-leaving' : ''}`}
+      className={`toast toast--${item.tone} ${isWide ? 'is-wide' : ''} ${leaving ? 'is-leaving' : ''}`}
       role={item.tone === 'error' ? 'alert' : undefined}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
@@ -77,18 +82,19 @@ function Toast({ item }: { item: ToastMessage }) {
     >
       <span className="toast__dot" aria-hidden="true" />
       <p className="toast__text">{item.text}</p>
-      {item.action && (
+      {item.actions.map((action) => (
         <button
+          key={action.label}
           type="button"
           className="toast__action"
           onClick={() => {
-            item.action?.onClick()
+            action.onClick()
             setLeaving(true)
           }}
         >
-          {item.action.label}
+          {action.label}
         </button>
-      )}
+      ))}
       <button
         type="button"
         className="toast__close"

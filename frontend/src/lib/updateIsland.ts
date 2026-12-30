@@ -42,6 +42,10 @@ export interface PublishStory<T> {
   find: (answer: T) => HTMLElement | null
   /** Must bring the form back before it returns. */
   onFail: () => void
+  /** The user has stopped it: the sheet just opens again. */
+  isStopped: (error: unknown) => boolean
+  /** The pill gets a Stop button for as long as it waits. */
+  onStop?: () => void
 }
 
 export interface PublishShow<T> {
@@ -139,6 +143,7 @@ class PublishScene {
     if (this.clock.stopped) return
     this.clock.stop()
     this.#listening.abort()
+    this.#label.close()
     this.#under.remove()
     this.#over.remove()
     for (const node of this.#touched) {
@@ -212,8 +217,9 @@ class PublishScene {
 
   /* ---------- 1. The sheet becomes a pill ---------- */
 
-  async fold(words: string) {
+  async fold(words: string, onStop?: () => void) {
     const pill = this.#pill
+    if (onStop) this.#label.offerStop(onStop)
     const sheet = this.#take(this.#sheet)
     const submit = this.#part('.proj-structure-cta')
     pill.drain = this.#at(submit)
@@ -510,7 +516,7 @@ export function showPublish<T>(stage: HTMLElement, story: PublishStory<T>): Publ
   stage.addEventListener('pointerdown', () => placed && skip(), { signal, capture: true })
 
   const run = async () => {
-    const folded = play((s) => s.fold(story.words))
+    const folded = play((s) => s.fold(story.words, story.onStop))
     const patience = window.setTimeout(() => void play(async (s) => s.comfort()), PATIENCE_MS)
     let answer: T
     try {
@@ -518,7 +524,7 @@ export function showPublish<T>(stage: HTMLElement, story: PublishStory<T>): Publ
     } catch (error) {
       window.clearTimeout(patience)
       await folded
-      await play((s) => s.tellFailure())
+      if (!story.isStopped(error)) await play((s) => s.tellFailure())
       let reported = false
       const report = () => {
         if (!reported) story.onFail()

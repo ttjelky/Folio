@@ -38,8 +38,11 @@ from .views import (
     projects_order_view,
     regenerate_log_view,
     restore_log_view,
+    restructure_changelog_view,
     settings_view,
+    stop_view,
     sync_log_to_calendar_view,
+    undo_view,
 )
 
 urlpatterns = [
@@ -82,10 +85,18 @@ urlpatterns = [
         project_changelog_detail_view,
         name="project-changelog-detail",
     ),
+    path(
+        "projects/<int:pk>/changelogs/<int:changelog_id>/restructure/",
+        restructure_changelog_view,
+        name="project-changelog-restructure",
+    ),
     path("projects/<int:pk>/commits/", project_commits_view, name="project-commits"),
     path("projects/<int:pk>/share/", project_share_view, name="project-share"),
     path("public/projects/<str:token>/", public_project_view, name="public-project"),
     path("photos/<uuid:photo_id>/", changelog_photo_view, name="changelog-photo"),
+    # Taking back
+    path("stop/", stop_view, name="stop"),
+    path("undo/", undo_view, name="undo"),
     # Settings
     path("settings/export/", export_view, name="settings-export"),
     path("settings/import/", import_view, name="settings-import"),

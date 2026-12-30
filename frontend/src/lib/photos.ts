@@ -14,6 +14,16 @@ export function resolvePhotoSrc(imageUrl?: string): string {
   return (PHOTO_GALLERY.find((photo) => photo.key === imageUrl) ?? PHOTO_GALLERY[0]).src
 }
 
+/** The pictures among what is dropped or pasted. */
+export function imagesOf(data: DataTransfer | null): File[] {
+  return [...(data?.files ?? [])].filter((file) => file.type.startsWith('image/'))
+}
+
+/** Text copied from an office app brings its picture along; the text is what was meant. */
+export function pastedImages(data: DataTransfer): File[] {
+  return data.types.includes('text/plain') ? [] : imagesOf(data)
+}
+
 const MAX_SIDE = 1600
 
 /** Shrinks a picked photo so that an article with several of them still fits in one request. */

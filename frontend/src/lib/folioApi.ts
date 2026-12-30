@@ -3,6 +3,7 @@ import { browserTimezone } from './dates'
 import { forgetDays } from './dayMemory'
 import { t } from './i18n'
 import type { Comparison, DayComparison } from './score'
+import type { Stop } from './stoppable'
 
 export type PillarTheme = 'eng' | 'study' | 'health' | 'lavender' | 'sun'
 export type DayType = 'normal' | 'rest' | 'sick'
@@ -491,8 +492,12 @@ export async function parseBrainDump(input: {
   overwrite?: boolean
   /** Quick notes that are in the text now and can go. */
   note_ids?: number[]
-}): Promise<{ log: DailyLog; notice: string }> {
-  return apiRequest('/api/logs/parse/', { method: 'POST', body: input })
+}, stop?: Stop): Promise<{ log: DailyLog; notice: string }> {
+  return apiRequest('/api/logs/parse/', {
+    method: 'POST',
+    body: { ...input, request_id: stop?.id },
+    signal: stop?.signal,
+  })
 }
 
 export async function fetchLogByDate(
@@ -562,18 +567,34 @@ export async function updateDailyLog(
   return apiRequest(`/api/logs/${id}/`, { method: 'PATCH', body: input })
 }
 
-/** The text of `sync_error` is empty when the event is gone from Google Calendar too. */
-export async function deleteDailyLog(id: number): Promise<{ sync_error: string }> {
+/** True when the request was stopped before its answer was saved. */
+export async function stopRequest(id: string): Promise<boolean> {
+  const { stopped } = await apiRequest<{ stopped: boolean }>('/api/stop/', { method: 'POST', body: { request_id: id } })
+  return stopped
+}
+
+/** Brings back a day, project or update that was deleted within the last minutes. */
+export async function undoDelete(token: string): Promise<{ kind: 'day' | 'project' | 'update'; id: number }> {
+  return apiRequest('/api/undo/', { method: 'POST', body: { token } })
+}
+
+/**
+ * The text of `sync_error` is empty when the event is gone from Google Calendar too; `undo` is for
+ * `undoDelete`.
+ */
+export async function deleteDailyLog(id: number): Promise<{ sync_error: string; undo: string }> {
   return apiRequest(`/api/logs/${id}/`, { method: 'DELETE' })
 }
 
 export async function regenerateDailyLog(
   id: number,
-  rawBrainDump?: string,
+  rawBrainDump: string,
+  stop: Stop,
 ): Promise<DailyLog & { notice: string }> {
   return apiRequest(`/api/logs/${id}/regenerate/`, {
     method: 'POST',
-    body: rawBrainDump ? { raw_brain_dump: rawBrainDump } : {},
+    body: { raw_brain_dump: rawBrainDump, request_id: stop.id },
+    signal: stop.signal,
   })
 }
 
@@ -586,6 +607,10 @@ export async function keepDayNote(date: string, text: string): Promise<DayNote> 
   return apiRequest('/api/notes/', { method: 'POST', body: { date, text } })
 }
 
+export async function updateDayNote(id: number, text: string): Promise<DayNote> {
+  return apiRequest(`/api/notes/${id}/`, { method: 'PATCH', body: { text } })
+}
+
 export async function deleteDayNote(id: number): Promise<void> {
   return apiRequest(`/api/notes/${id}/`, { method: 'DELETE' })
 }
@@ -595,8 +620,13 @@ export async function appendToDailyLog(
   id: number,
   text: string,
   noteIds: number[] = [],
+  stop?: Stop,
 ): Promise<DailyLog & { notice: string }> {
-  return apiRequest(`/api/logs/${id}/append/`, { method: 'POST', body: { text, note_ids: noteIds } })
+  return apiRequest(`/api/logs/${id}/append/`, {
+    method: 'POST',
+    body: { text, note_ids: noteIds, request_id: stop?.id },
+    signal: stop?.signal,
+  })
 }
 
 export async function syncLogToCalendar(id: number): Promise<{ log: DailyLog; user: FolioUser }> {
@@ -635,21 +665,21 @@ export async function deleteChecklistItem(logId: number, itemId: number): Promis
   return apiRequest(`/api/logs/${logId}/items/${itemId}/`, { method: 'DELETE' })
 }
 
-export async function extractItemsPreview(text: string): Promise<{
+export async function extractItemsPreview(text: string, signal?: AbortSignal): Promise<{
   suggested_title: string
   items: ChecklistItem[]
   notice: string
 }> {
-  return apiRequest('/api/logs/extract-items/', { method: 'POST', body: { text } })
+  return apiRequest('/api/logs/extract-items/', { method: 'POST', body: { text }, signal })
 }
 
-export async function polishManualArticle(text: string): Promise<{
+export async function polishManualArticle(text: string, signal?: AbortSignal): Promise<{
   day_title: string
   lead_subtitle: string
   article_blocks: ArticleBlock[]
   article_markdown: string
 }> {
-  return apiRequest('/api/logs/polish/', { method: 'POST', body: { text } })
+  return apiRequest('/api/logs/polish/', { method: 'POST', body: { text }, signal })
 }
 
 export async function fetchLogsArchive(
@@ -764,7 +794,7 @@ export async function saveProjectOrder(ids: number[]): Promise<void> {
   return apiRequest('/api/projects/order/', { method: 'PUT', body: { ids } })
 }
 
-export async function deleteProject(id: number): Promise<void> {
+export async function deleteProject(id: number): Promise<{ undo: string }> {
   return apiRequest(`/api/projects/${id}/`, { method: 'DELETE' })
 }
 
@@ -810,8 +840,16 @@ export async function updateProjectChangelog(
 export async function deleteProjectChangelog(
   projectId: number,
   changelogId: number,
-): Promise<Project> {
+): Promise<{ project: Project; undo: string }> {
   return apiRequest(`/api/projects/${projectId}/changelogs/${changelogId}/`, { method: 'DELETE' })
+}
+
+/** Another try for an update that the AI could not structure when it was published. */
+export async function restructureProjectChangelog(
+  projectId: number,
+  changelogId: number,
+): Promise<ProjectChangelogResponse> {
+  return apiRequest(`/api/projects/${projectId}/changelogs/${changelogId}/restructure/`, { method: 'POST' })
 }
 
 export interface ProjectChangelogResponse { changelog: ProjectChangelog; project: Project; notice: string }
@@ -833,10 +871,12 @@ export async function createProjectChangelog(
     /** The newest commit this update tells about. */
     github_sha?: string
   },
+  stop: Stop,
 ): Promise<ProjectChangelogResponse> {
   return apiRequest(`/api/projects/${projectId}/changelogs/`, {
     method: 'POST',
-    body: input,
+    body: { ...input, request_id: stop.id },
+    signal: stop.signal,
   })
 }
 

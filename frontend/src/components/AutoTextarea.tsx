@@ -18,6 +18,7 @@ export function AutoTextarea({
   rows = 1,
   className = '',
   style,
+  onKeyDown,
   ...rest
 }: AutoTextareaProps) {
   const ref = useRef<HTMLTextAreaElement | null>(null)
@@ -45,6 +46,8 @@ export function AutoTextarea({
       value={value}
       onChange={(e) => onValue(oneLine ? e.target.value.replace(/\s*\n\s*/g, ' ') : e.target.value)}
       onKeyDown={(e) => {
+        onKeyDown?.(e)
+        if (e.defaultPrevented) return
         if (!oneLine || e.key !== 'Enter' || e.nativeEvent.isComposing) return
         e.preventDefault()
         e.currentTarget.form?.requestSubmit()

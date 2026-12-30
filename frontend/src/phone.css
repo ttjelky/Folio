@@ -26,6 +26,28 @@
     font-size: 12px;
   }
 
+  /* Not under the navigation. */
+  .slash-list {
+    scroll-margin-bottom: 96px;
+  }
+
+  .toast.is-wide {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .toast.is-wide .toast__text {
+    flex: 1 1 calc(100% - 80px);
+  }
+
+  .toast.is-wide .toast__action {
+    order: 1;
+  }
+
+  .toast.is-wide .toast__action:nth-of-type(1) {
+    margin-left: 18px;
+  }
+
   /* ---------- Dump ---------- */
 
   /* Behind a filled day the desk is only cut-off pieces under the cards and the nav. */
@@ -52,6 +74,11 @@
     padding-inline: 4px;
   }
 
+  /* With text in the field "Keep" joins the row, and the long words have to give way. */
+  .hero-studio-center .dump-composer-card:not(:has(.dump-composer-textarea:placeholder-shown)) .write-label {
+    display: none;
+  }
+
   .hero-studio-center .dump-composer-toolbar,
   .hero-studio-center .dump-composer-left,
   .hero-studio-center .dump-composer-right {
@@ -60,7 +87,8 @@
 
   /* iOS zooms into a field with smaller text; the mirror measures the same text. */
   .dump-composer-textarea,
-  .caret-mirror {
+  .caret-mirror,
+  .spoken-layer > div {
     font-size: 16px;
   }
 

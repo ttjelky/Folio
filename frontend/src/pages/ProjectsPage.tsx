@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 
 import { ActionMenu } from '../components/ActionMenu'
@@ -14,6 +14,7 @@ import type { FolioUser } from '../lib/authApi'
 import { dayOf, formatDate } from '../lib/dates'
 import { useDragSort } from '../lib/dragSort'
 import { loadProjectDraft, saveProjectDraft } from '../lib/draftStore'
+import { undoAction, useRestored } from '../lib/entries'
 import { askConfirm, toast, toastError } from '../lib/feedback'
 import {
   createProject,
@@ -23,6 +24,7 @@ import {
   fetchProjectCommits,
   fetchProjects,
   loadDemoNotebook,
+  restructureProjectChangelog,
   saveProjectOrder,
   updateProject,
   updateProjectChangelog,
@@ -34,7 +36,9 @@ import {
   type ProjectChangelogResponse,
 } from '../lib/folioApi'
 import { many, t, type Text } from '../lib/i18n'
+import { Stopped, stoppable, useStopKey, type Stoppable } from '../lib/stoppable'
 import { showPublish, type PublishShow } from '../lib/updateIsland'
+import { useRetry } from '../lib/useRetry'
 import { CHANGELOG_TAGS, translateTags } from '../lib/changelogTags'
 
 const STATUS_LABELS: Record<Project['status'], Text> = {
@@ -204,6 +208,29 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
     }
   }, [userId, drafts])
 
+  useRestored((id) => {
+    fetchProjects()
+      .then(({ projects: found }) => {
+        setProjects(found)
+        if (found.some((p) => p.id === id && !projects.some((known) => known.id === id))) setSelectedProjectId(id)
+      })
+      .catch((err) => toastError(err, t('Please try again.')))
+  })
+
+  /** The update that is on its way, and the last one the AI could not structure. */
+  const askingRef = useRef<Stoppable<unknown> | null>(null)
+  const stopAsking = useCallback(() => askingRef.current?.stop(), [])
+  const plainRef = useRef<{ projectId: number; id: number } | null>(null)
+  const triedAsDraft = useRef(false)
+  const { failed, withoutAi } = useRetry({
+    publish: () => void handlePublishChangelog(triedAsDraft.current),
+    structure: () => void handleStructureAgain(),
+  })
+  const showNotice = (res: ProjectChangelogResponse, projectId: number) => {
+    plainRef.current = { projectId, id: res.changelog.id }
+    withoutAi(res.notice, 'structure', () => onNavigate('/app/settings?section=articles'))
+  }
+
   const handleSelectProject = (project: Project) => setSelectedProjectId(project.id)
 
   const replaceProject = (updated: Project) => {
@@ -294,25 +321,34 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
       title: t('Delete “{name}”?', { name: project.name }),
       body:
         count === 0
-          ? t('The project will be deleted. This cannot be undone.')
+          ? t('The project will be deleted.')
           : many(
               count,
-              'The project and its update will be deleted. This cannot be undone.',
-              'The project and all {n} of its updates will be deleted. This cannot be undone.',
+              'The project and its update will be deleted.',
+              'The project and all {n} of its updates will be deleted.',
             ),
       confirmLabel: t('Delete project'),
       danger: true,
     })
     if (!confirmed) return
     try {
-      await deleteProject(project.id)
+      const { undo } = await deleteProject(project.id)
+      const unsent = drafts[project.id] ?? { ...EMPTY_DRAFT, ...loadProjectDraft<UpdateDraft>(userId, project.id) }
       setDrafts((all) => ({ ...all, [project.id]: EMPTY_DRAFT }))
       const rest = projects.filter((p) => p.id !== project.id)
       setProjects(rest)
       if (project.id === activeProject?.id) {
         setSelectedProjectId(rest[0]?.id ?? null)
       }
-      toast(t('Project deleted.'))
+      toast(
+        t('Project deleted.'),
+        'info',
+        undoAction(undo, () => {
+          const { photos: _tooLarge, ...words } = unsent
+          saveProjectDraft(userId, project.id, words)
+          setDrafts((all) => ({ ...all, [project.id]: unsent }))
+        }),
+      )
     } catch (err) {
       toastError(err, t('Unable to delete this project.'))
     }
@@ -371,20 +407,11 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
 
   const handleDeleteUpdate = async (changelog: ProjectChangelog) => {
     if (!activeProject) return
-    const confirmed = await askConfirm({
-      title: t('Delete this update?'),
-      body: t('{version} “{title}” will be deleted. This cannot be undone.', {
-        version: changelog.version_or_tag,
-        title: changelog.title,
-      }),
-      confirmLabel: t('Delete update'),
-      danger: true,
-    })
-    if (!confirmed) return
+    // Without a question: "Undo" brings it back.
     try {
-      const project = await deleteProjectChangelog(activeProject.id, changelog.id)
+      const { project, undo } = await deleteProjectChangelog(activeProject.id, changelog.id)
       replaceProject(project)
-      toast(t('Update deleted.'))
+      toast(t('Update deleted.'), 'info', undoAction(undo))
     } catch (err) {
       toastError(err, t('Unable to delete this update.'))
     }
@@ -446,6 +473,10 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
     )
   }
 
+  // Your own text is saved at once: there is nothing to wait for.
+  const canStop = authoringMode === 'ai_dump'
+  useStopKey(submittingUpdate && canStop, stopAsking)
+
   const handlePublishChangelog = async (isDraft: boolean) => {
     if (!activeProject || submittingUpdate || !stageRef.current) return
     const projectId = activeProject.id
@@ -456,7 +487,7 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
       return isDraft ? t('Saved draft {version}.', { version }) : t('Published {version}.', { version })
     }
 
-    const request = createProjectChangelog(projectId, {
+    const input = {
       authoring_mode: authoringMode,
       version_or_tag: versionInput.trim() || activeProject.next_version_suggestion,
       raw_input: authoringMode === 'ai_dump' ? rawDumpNotes.trim() : '',
@@ -467,17 +498,22 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
       photos,
       github_sha: shownCommits?.find((commit) => composerLines.has(commit.subject))?.sha,
       item_ids: waitingItems.filter((item) => !unusedItems.includes(item)).map((item) => item.id),
-    }).then((res) => {
-      // At once, or leaving the page during the scene would bring the published notes back.
-      if (isUntouched(draftsRef.current)) saveProjectDraft(userId, projectId, { ...EMPTY_DRAFT })
-      return res
-    })
+    }
+    const asked = stoppable((stop) =>
+      createProjectChangelog(projectId, input, stop).then((res) => {
+        // At once, or leaving the page during the scene would bring the published notes back.
+        if (isUntouched(draftsRef.current)) saveProjectDraft(userId, projectId, { ...EMPTY_DRAFT })
+        return res
+      }),
+    )
+    askingRef.current = asked
+    triedAsDraft.current = isDraft
 
     // The scene of the update before may still be settling.
     showRef.current?.skip()
     const show = showPublish(stageRef.current, {
       words: composerText.replace(/\s+/g, ' ').trim() || manualTitle.trim(),
-      answer: request,
+      answer: asked.answer,
       summary,
       onAnswer: (res) =>
         flushSync(() => {
@@ -488,6 +524,8 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
       find: (res) =>
         stageRef.current?.querySelector<HTMLElement>(`[data-update-id="${res.changelog.id}"]`) ?? null,
       onFail: () => flushSync(() => setSubmittingUpdate(false)),
+      isStopped: (err) => err instanceof Stopped,
+      onStop: canStop ? asked.stop : undefined,
     })
     showRef.current = show
     setPublished('')
@@ -496,15 +534,25 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
     try {
       const { answer, told } = await show.result
       if (answer.notice) {
-        toast(answer.notice, 'info', {
-          label: t('AI settings'),
-          onClick: () => onNavigate('/app/settings?section=articles'),
-        })
+        showNotice(answer, projectId)
       } else if (told) {
         setPublished(summary(answer))
       } else {
         toast(summary(answer))
       }
+    } catch (err) {
+      if (!(err instanceof Stopped)) failed(err, t('Unable to save this update.'), 'publish')
+    }
+  }
+
+  const handleStructureAgain = async () => {
+    const plain = plainRef.current
+    if (!plain) return
+    try {
+      const res = await restructureProjectChangelog(plain.projectId, plain.id)
+      replaceProject(res.project)
+      if (res.notice) showNotice(res, plain.projectId)
+      else toast(t('The update is structured by the AI now.'))
     } catch (err) {
       toastError(err, t('Unable to save this update.'))
     }
@@ -864,12 +912,14 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
                               <button
                                 type="button"
                                 className="proj-structure-cta"
-                                disabled={submittingUpdate || composerIsEmpty}
-                                onClick={() => void handlePublishChangelog(false)}
+                                disabled={submittingUpdate ? !canStop : composerIsEmpty}
+                                onClick={() => (submittingUpdate ? stopAsking() : void handlePublishChangelog(false))}
                                 data-node-id="30:159"
                               >
                                 {submittingUpdate
-                                  ? t('Working…')
+                                  ? canStop
+                                    ? t('Stop')
+                                    : t('Working…')
                                   : authoringMode === 'ai_dump'
                                     ? t('Structure & publish')
                                     : t('Publish update')}

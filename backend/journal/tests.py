@@ -561,7 +561,7 @@ class FolioJournalApiTests(TestCase):
         self.assertEqual(res.json()["changelog"]["content_markdown"], "- ADDED: b")
         self.assertEqual(res.json()["project"]["latest_version"], "v0.2.0")
         self.assertEqual(self._patch(f"{url}{ids[0]}/", {"title": " "}).status_code, 400)
-        self.assertEqual(self.client.delete(f"{url}{ids[1]}/").json()["latest_version"], "v0.1.0")
+        self.assertEqual(self.client.delete(f"{url}{ids[1]}/").json()["project"]["latest_version"], "v0.1.0")
 
     def test_api_key_is_encrypted_in_the_database(self):
         self._patch("/api/settings/", {"llm_api_key": "secret-test-key"})

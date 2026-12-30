@@ -1010,12 +1010,12 @@ dialog::backdrop {
   color: var(--nav-sun-ink);
   font-size: 15px;
   line-height: 1.5;
-  /* Back again only after the bar has opened over it. */
-  transition: opacity 0.25s ease 0.35s;
+  transition: opacity 0.25s ease;
 }
 
-/* The scene of lib/dumpIsland.ts plays where the bar was, without a bar in front of the sheet. */
-.day-notes.is-busy {
+/* The scene of lib/dumpIsland.ts plays where the bar was, without a bar in front of the sheet.
+   The sheet comes back only when the bar has opened again. */
+.day-notes:is(.is-busy, :has(+ .dump-composer-card[data-island])) {
   opacity: 0;
   transition: opacity 0.16s ease;
 }
@@ -1044,9 +1044,30 @@ dialog::backdrop {
   font-variant-numeric: tabular-nums;
 }
 
-.day-notes li > span {
+/* The text stays where it is when it becomes a field: the padding is taken back by the margin. */
+.day-notes li .day-notes__text,
+.day-notes__edit {
+  box-sizing: border-box;
+  width: calc(100% + 16px);
+  margin: -3px -8px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 10px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   overflow-wrap: anywhere;
   white-space: pre-line;
+}
+
+.day-notes li .day-notes__text {
+  cursor: text;
+}
+
+.day-notes__edit {
+  display: block;
+  background: color-mix(in srgb, var(--nav-sun-ink) 9%, transparent);
+  outline: none;
 }
 
 .day-notes button {
@@ -1065,7 +1086,7 @@ dialog::backdrop {
   outline-offset: -2px;
 }
 
-.day-notes li button {
+.day-notes li .day-notes__remove {
   width: 28px;
   height: 28px;
   margin-top: -3px;
@@ -1135,6 +1156,11 @@ dialog::backdrop {
   animation: dump-caret-blink 1.06s step-end infinite;
 }
 
+/* After spoken words it glides along the line. */
+.dump-composer-caret.is-gliding {
+  transition: transform 0.22s cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
 @keyframes dump-caret-blink {
   50% {
     opacity: 0;
@@ -1142,17 +1168,54 @@ dialog::backdrop {
 }
 
 /* Same text metrics as the textarea, so the insertion point can be measured. */
-.caret-mirror {
+.caret-mirror,
+.spoken-layer > div {
   position: absolute;
   top: 0;
   left: 0;
-  visibility: hidden;
   pointer-events: none;
   white-space: pre-wrap;
   overflow-wrap: break-word;
   font-family: 'IBM Plex Mono', var(--font-mono);
   font-size: 15.5px;
   line-height: 1.58;
+}
+
+.caret-mirror {
+  visibility: hidden;
+}
+
+/* Spoken words appear one by one here, over the same text in the field (lib/spokenLayer.ts). */
+.spoken-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  color: var(--ink-primary);
+
+  & span {
+    transition: color 0.35s ease;
+  }
+
+  /* Heard, but the browser may still change it. */
+  & .is-open {
+    color: var(--ink-secondary);
+  }
+}
+
+/* Text that is scrolled away melts at the edge; both depths follow the scroll position. */
+.dump-composer-textarea,
+.spoken-layer {
+  mask-image: linear-gradient(
+    transparent,
+    #000 var(--fade-top, 0px),
+    #000 calc(100% - var(--fade-bottom, 0px)),
+    transparent
+  );
+}
+
+.dump-composer-textarea.is-spoken {
+  color: transparent;
 }
 
 .dump-composer-textarea {
@@ -1167,13 +1230,6 @@ dialog::backdrop {
   resize: none;
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
-  /* Text that is scrolled away melts at the edge; both depths follow the scroll position. */
-  mask-image: linear-gradient(
-    transparent,
-    #000 var(--fade-top, 0px),
-    #000 calc(100% - var(--fade-bottom, 0px)),
-    transparent
-  );
   font-family: 'IBM Plex Mono', var(--font-mono);
   font-size: 15.5px;
   line-height: 1.58;
@@ -1270,8 +1326,80 @@ dialog::backdrop {
   background: var(--bg-subtle);
 }
 
+.dump-icon-btn:disabled {
+  opacity: 0.45;
+}
+
 .dump-icon-btn.is-listening {
-  background: var(--pillar-study-bg);
+  background: var(--accent-sun);
+}
+
+/* Four bars instead of the microphone: low while it waits, lively while somebody speaks. */
+.voice-bars {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 16px;
+
+  & i {
+    width: 2.5px;
+    height: 100%;
+    border-radius: 2px;
+    background: var(--nav-sun-ink);
+    scale: 1 0.25;
+    transition: scale 0.2s ease;
+  }
+}
+
+.is-hearing .voice-bars i {
+  animation: voice-bar 0.9s ease-in-out infinite alternate;
+
+  &:nth-child(1) {
+    animation-duration: 0.52s;
+  }
+
+  &:nth-child(2) {
+    animation-duration: 0.38s;
+  }
+
+  &:nth-child(3) {
+    animation-duration: 0.46s;
+  }
+
+  &:nth-child(4) {
+    animation-duration: 0.6s;
+  }
+}
+
+@keyframes voice-bar {
+  from {
+    scale: 1 0.3;
+  }
+
+  to {
+    scale: 1 0.95;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-hearing .voice-bars i {
+    animation: none;
+    scale: 1 0.7;
+  }
+
+  .dump-composer-caret.is-gliding {
+    transition: none;
+  }
+}
+
+.stop-sign {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+}
+
+.dump-parse-submit-btn .stop-sign {
+  color: var(--on-ink);
 }
 
 .dump-pillars-popover-wrap {
@@ -5005,6 +5133,62 @@ dialog::backdrop {
 
 .slash-menu-grid button:hover {
   background: var(--bg-subtle);
+}
+
+/* The same choice under the block where "/" was typed. */
+.slash-list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 20;
+  width: 230px;
+  max-width: 100%;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+  font-size: 13.5px;
+  color: var(--ink-primary);
+}
+
+.slash-list__row {
+  padding: 7px 10px;
+  border-radius: 9px;
+  cursor: pointer;
+
+  & strong {
+    display: inline-block;
+    width: 26px;
+  }
+
+  &[aria-selected='true'] {
+    background: var(--bg-subtle);
+  }
+}
+
+/* Where a dragged photo will lie. */
+[data-block] {
+  position: relative;
+
+  &[data-drop]::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--accent-sun);
+    pointer-events: none;
+  }
+
+  &[data-drop='before']::after {
+    top: -11px;
+  }
+
+  &[data-drop='after']::after {
+    bottom: -11px;
+  }
 }
 
 /* Manual Editor Sidebar */

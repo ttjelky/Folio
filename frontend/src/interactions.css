@@ -313,6 +313,44 @@ button.parsed-action-pill:disabled {
   z-index: 11;
 }
 
+.pill-stop {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  opacity: 0;
+  pointer-events: auto;
+  transition: background-color 0.15s ease;
+
+  /* A finger needs more room than the eye. */
+  &::after {
+    content: '';
+    position: absolute;
+    inset: -8px;
+  }
+
+  & svg {
+    width: 11px;
+    height: 11px;
+    fill: #ffffff;
+  }
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.16);
+  }
+
+  &:focus-visible {
+    outline-color: #ffffff;
+  }
+}
+
 .dump-island__shade {
   position: absolute;
   top: 0;

@@ -15,6 +15,7 @@ import { useWeekDialog } from '../components/WeekDialog'
 import { PillarChip, WorkspaceNav } from '../components/WorkspaceNav'
 import type { FolioUser } from '../lib/authApi'
 import { formatDate, shiftIso, todayIso } from '../lib/dates'
+import { useRestored } from '../lib/entries'
 import { toastError } from '../lib/feedback'
 import {
   fetchCalendarMonth,
@@ -173,6 +174,7 @@ export default function CalendarPage({ user, onNavigate: leaveFor }: CalendarPag
   const [connectingCal, setConnectingCal] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadCount, setReloadCount] = useState(0)
+  useRestored(() => setReloadCount((n) => n + 1))
   const [sheet, setSheet] = useState<SheetSnap>('closed')
   const [peek, setPeek] = useState(0)
   const mobileWeeksRef = useRef<HTMLDivElement | null>(null)

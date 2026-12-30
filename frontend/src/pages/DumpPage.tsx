@@ -22,7 +22,7 @@ import { currentHour, EVENING, formatDate, isDaytime, shiftIso, writingDay } fro
 import { changesSoFar, recallDay, rememberDay } from '../lib/dayMemory'
 import { loadDraft, saveDraft } from '../lib/draftStore'
 import { showDump, type DumpShow, type DumpStory } from '../lib/dumpIsland'
-import { confirmDeleteEntry, describeSource } from '../lib/entries'
+import { confirmDeleteEntry, describeSource, useRestored } from '../lib/entries'
 import { askConfirm, setLeaveGuard, toast, toastError } from '../lib/feedback'
 import {
   addChecklistItem,
@@ -38,6 +38,7 @@ import {
   syncLogToCalendar,
   updateChecklistItem,
   updateDailyLog,
+  updateDayNote,
   type ArticleBlock,
   type ChecklistItem,
   type DailyLog,
@@ -53,7 +54,8 @@ import { getLanguage, many, minutes, num, pts, t } from '../lib/i18n'
 import { isOffline, keepForLater, OUTBOX_SENT, sendWaiting, waitingText } from '../lib/outbox'
 import { resolvePhotoSrc } from '../lib/photos'
 import { dayLong } from '../lib/score'
-import { useDictation } from '../lib/useDictation'
+import { Stopped, stoppable, useStopKey, type Stoppable } from '../lib/stoppable'
+import { useRetry } from '../lib/useRetry'
 
 // The physics engine is only needed on this page, so it stays out of the main bundle.
 const DeskObjects = lazy(() =>
@@ -109,10 +111,6 @@ function describeNew(items: ChecklistItem[], isAddition: boolean): string {
 /** What the field for the notes of an entry holds. */
 function notesOf(log: DailyLog): string {
   return log.raw_brain_dump || log.article_markdown
-}
-
-function joinText(before: string, added: string): string {
-  return before.trim() ? `${before.trim()} ${added}` : added
 }
 
 /** Whether it is day now; asked again as the time goes by. */
@@ -213,10 +211,17 @@ function DumpDayPage({
   const [itemDialogOpen, setItemDialogOpen] = useState(false)
   const [editedItem, setEditedItem] = useState<ChecklistItem | null>(null)
 
-  const { listening, toggle: toggleDictation } = useDictation((said) => {
-    if (mode === 'filled') setAdditionText((prev) => joinText(prev, said))
-    else changeDraft(joinText(draftText, said))
+  /** The request to the AI that is on its way. */
+  const askingRef = useRef<Stoppable<unknown> | null>(null)
+  const stopAsking = useCallback(() => askingRef.current?.stop(), [])
+  useStopKey(parsing || regenerating, stopAsking)
+  const { failed, withoutAi } = useRetry({
+    parse: () => void handleParseSubmit(),
+    append: () => void handleAppendSubmit(),
+    regenerate: () => void handleRegenerate(),
   })
+  // A deleted entry is back, or the project of one of its items.
+  useRestored(() => setReloadCount((n) => n + 1))
 
   useEffect(() => {
     const controller = new AbortController()
@@ -344,6 +349,23 @@ function DumpDayPage({
     }
   }
 
+  const handleEditNote = async (note: DayNote, text: string) => {
+    const put = (next: string) =>
+      setNotes((prev) => prev.map((other) => (other.id === note.id ? { ...other, text: next } : other)))
+    put(text)
+    try {
+      await updateDayNote(note.id, text)
+    } catch (err) {
+      // An entry has taken it in meanwhile, already with the new words.
+      if (err instanceof ApiError && err.status === 404) return
+      put(note.text)
+      toastError(err, t('Unable to change this note.'), {
+        label: t('Try again'),
+        onClick: () => void handleEditNote(note, text),
+      })
+    }
+  }
+
   const handleRemoveNote = async (note: DayNote) => {
     try {
       await deleteDayNote(note.id)
@@ -391,13 +413,18 @@ function DumpDayPage({
 
   /** Sends notes to the AI while the prompt bar plays the island (lib/dumpIsland.ts). */
   const playAnswer = async <T,>(
-    story: Pick<DumpStory<T>, 'words' | 'answer' | 'summary' | 'onAnswer' | 'isQuestion'>,
+    asked: Stoppable<T>,
+    story: Pick<DumpStory<T>, 'words' | 'summary' | 'onAnswer' | 'isQuestion'>,
   ): Promise<{ answer: T; told: boolean }> => {
     // The cards of the previous notes may still be settling.
     showRef.current?.skip()
     setPlaying(true)
+    askingRef.current = asked
     const show: DumpShow<T> = showDump<T>(pageRef.current!, {
       ...story,
+      answer: asked.answer,
+      onStop: asked.stop,
+      isQuestion: (err) => err instanceof Stopped || Boolean(story.isQuestion?.(err)),
       onWait: () => flushSync(() => setParsing(true)),
       onAnswer: (answer) => {
         let result = { from: 0, points: [] as number[] }
@@ -424,9 +451,9 @@ function DumpDayPage({
     if (!log) saveDraft(user.id, activeDate, text)
   }
 
+  /** The AI did not answer, so Folio's rules wrote the entry. Another try rebuilds it from the notes. */
   const showNotice = (notice: string) => {
-    if (!notice) return
-    toast(notice, 'info', { label: t('AI settings'), onClick: () => onNavigate('/app/settings?section=articles') })
+    if (notice) withoutAi(notice, 'regenerate', () => onNavigate('/app/settings?section=articles'))
   }
 
   const syncEntry = async (logId: number) => {
@@ -480,19 +507,22 @@ function DumpDayPage({
       return
     }
     try {
-      const { answer: res } = await playAnswer({
-        words,
-        answer: parseBrainDump({
-          raw_brain_dump: words,
-          date: activeDate,
-          day_type: log?.day_type ?? 'normal',
-          overwrite,
-          note_ids: noteIds,
-        }).then((parsed) => {
+      const input = {
+        raw_brain_dump: words,
+        date: activeDate,
+        day_type: log?.day_type ?? 'normal',
+        overwrite,
+        note_ids: noteIds,
+      }
+      const asked = stoppable((stop) =>
+        parseBrainDump(input, stop).then((parsed) => {
           // The entry exists from now on, even if the user has left the page.
           saveDraft(user.id, activeDate, '')
           return parsed
         }),
+      )
+      const { answer: res } = await playAnswer(asked, {
+        words,
         summary: (parsed) => describeNew(parsed.log.items, false),
         onAnswer: (parsed) => {
           setLog(parsed.log)
@@ -508,6 +538,7 @@ function DumpDayPage({
       showNotice(res.notice)
       syncAutomatically(res.log.id)
     } catch (err) {
+      if (err instanceof Stopped) return
       if (err instanceof ApiError && err.code === 'manual_article_exists') {
         const confirmed = await askConfirm({
           title: t('Replace your own article?'),
@@ -520,7 +551,7 @@ function DumpDayPage({
       }
       // Kept notes are on the server already, so only the rest has to wait.
       if (own && keepOffline(err, own)) return changeDraft('')
-      toastError(err, t('Unable to structure your notes.'))
+      failed(err, t('Unable to structure your notes.'), 'parse')
     }
   }
 
@@ -531,13 +562,15 @@ function DumpDayPage({
     const known = new Set(log.items.map((item) => item.id))
     const newItems = (updated: DailyLog) => updated.items.filter((item) => !known.has(item.id))
     try {
-      const { answer: updated, told } = await playAnswer({
-        words,
-        answer: appendToDailyLog(log.id, words, noteIds).then((updated) => {
+      const asked = stoppable((stop) =>
+        appendToDailyLog(log.id, words, noteIds, stop).then((updated) => {
           // They are in the entry from now on, even if the user has left the page.
           saveDraft(user.id, activeDate, '')
           return updated
         }),
+      )
+      const { answer: updated, told } = await playAnswer(asked, {
+        words,
         summary: (answer) => describeNew(newItems(answer), true),
         onAnswer: (answer) => {
           setLog(answer)
@@ -553,8 +586,9 @@ function DumpDayPage({
       else if (!told) toast(`${describeNew(newItems(updated), true)}.`)
       syncAutomatically(updated.id)
     } catch (err) {
+      if (err instanceof Stopped) return
       if (own && keepOffline(err, own)) return setAdditionText('')
-      toastError(err, t('Unable to add to this entry.'))
+      failed(err, t('Unable to add to this entry.'), 'append')
     }
   }
 
@@ -577,7 +611,7 @@ function DumpDayPage({
   }
 
   const handleRegenerate = async () => {
-    if (!log || regenerating) return
+    if (!log || regenerating || parsing) return
     if (log.authoring_mode === 'manual') {
       const confirmed = await askConfirm({
         title: t('Replace your own article?'),
@@ -589,7 +623,11 @@ function DumpDayPage({
     }
     setRegenerating(true)
     try {
-      const updated = await regenerateDailyLog(log.id, draftText.trim() || log.raw_brain_dump)
+      const asked = stoppable((stop) =>
+        regenerateDailyLog(log.id, draftText.trim() || log.raw_brain_dump, stop),
+      )
+      askingRef.current = asked
+      const updated = await asked.answer
       setLog(updated)
       setDraftText(updated.raw_brain_dump)
       setArticleTab('article')
@@ -600,7 +638,7 @@ function DumpDayPage({
       })
       syncEditsSoon(log.id)
     } catch (err) {
-      toastError(err, t('Unable to regenerate this entry.'))
+      if (!(err instanceof Stopped)) failed(err, t('Unable to regenerate this entry.'), 'regenerate')
     } finally {
       setRegenerating(false)
     }
@@ -864,11 +902,10 @@ function DumpDayPage({
               onSubmit={() => void handleParseSubmit()}
               submitLabel={t('Turn into an article')}
               busy={parsing}
+              onStop={stopAsking}
               addLabel={t('Insert an example')}
               addDisabled={Boolean(draftText.trim())}
               onAdd={handleInsertSamplePrompt}
-              listening={listening}
-              onVoice={toggleDictation}
               pillars={pillars}
               onNavigate={onNavigate}
               onBigChange={setWritingBig}
@@ -877,17 +914,20 @@ function DumpDayPage({
               onlyKeeps={onlyKeeps}
               onKeep={() => void handleKeep()}
               onRemoveNote={(note) => void handleRemoveNote(note)}
+              onEditNote={(note, text) => void handleEditNote(note, text)}
             >
               <button
                 type="button"
                 className="dump-manual-btn"
+                aria-label={t('Write article manually')}
+                title={t('Write article manually')}
                 data-node-id="57:93"
                 onClick={() => onNavigate(`/app/editor?date=${activeDate}`)}
               >
                 <span className="asset-box asset-box--13" aria-hidden="true">
                   <img className="icon" src={iconPen} alt="" />
                 </span>
-                <span>{t('Write article manually')}</span>
+                <span className="write-label">{t('Write article manually')}</span>
               </button>
 
             </DumpComposer>
@@ -907,6 +947,8 @@ function DumpDayPage({
             subtitle={
               parsing
                 ? t('Adding it to your entry…')
+                : regenerating
+                ? t('Writing the article again…')
                 : waitingNote ||
                   (onlyKeeps
                     ? t('What you add is kept as notes until the evening')
@@ -936,10 +978,9 @@ function DumpDayPage({
               onSubmit={() => void handleAppendSubmit()}
               submitLabel={t('Add to this entry')}
               busy={parsing}
+              onStop={stopAsking}
               addLabel={t('Add an accomplished item')}
               onAdd={() => openItemDialog(null)}
-              listening={listening}
-              onVoice={toggleDictation}
               pillars={pillars}
               onNavigate={onNavigate}
               onBigChange={setWritingBig}
@@ -948,6 +989,7 @@ function DumpDayPage({
               onlyKeeps={onlyKeeps}
               onKeep={() => void handleKeep()}
               onRemoveNote={(note) => void handleRemoveNote(note)}
+              onEditNote={(note, text) => void handleEditNote(note, text)}
             >
               <button
                 type="button"
@@ -1078,14 +1120,20 @@ function DumpDayPage({
                   <button
                     type="button"
                     className="parsed-action-pill"
-                    disabled={regenerating}
-                    onClick={() => void handleRegenerate()}
+                    title={regenerating ? t('Stop (Esc)') : undefined}
+                    onClick={() => (regenerating ? stopAsking() : void handleRegenerate())}
                     data-node-id="28:138"
                   >
                     <span className="asset-box asset-box--13" aria-hidden="true">
-                      <img className="icon" src={iconRegenerate} alt="" />
+                      {regenerating ? (
+                        <svg className="stop-sign" viewBox="0 0 10 10">
+                          <rect width="10" height="10" rx="2.4" />
+                        </svg>
+                      ) : (
+                        <img className="icon" src={iconRegenerate} alt="" />
+                      )}
                     </span>
-                    <span>{regenerating ? t('Regenerating…') : t('Regenerate')}</span>
+                    <span>{regenerating ? t('Stop') : t('Regenerate')}</span>
                   </button>
 
                   <button

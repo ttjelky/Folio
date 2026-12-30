@@ -3,6 +3,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type DragEvent,
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
@@ -19,7 +20,17 @@ import { Modal } from '../components/Modal'
 import { LoadError, PageSkeleton } from '../components/PageState'
 import { Switch } from '../components/Switch'
 import { PillarChip, WorkspaceNav } from '../components/WorkspaceNav'
+import { loadArticleDraft, saveArticleDraft } from '../lib/articleDraft'
 import type { FolioUser } from '../lib/authApi'
+import {
+  applyMark,
+  backspaceAtStart,
+  blockText,
+  enterOnEmptyLine,
+  slashCommand,
+  type BlockType,
+  type Edited,
+} from '../lib/blockEditing'
 import { formatDate, formatShortDate, todayIso } from '../lib/dates'
 import { askConfirm, setLeaveGuard, toast, toastError } from '../lib/feedback'
 import {
@@ -40,8 +51,10 @@ import {
   type Project,
 } from '../lib/folioApi'
 import { entryNumber, many, minutes, pts, t, type Text } from '../lib/i18n'
-import { PHOTO_GALLERY, readPhoto, resolvePhotoSrc } from '../lib/photos'
+import { imagesOf, pastedImages, PHOTO_GALLERY, readPhoto, resolvePhotoSrc } from '../lib/photos'
 import { changeTone, compareDay, dayShort, itemPoints } from '../lib/score'
+import { Stopped, stoppable, useStopKey, type Stoppable } from '../lib/stoppable'
+import { useRetry } from '../lib/useRetry'
 
 interface ManualEditorPageProps {
   user: FolioUser
@@ -62,7 +75,15 @@ interface EditableItem extends ItemDraft {
   is_completed: boolean
 }
 
-type BlockType = ArticleBlock['type']
+/** Everything that is not saved yet, kept in this browser. */
+interface ArticleDraft {
+  /** The state of the entry it was written from; empty for a new one. */
+  base: string
+  dayTitle: string
+  leadSubtitle: string
+  blocks: ArticleBlock[]
+  items: EditableItem[]
+}
 
 const INSERT_OPTIONS: Array<{ type: BlockType; mark: string; label: Text }> = [
   { type: 'paragraph', mark: '¶', label: 'Paragraph' },
@@ -78,6 +99,11 @@ const PLACEHOLDERS: Partial<Record<BlockType, Text>> = {
   list: 'One item per line…',
   tasks: 'One item per line…',
   code: 'Paste code…',
+}
+
+/** Tells whether an entry was saved elsewhere since. */
+function stateOf(entry: DailyLog | null): string {
+  return entry ? JSON.stringify([entry.id, entry.day_title, entry.lead_subtitle, entry.blocks.length, entry.article_markdown]) : ''
 }
 
 let keyCounter = 0
@@ -101,10 +127,6 @@ function toEditableItem(item: ChecklistItem): EditableItem {
     duration_mins: item.duration_mins,
     is_completed: item.is_completed,
   }
-}
-
-function blockText(block: ArticleBlock): string {
-  return block.text ?? (block.items ?? []).join('\n')
 }
 
 /** Drops empty blocks and turns list text into items. */
@@ -155,6 +177,10 @@ export default function ManualEditorPage({
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadCount, setReloadCount] = useState(0)
   const [dirty, setDirty] = useState(false)
+  /** The unsaved changes are safe in this browser. */
+  const [isKept, setIsKept] = useState(false)
+  /** Nothing is kept before the page knows what is saved. */
+  const readyRef = useRef(false)
   /** Counts the changes, so that saving knows whether there were more of them meanwhile. */
   const changes = useRef(0)
   const touch = useCallback(() => {
@@ -166,6 +192,12 @@ export default function ManualEditorPage({
   const [extracting, setExtracting] = useState(false)
   const [previewing, setPreviewing] = useState(false)
   const [showInsertMenu, setShowInsertMenu] = useState(false)
+  /** The menu under a block after "/", and which of its lines Enter takes. */
+  const [slash, setSlash] = useState<{ id: string; start: number; end: number; query: string; line: number } | null>(
+    null,
+  )
+  /** Where a photo dragged over the page would go. */
+  const [dropAt, setDropAt] = useState<{ id: string; after: boolean } | null>(null)
 
   const [projects, setProjects] = useState<Project[]>([])
   const [itemDialogOpen, setItemDialogOpen] = useState(false)
@@ -175,7 +207,7 @@ export default function ManualEditorPage({
   const [readingPhoto, setReadingPhoto] = useState(false)
 
   const [focusedBlockId, setFocusedBlockId] = useState('b-init')
-  const focusRequestRef = useRef<string | null>(null)
+  const focusRequestRef = useRef<{ id: string; at?: number } | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
@@ -191,6 +223,7 @@ export default function ManualEditorPage({
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
+    readyRef.current = false
     setLoading(true)
     setLoadError(null)
 
@@ -204,9 +237,22 @@ export default function ManualEditorPage({
               before: res.previous,
             })),
       ])
+      const kept = await loadArticleDraft<ArticleDraft>(user.id, entry?.date ?? targetDate ?? openedOn)
+      if (signal.aborted) return
       setPillars(loadedPillars)
       setPrevious({ score: before.previous_score, date: before.previous_date })
-      if (!entry) return
+      if (entry) showEntry(entry)
+      else if (reloadCount > 0) {
+        setDayTitle('')
+        setLeadSubtitle('')
+        setBlocks([{ id: 'b-init', type: 'paragraph', text: '' }])
+        setItems([])
+      }
+      setDirty(false)
+      if (kept) offerDraft(kept, entry)
+    }
+
+    const showEntry = (entry: DailyLog) => {
       setSavedLog(entry)
       setDayTitle(entry.day_title)
       setLeadSubtitle(entry.lead_subtitle)
@@ -224,8 +270,40 @@ export default function ManualEditorPage({
       setItems(entry.items.map(toEditableItem))
     }
 
+    const offerDraft = (kept: ArticleDraft, entry: DailyLog | null) => {
+      const show = () => {
+        setDayTitle(kept.dayTitle)
+        setLeadSubtitle(kept.leadSubtitle)
+        setBlocks(kept.blocks)
+        setFocusedBlockId(kept.blocks.at(-1)?.id ?? '')
+        setItems(kept.items)
+        touch()
+        setIsKept(true)
+      }
+      const drop = {
+        label: t('Discard'),
+        onClick: () => {
+          void saveArticleDraft(user.id, entry?.date ?? targetDate ?? openedOn, null).then(() =>
+            setReloadCount((n) => n + 1),
+          )
+        },
+      }
+      if (kept.base === stateOf(entry)) {
+        show()
+        toast(t('Your unsaved changes are back.'), 'info', drop)
+      } else {
+        // Written over a newer entry they would take away what was saved on another device.
+        toast(t('This entry has changed since you left unsaved text here.'), 'info', [
+          { label: t('Bring it back'), onClick: show },
+          drop,
+        ])
+      }
+    }
+
     loadData()
-      .then(() => setDirty(false))
+      .then(() => {
+        readyRef.current = true
+      })
       .catch((err) => {
         if (!signal.aborted) setLoadError(err instanceof Error ? err.message : t('Please try again.'))
       })
@@ -233,33 +311,72 @@ export default function ManualEditorPage({
         if (!signal.aborted) setLoading(false)
       })
     return () => controller.abort()
-  }, [logId, targetDate, openedOn, reloadCount])
+  }, [logId, targetDate, openedOn, reloadCount, touch, user.id])
 
-  // Leaving with unsaved text always asks first.
+  // What is written is kept a moment after the last letter, and at once when the page is left.
+  const draftRef = useRef<{ date: string; draft: ArticleDraft } | null>(null)
+  const keepDraft = useCallback(() => {
+    const waiting = draftRef.current
+    if (!waiting) return
+    draftRef.current = null
+    void saveArticleDraft(user.id, waiting.date, waiting.draft).then(setIsKept)
+  }, [user.id])
+  useEffect(() => {
+    if (!dirty || !readyRef.current) return
+    setIsKept(false)
+    draftRef.current = {
+      date: entryDate,
+      draft: { base: stateOf(savedLog), dayTitle, leadSubtitle, blocks, items },
+    }
+    const timer = window.setTimeout(keepDraft, 500)
+    return () => window.clearTimeout(timer)
+  }, [dirty, entryDate, savedLog, dayTitle, leadSubtitle, blocks, items, keepDraft])
+  useEffect(() => {
+    const onHide = () => document.hidden && keepDraft()
+    document.addEventListener('visibilitychange', onHide)
+    window.addEventListener('pagehide', keepDraft)
+    return () => {
+      document.removeEventListener('visibilitychange', onHide)
+      window.removeEventListener('pagehide', keepDraft)
+      keepDraft()
+    }
+  }, [keepDraft])
+
+  // Leaving with unsaved text always asks first: the article does not have it yet.
   useEffect(() => {
     if (!dirty) return
     setLeaveGuard(() =>
       askConfirm({
         title: t('Leave without saving?'),
-        body: t('Your latest changes to this article are not saved yet.'),
+        body: isKept
+          ? t('Your latest changes are not in the article yet. They stay in this browser until you come back.')
+          : t('Your latest changes to this article are not saved yet.'),
         confirmLabel: t('Leave'),
         cancelLabel: t('Keep writing'),
         danger: true,
       }),
     )
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    // Nothing is lost with the tab once it is kept.
+    const warn = (e: BeforeUnloadEvent) => {
+      if (!isKept) e.preventDefault()
+    }
     window.addEventListener('beforeunload', warn)
     return () => {
       setLeaveGuard(null)
       window.removeEventListener('beforeunload', warn)
     }
-  }, [dirty])
+  }, [dirty, isKept])
 
   // A new block takes the cursor.
   useEffect(() => {
     if (!focusRequestRef.current) return
-    document.getElementById(`block-${focusRequestRef.current}`)?.focus()
+    const { id, at } = focusRequestRef.current
     focusRequestRef.current = null
+    const field = document.getElementById(`block-${id}`)
+    field?.focus()
+    if (at !== undefined && (field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement)) {
+      field.setSelectionRange(at, at)
+    }
   }, [blocks])
 
   const editBlocks = (change: (prev: ArticleBlock[]) => ArticleBlock[]) => {
@@ -275,23 +392,121 @@ export default function ManualEditorPage({
       type === 'photo'
         ? { id: newKey('b'), type, image_url: imageUrl, layout: 'full', caption: '' }
         : { id: newKey('b'), type, text: '' }
-    focusRequestRef.current = block.id
+    focusRequestRef.current = { id: block.id }
     setFocusedBlockId(block.id)
     setShowInsertMenu(false)
     editBlocks((prev) => {
       const index = prev.findIndex((b) => b.id === focusedBlockId)
       if (index === -1) return [...prev, block]
       const current = prev[index]
-      // The "/" that opened the menu is a command, not text.
-      const text = current.type === 'photo' ? '' : blockText(current).replace(/\/$/, '')
       const next = [...prev]
-      if (current.type === 'paragraph' && !text.trim()) next[index] = block
-      else {
-        if (current.type !== 'photo') next[index] = { ...current, text }
-        next.splice(index + 1, 0, block)
-      }
+      if (current.type === 'paragraph' && !blockText(current).trim()) next[index] = block
+      else next.splice(index + 1, 0, block)
       return next
     })
+  }
+
+  const applyEdit = (edited: Edited) => {
+    focusRequestRef.current = edited.focus
+    setFocusedBlockId(edited.focus.id)
+    setSlash(null)
+    editBlocks(() => edited.blocks)
+  }
+
+  const slashOptions = slash
+    ? INSERT_OPTIONS.filter(({ type, label }) =>
+        [t(label), type].some((name) =>
+          name.toLowerCase().split(' ').some((word) => word.startsWith(slash.query)),
+        ),
+      )
+    : []
+
+  /** "/head" was a command, not text. */
+  const chooseSlash = (type: BlockType) => {
+    if (!slash) return
+    editBlocks((prev) =>
+      prev.map((block) => {
+        if (block.id !== slash.id) return block
+        const text = blockText(block)
+        return { ...block, text: text.slice(0, slash.start) + text.slice(slash.end) }
+      }),
+    )
+    setSlash(null)
+    chooseInsert(type)
+  }
+
+  const handleBlockKeys = (e: KeyboardEvent<HTMLTextAreaElement>, block: ArticleBlock, index: number) => {
+    if (e.nativeEvent.isComposing) return
+    if (slash?.id === block.id && slashOptions.length > 0) {
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]
+      if (step) {
+        e.preventDefault()
+        const count = slashOptions.length
+        return setSlash({ ...slash, line: (slash.line + step + count) % count })
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault()
+        return chooseSlash(slashOptions[slash.line].type)
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        return setSlash(null)
+      }
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+    const { selectionStart: at, selectionEnd, value } = e.currentTarget
+    if (at !== selectionEnd) return
+    const isHeading = block.type === 'h2' || block.type === 'h3'
+
+    if (e.key === 'Enter' && isHeading) {
+      // A heading wraps on its own; Enter goes on to the text under it, together with what is after the cursor.
+      e.preventDefault()
+      const next = newKey('b')
+      return applyEdit({
+        blocks: blocks.flatMap((b) =>
+          b.id === block.id
+            ? [
+                { ...b, text: value.slice(0, at) },
+                { id: next, type: 'paragraph' as const, text: value.slice(at).trimStart() },
+              ]
+            : [b],
+        ),
+        focus: { id: next, at: 0 },
+      })
+    }
+    const edited =
+      e.key === 'Backspace' && at === 0
+        ? backspaceAtStart(blocks, block.id)
+        : e.key === 'Enter'
+          ? enterOnEmptyLine(blocks, block.id, at, () => newKey('b'))
+          : null
+    if (edited) {
+      e.preventDefault()
+      return applyEdit(edited)
+    }
+
+    // The cursor goes from block to block as if they were one text.
+    const isUp = (e.key === 'ArrowUp' || e.key === 'ArrowLeft') && at === 0
+    const isDown = (e.key === 'ArrowDown' || e.key === 'ArrowRight') && at === value.length
+    const neighbour = isUp ? blocks[index - 1] : isDown ? blocks[index + 1] : undefined
+    if (!neighbour) return
+    e.preventDefault()
+    const field = document.getElementById(`block-${neighbour.id}`)
+    if (!(field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement)) return
+    field.focus()
+    field.setSelectionRange(isUp ? field.value.length : 0, isUp ? field.value.length : 0)
+  }
+
+  const handleBlockText = (field: HTMLTextAreaElement, block: ArticleBlock) => {
+    const { value, selectionStart: caret } = field
+    const isTyped = value.length === blockText(block).length + 1
+    const marked = block.type === 'paragraph' && isTyped && applyMark(blocks, block.id, value, caret, () => newKey('b'))
+    if (marked) return applyEdit(marked)
+    updateBlock(block.id, { text: value })
+    const command = block.type === 'paragraph' && slashCommand(value, caret)
+    // It opens with the "/" itself and stays while its name is typed; closed with Escape it stays closed.
+    const goesOn = command && (command.query === '' ? isTyped : slash?.id === block.id && slash.start === command.start)
+    setSlash(command && goesOn ? { id: block.id, start: command.start, end: caret, query: command.query, line: 0 } : null)
   }
 
   const chooseInsert = (type: BlockType) => {
@@ -356,6 +571,49 @@ export default function ManualEditorPage({
     setPhotoTarget(null)
   }
 
+  /** Photos that were dropped or pasted, each in a block of its own. */
+  const addPhotos = async (files: File[], place: { id: string; after: boolean }) => {
+    if (photoTarget !== null) return handleUploadPhoto(files[0])
+    try {
+      const photos = (await Promise.all(files.map(readPhoto))).map(
+        (image_url): ArticleBlock => ({ id: newKey('b'), type: 'photo', image_url, layout: 'full', caption: '' }),
+      )
+      editBlocks((prev) => {
+        const index = prev.findIndex((block) => block.id === place.id)
+        const at = index < 0 ? prev.length : index + (place.after ? 1 : 0)
+        const next = [...prev.slice(0, at), ...photos, ...prev.slice(at)]
+        // An empty paragraph was only waiting for something to be put there.
+        return next.filter(
+          (block) => block.id !== place.id || block.type !== 'paragraph' || Boolean(blockText(block).trim()),
+        )
+      })
+      focusRequestRef.current = { id: photos.at(-1)!.id }
+    } catch (err) {
+      toastError(err, t('Unable to add this photo.'))
+    }
+  }
+
+  const handleDragOver = (e: DragEvent) => {
+    if (!e.dataTransfer.types.includes('Files')) return
+    // Otherwise the browser leaves the page to show the file.
+    e.preventDefault()
+    const rows = [...document.querySelectorAll<HTMLElement>('.manual-blocks-list > [data-block]')]
+    const row = rows.find((node) => e.clientY < node.getBoundingClientRect().bottom) ?? rows.at(-1)
+    if (loading || previewing || photoTarget !== null || !row) return setDropAt(null)
+    const box = row.getBoundingClientRect()
+    const place = { id: row.dataset.block!, after: e.clientY > box.top + box.height / 2 }
+    if (dropAt?.id !== place.id || dropAt.after !== place.after) setDropAt(place)
+  }
+
+  const handleDrop = (e: DragEvent) => {
+    if (!e.dataTransfer.types.includes('Files')) return
+    e.preventDefault()
+    const place = dropAt ?? { id: focusedBlockId, after: true }
+    setDropAt(null)
+    const files = imagesOf(e.dataTransfer)
+    if (files.length > 0 && !loading && !loadError && !previewing) void addPhotos(files, place)
+  }
+
   const handleUploadPhoto = async (file: File) => {
     setReadingPhoto(true)
     try {
@@ -379,7 +637,20 @@ export default function ManualEditorPage({
       .filter(Boolean)
       .join('\n')
 
+  /** The AI request of this page that is on its way. */
+  const askingRef = useRef<Stoppable<unknown> | null>(null)
+  const stopAsking = useCallback(() => askingRef.current?.stop(), [])
+  useStopKey(polishing || extracting, stopAsking)
+  useEffect(() => stopAsking, [stopAsking])
+  const { failed } = useRetry({ polish: () => void handlePolish(), extract: () => void handleExtractItems() })
+  const ask = <T,>(request: (signal: AbortSignal) => Promise<T>): Promise<T> => {
+    const asked = stoppable(({ signal }) => request(signal), { saves: false })
+    askingRef.current = asked
+    return asked.answer
+  }
+
   const handlePolish = async () => {
+    if (polishing || extracting) return
     const text = collectPlainText()
     if (!text) {
       toast(t('Write a few lines first.'), 'info')
@@ -387,7 +658,7 @@ export default function ManualEditorPage({
     }
     setPolishing(true)
     try {
-      const polished = await polishManualArticle(text)
+      const polished = await ask((signal) => polishManualArticle(text, signal))
       const before = written.current
       if (!before.dayTitle.trim()) setDayTitle(polished.day_title)
       if (!before.leadSubtitle.trim()) setLeadSubtitle(polished.lead_subtitle)
@@ -404,7 +675,7 @@ export default function ManualEditorPage({
         },
       })
     } catch (err) {
-      toastError(err, t('Unable to polish this article.'))
+      if (!(err instanceof Stopped)) failed(err, t('Unable to polish this article.'), 'polish')
     } finally {
       setPolishing(false)
     }
@@ -416,6 +687,7 @@ export default function ManualEditorPage({
   }
 
   const handleExtractItems = async () => {
+    if (polishing || extracting) return
     const text = collectPlainText()
     if (!text) {
       toast(t('Write something in your article first.'), 'info')
@@ -424,7 +696,7 @@ export default function ManualEditorPage({
     const before = items
     setExtracting(true)
     try {
-      const extracted = await extractItemsPreview(text)
+      const extracted = await ask((signal) => extractItemsPreview(text, signal))
       if (extracted.items.length === 0) {
         toast(t('No accomplishments found in the text.'), 'info')
         return
@@ -435,10 +707,10 @@ export default function ManualEditorPage({
         extracted.notice ||
           many(extracted.items.length, 'Found {n} item in your text.', 'Found {n} items in your text.'),
         extracted.notice ? 'info' : 'done',
-        before.length > 0 ? { label: t('Undo'), onClick: () => putItemsBack(before) } : undefined,
+        before.length > 0 ? { label: t('Undo'), onClick: () => putItemsBack(before) } : [],
       )
     } catch (err) {
-      toastError(err, t('Unable to extract items.'))
+      if (!(err instanceof Stopped)) failed(err, t('Unable to extract items.'), 'extract')
     } finally {
       setExtracting(false)
     }
@@ -512,6 +784,8 @@ export default function ManualEditorPage({
         const isAllSaved = () => changes.current === savedChanges
         if (isAllSaved()) {
           setDirty(false)
+          draftRef.current = null
+          void saveArticleDraft(user.id, entryDate, null)
           setLeaveGuard(null)
         }
 
@@ -532,7 +806,7 @@ export default function ManualEditorPage({
         setSaving(false)
       }
     },
-    [blocks, dayTitle, entryDate, items, leadSubtitle, onNavigate, onUserUpdated, savedLog, syncToCalendar],
+    [blocks, dayTitle, entryDate, items, leadSubtitle, onNavigate, onUserUpdated, savedLog, syncToCalendar, user.id],
   )
 
   const handleShortcuts = (e: KeyboardEvent) => {
@@ -600,6 +874,11 @@ export default function ManualEditorPage({
     </div>
   )
 
+  const rowProps = (block: ArticleBlock) => ({
+    'data-block': block.id,
+    'data-drop': dropAt?.id === block.id ? (dropAt.after ? 'after' : 'before') : undefined,
+  })
+
   const renderBlock = (block: ArticleBlock, index: number): ReactNode => {
     const fieldId = `block-${block.id}`
 
@@ -609,6 +888,7 @@ export default function ManualEditorPage({
       return (
         <div
           key={block.id}
+          {...rowProps(block)}
           className="manual-photo-block"
           onFocus={() => setFocusedBlockId(block.id)}
           data-node-id="57:152"
@@ -670,7 +950,7 @@ export default function ManualEditorPage({
 
     if (block.type === 'h2' || block.type === 'h3') {
       return (
-        <div key={block.id} className="manual-heading-row" data-node-id="57:148">
+        <div key={block.id} {...rowProps(block)} className="manual-heading-row" data-node-id="57:148">
           <span className="manual-heading-tag">{block.type.toUpperCase()}</span>
           <textarea
             id={fieldId}
@@ -681,12 +961,7 @@ export default function ManualEditorPage({
             value={block.text ?? ''}
             onFocus={() => setFocusedBlockId(block.id)}
             onChange={(e) => updateBlock(block.id, { text: e.target.value.replace(/\n+/g, ' ') })}
-            onKeyDown={(e) => {
-              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
-              // A heading wraps on its own; Enter goes on to the text under it.
-              e.preventDefault()
-              insertBlock('paragraph')
-            }}
+            onKeyDown={(e) => handleBlockKeys(e, block, index)}
           />
           {renderTools(block, index, 'heading')}
         </div>
@@ -696,7 +971,7 @@ export default function ManualEditorPage({
     const isQuote = block.type === 'quote'
     const isPlain = block.type === 'paragraph'
     return (
-      <div key={block.id} className={isQuote ? 'manual-quote-row' : 'manual-para-row'}>
+      <div key={block.id} {...rowProps(block)} className={isQuote ? 'manual-quote-row' : 'manual-para-row'}>
         {isQuote ? (
           <span className="reader-callout__bar" aria-hidden="true" />
         ) : (
@@ -722,23 +997,58 @@ export default function ManualEditorPage({
           }
           value={blockText(block)}
           onFocus={() => setFocusedBlockId(block.id)}
-          onChange={(e) => {
-            const { value } = e.target
-            // Only a "/" that starts a word: dates and links must not open the menu.
-            if (isPlain) setShowInsertMenu(/(^|\s)\/$/.test(value))
-            updateBlock(block.id, { text: value })
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') setShowInsertMenu(false)
-          }}
+          aria-controls={slash?.id === block.id ? 'slash-list' : undefined}
+          aria-activedescendant={slash?.id === block.id ? `slash-${slashOptions[slash.line]?.type}` : undefined}
+          onChange={(e) => handleBlockText(e.target, block)}
+          onKeyDown={(e) => handleBlockKeys(e, block, index)}
+          onBlur={() => setSlash(null)}
         />
         {renderTools(block, index, isQuote ? 'quote' : 'block')}
+        {slash?.id === block.id && slashOptions.length > 0 && (
+          <div
+            id="slash-list"
+            ref={(node) => node?.scrollIntoView({ block: 'nearest' })}
+            className="slash-list"
+            role="listbox"
+            aria-label={t('Insert block')}
+            onMouseDown={keepSelection}
+          >
+            {slashOptions.map((option, line) => (
+              <div
+                key={option.type}
+                id={`slash-${option.type}`}
+                role="option"
+                aria-selected={line === slash.line}
+                className="slash-list__row"
+                onMouseMove={() => line !== slash.line && setSlash({ ...slash, line })}
+                onClick={() => chooseSlash(option.type)}
+              >
+                <strong>{option.mark}</strong> {t(option.label)}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     )
   }
 
   return (
-    <div className="manual-editor-page" data-node-id="57:97" onKeyDown={handleShortcuts}>
+    <div
+      className="manual-editor-page"
+      data-node-id="57:97"
+      onKeyDown={handleShortcuts}
+      onDragOver={handleDragOver}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropAt(null)
+      }}
+      onDrop={handleDrop}
+      onPaste={(e) => {
+        const files = pastedImages(e.clipboardData)
+        if (files.length === 0 || loading || loadError || previewing) return
+        e.preventDefault()
+        void addPhotos(files, { id: focusedBlockId, after: true })
+      }}
+    >
       <WorkspaceNav active="dump" onNavigate={onNavigate} />
 
       <header className="editor-topbar" data-node-id="57:98">
@@ -868,10 +1178,11 @@ export default function ManualEditorPage({
             <button
               type="button"
               className="rich-toolbar__btn rich-toolbar__btn--ai"
-              disabled={polishing}
-              onClick={() => void handlePolish()}
+              disabled={extracting}
+              title={polishing ? t('Stop (Esc)') : undefined}
+              onClick={() => (polishing ? stopAsking() : void handlePolish())}
             >
-              {polishing ? t('Polishing…') : t('Polish with AI')}
+              {polishing ? `${t('Polishing…')} · ${t('Stop')}` : t('Polish with AI')}
             </button>
           </div>
 
@@ -947,11 +1258,25 @@ export default function ManualEditorPage({
                   <span>{t('Add a heading, photo, quote or list')}</span>
                 </button>
                 {showInsertMenu && (
-                  <div className="slash-menu-grid" role="group" aria-label={t('Insert block')}>
-                    {INSERT_OPTIONS.map((option) => (
+                  <div
+                    className="slash-menu-grid"
+                    role="group"
+                    aria-label={t('Insert block')}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') return setShowInsertMenu(false)
+                      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
+                      if (!step) return
+                      e.preventDefault()
+                      const buttons = [...e.currentTarget.querySelectorAll('button')]
+                      const at = buttons.indexOf(document.activeElement as HTMLButtonElement)
+                      buttons[(at + step + buttons.length) % buttons.length].focus()
+                    }}
+                  >
+                    {INSERT_OPTIONS.map((option, i) => (
                       <button
                         key={option.type}
                         type="button"
+                        autoFocus={i === 0}
                         onClick={() => chooseInsert(option.type)}
                       >
                         <strong>{option.mark}</strong> {t(option.label)}
@@ -1058,12 +1383,13 @@ export default function ManualEditorPage({
                 <button
                   type="button"
                   className="manual-extract-ai-btn"
-                  disabled={extracting}
-                  onClick={() => void handleExtractItems()}
+                  disabled={polishing}
+                  title={extracting ? t('Stop (Esc)') : undefined}
+                  onClick={() => (extracting ? stopAsking() : void handleExtractItems())}
                   data-node-id="57:212"
                 >
                   {extracting
-                    ? t('Reading your text…')
+                    ? `${t('Reading your text…')} · ${t('Stop')}`
                     : items.length > 0
                       ? t('Replace with items from my text')
                       : t('Find items in my text')}

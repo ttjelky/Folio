@@ -1,3 +1,4 @@
+import { forgetArticleDrafts } from './articleDraft'
 import type { FolioUser } from './authApi'
 
 /** Keeps unsent notes in this browser, so leaving the page does not lose them. */
@@ -58,6 +59,7 @@ export function loadLastUser(): FolioUser | null {
 
 /** After the account is deleted nothing of it may stay in this browser. */
 export function forgetUser(userId: number) {
+  void forgetArticleDrafts(userId)
   try {
     for (const key of Object.keys(localStorage)) {
       if (key === LAST_USER || (key.startsWith('folio:') && key.includes(`:${userId}:`))) {

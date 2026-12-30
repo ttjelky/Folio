@@ -19,6 +19,8 @@ import type { DayNote, Pillar } from '../lib/folioApi'
 import { many, t } from '../lib/i18n'
 import { useKeyboardDock } from '../lib/keyboardDock'
 import { takeOff, type Takeoff } from '../lib/noteSheet'
+import { SpokenLayer } from '../lib/spokenLayer'
+import { useDictation } from '../lib/useDictation'
 import { DayNotes } from './DayNotes'
 import { PillarChip } from './WorkspaceNav'
 
@@ -32,11 +34,11 @@ interface DumpComposerProps {
   onSubmit: () => void
   submitLabel: string
   busy: boolean
+  /** Stops the AI; the text comes back into the field. */
+  onStop: () => void
   addLabel: string
   addDisabled?: boolean
   onAdd: () => void
-  listening: boolean
-  onVoice: () => void
   pillars: Pillar[]
   onNavigate: (path: string) => void
   /** Long notes turn the bar into a big sheet, and the page makes room for it. */
@@ -51,6 +53,7 @@ interface DumpComposerProps {
   /** By day the main button keeps the text too: an entry is written in the evening. */
   onlyKeeps: boolean
   onRemoveNote: (note: DayNote) => void
+  onEditNote: (note: DayNote, text: string) => void
   /** Extra actions on the left side of the toolbar. */
   children?: ReactNode
 }
@@ -66,11 +69,10 @@ export function DumpComposer({
   onSubmit,
   submitLabel,
   busy,
+  onStop,
   addLabel,
   addDisabled = false,
   onAdd,
-  listening,
-  onVoice,
   pillars,
   onNavigate,
   onBigChange,
@@ -80,9 +82,14 @@ export function DumpComposer({
   keeping,
   onlyKeeps,
   onRemoveNote,
+  onEditNote,
   children,
 }: DumpComposerProps) {
   const cardRef = useRef<HTMLFormElement | null>(null)
+  const fieldRef = useRef<HTMLTextAreaElement | null>(null)
+  const spokenRef = useRef<SpokenLayer | null>(null)
+  const dictation = useDictation(fieldRef, spokenRef, onChange)
+  useTypingAnywhere(fieldRef, !busy)
   const takeoffRef = useRef<Takeoff | null>(null)
   const [long, setLong] = useState(false)
   const { docked, release } = useKeyboardDock(cardRef, !busy)
@@ -122,16 +129,18 @@ export function DumpComposer({
 
   const send = () => {
     if (onlyKeeps) return keep()
+    dictation.finish()
     if (docked) {
       // The island (lib/dumpIsland.ts) starts from where the bar stands on the page.
       flushSync(release)
-      cardRef.current?.querySelector('textarea')?.blur()
+      fieldRef.current?.blur()
     }
     onSubmit()
   }
 
   const keep = () => {
-    if (!keeping) takeoffRef.current = takeOff(cardRef.current?.querySelector('textarea'))
+    dictation.finish()
+    if (!keeping) takeoffRef.current = takeOff(fieldRef.current)
     onKeep()
   }
 
@@ -155,7 +164,7 @@ export function DumpComposer({
 
   return (
     <>
-      <DayNotes notes={notes} busy={busy} brief={big} onRemove={onRemoveNote} takeoffRef={takeoffRef} />
+      <DayNotes notes={notes} busy={busy} brief={big} onRemove={onRemoveNote} onEdit={onEditNote} takeoffRef={takeoffRef} />
       <form
         ref={cardRef}
         className={`dump-composer-card ${busy ? 'is-busy' : ''} ${big ? 'is-big' : ''} ${docked ? 'is-docked' : ''}`}
@@ -170,7 +179,16 @@ export function DumpComposer({
         <PromptField
           id={id}
           label={label}
-          placeholder={notes.length > 0 ? t('Anything else?') : placeholder}
+          placeholder={
+            dictation.listening
+              ? t('I’m listening. Say what you did…')
+              : notes.length > 0
+                ? t('Anything else?')
+                : placeholder
+          }
+          fieldRef={fieldRef}
+          spokenRef={spokenRef}
+          speaking={dictation.listening}
           rows={rows}
           value={value}
           readOnly={busy}
@@ -256,22 +274,47 @@ export function DumpComposer({
 
             <button
               type="button"
-              className={`dump-icon-btn ${listening ? 'is-listening' : ''}`}
-              aria-label={listening ? t('Stop dictation') : t('Dictate')}
-              aria-pressed={listening}
-              title={listening ? t('Stop dictation') : t('Dictate')}
-              onClick={onVoice}
+              className={`dump-icon-btn dump-voice-btn ${dictation.listening ? 'is-listening' : ''} ${
+                dictation.hearing ? 'is-hearing' : ''
+              }`}
+              aria-label={dictation.listening ? t('Stop dictation') : t('Dictate')}
+              aria-pressed={dictation.listening}
+              title={dictation.listening ? t('Stop dictation') : t('Dictate')}
+              disabled={busy}
+              onClick={dictation.toggle}
               data-node-id="4:43"
             >
-              <span className="asset-box asset-box--18" aria-hidden="true">
-                <img className="icon" src={iconVoice} alt="" />
-              </span>
+              {dictation.listening ? (
+                <span className="voice-bars" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                  <i />
+                </span>
+              ) : (
+                <span className="asset-box asset-box--18" aria-hidden="true">
+                  <img className="icon" src={iconVoice} alt="" />
+                </span>
+              )}
             </button>
 
+            {busy ? (
+              <button
+                type="button"
+                className="dump-parse-submit-btn"
+                aria-label={t('Stop')}
+                title={t('Stop (Esc)')}
+                onClick={onStop}
+              >
+                <svg className="stop-sign" viewBox="0 0 10 10" aria-hidden="true">
+                  <rect width="10" height="10" rx="2.4" />
+                </svg>
+              </button>
+            ) : (
             <button
               type="submit"
               className="dump-parse-submit-btn"
-              disabled={busy || keeping || (wordCount === 0 && (onlyKeeps || notes.length === 0))}
+              disabled={keeping || (wordCount === 0 && (onlyKeeps || notes.length === 0))}
               aria-label={mainLabel}
               title={`${mainLabel} (Ctrl/Cmd + Enter)`}
               data-node-id="4:46"
@@ -280,6 +323,7 @@ export function DumpComposer({
                 <img className="icon" src={iconParseSubmit} alt="" />
               </span>
             </button>
+            )}
           </div>
         </div>
       </form>
@@ -336,6 +380,29 @@ function useSmoothHeight(
   }, [ref, value, big, docked])
 }
 
+/** Keys pressed while nothing is chosen are the beginning of a note, so they go to the field. */
+function useTypingAnywhere(ref: RefObject<HTMLTextAreaElement | null>, active: boolean) {
+  useEffect(() => {
+    if (!active) return
+    const listen = (e: globalThis.KeyboardEvent) => {
+      const field = ref.current
+      if (!field || e.defaultPrevented || document.querySelector('dialog[open], [role="menu"]')) return
+      const target = e.target as HTMLElement
+      if (target.closest('input:not([type="checkbox"]), textarea, select, [contenteditable]')) return
+      const isPaste = (e.ctrlKey || e.metaKey) && !e.altKey && e.code === 'KeyV'
+      const isLetter =
+        ((e.key.length === 1 && e.key !== ' ') || e.key === 'Dead') &&
+        ((!e.ctrlKey && !e.metaKey && !e.altKey) || e.getModifierState('AltGraph'))
+      if (!isPaste && !isLetter) return
+      // The key itself is still on its way and lands in the field.
+      field.focus()
+      field.setSelectionRange(field.value.length, field.value.length)
+    }
+    window.addEventListener('keydown', listen)
+    return () => window.removeEventListener('keydown', listen)
+  }, [ref, active])
+}
+
 /** How deep the text melts at an edge it is scrolled under. */
 const FADE = 44
 
@@ -351,6 +418,10 @@ interface PromptFieldProps {
   big: boolean
   /** How many lines the text takes now. */
   onLines: (lines: number) => void
+  fieldRef: RefObject<HTMLTextAreaElement | null>
+  spokenRef: RefObject<SpokenLayer | null>
+  /** Words are being dictated: the cursor glides after them, and the field scrolls along. */
+  speaking: boolean
 }
 
 /**
@@ -368,8 +439,12 @@ function PromptField({
   onKeyDown,
   big,
   onLines,
+  fieldRef,
+  spokenRef,
+  speaking,
 }: PromptFieldProps) {
-  const fieldRef = useRef<HTMLTextAreaElement | null>(null)
+  const layerRef = useRef<HTMLDivElement | null>(null)
+  const caretAt = useRef({ line: 0, height: 0 })
   const caretRef = useRef<HTMLSpanElement | null>(null)
   const mirrorRef = useRef<HTMLDivElement | null>(null)
 
@@ -393,8 +468,11 @@ function PromptField({
     const x = Math.min(mark.offsetLeft, field.clientWidth - 2)
     const y = mark.offsetTop - field.scrollTop
     const collapsed = field.selectionStart === field.selectionEnd
-    const active = document.activeElement === field || !field.value
+    const active = document.activeElement === field || !field.value || speaking
     const inView = y > -12 && y < field.clientHeight - 8
+    // Only along a line: to the next one it goes at once, not across the text.
+    caret.classList.toggle('is-gliding', speaking && caretAt.current.line === mark.offsetTop)
+    caretAt.current = { line: mark.offsetTop, height: line }
     caret.style.transform = `translate(${x}px, ${y + 1}px)`
     caret.classList.toggle('is-on', collapsed && active && inView)
     // Restart the blink so the cursor stays solid while it is moving.
@@ -405,13 +483,33 @@ function PromptField({
     field.style.setProperty('--text-height', `${Math.ceil(mirror.getBoundingClientRect().height)}px`)
 
     const below = field.scrollHeight - field.clientHeight - field.scrollTop
-    field.style.setProperty('--fade-top', `${Math.min(FADE, field.scrollTop)}px`)
-    field.style.setProperty('--fade-bottom', `${below > 1 ? Math.min(FADE, below) : 0}px`)
-  }, [onLines])
+    // For the field and the spoken words over it.
+    const box = field.parentElement!
+    box.style.setProperty('--fade-top', `${Math.min(FADE, field.scrollTop)}px`)
+    box.style.setProperty('--fade-bottom', `${below > 1 ? Math.min(FADE, below) : 0}px`)
+    spokenRef.current?.place()
+  }, [onLines, fieldRef, spokenRef, speaking])
 
   // The big sheet may have a scrollbar, which changes how the text wraps. An empty field is as high
   // as its placeholder; measured late, the bar would move away from under a click on its buttons.
   useLayoutEffect(placeCaret, [placeCaret, value, placeholder, big])
+
+  useLayoutEffect(() => {
+    const layer = new SpokenLayer(fieldRef.current!, layerRef.current!)
+    spokenRef.current = layer
+    return () => layer.close()
+  }, [fieldRef, spokenRef])
+
+  // Typing scrolls the field by itself, spoken words do not.
+  useEffect(() => {
+    const field = fieldRef.current
+    if (!speaking || !field) return
+    const { line, height } = caretAt.current
+    const bottom = line + height * 2
+    if (bottom > field.scrollTop + field.clientHeight) {
+      field.scrollTo({ top: bottom - field.clientHeight, behavior: 'smooth' })
+    }
+  }, [speaking, value, fieldRef])
 
   useEffect(() => {
     const field = fieldRef.current
@@ -430,7 +528,7 @@ function PromptField({
       document.fonts.removeEventListener('loadingdone', placeCaret)
       observer.disconnect()
     }
-  }, [placeCaret])
+  }, [placeCaret, fieldRef])
 
   return (
     <div className="dump-composer-input-row" data-node-id="4:29">
@@ -452,6 +550,7 @@ function PromptField({
           autoFocus
           data-node-id="4:31"
         />
+        <div ref={layerRef} className="spoken-layer" aria-hidden="true" hidden />
         <span ref={caretRef} className="dump-composer-caret" aria-hidden="true" data-node-id="4:30" />
         <div ref={mirrorRef} className="caret-mirror" aria-hidden="true" />
       </div>

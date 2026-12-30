@@ -56,6 +56,8 @@ export interface DumpStory<T> {
   onEnd: () => void
   /** Errors that are really a question for the user: the prompt bar just opens again. */
   isQuestion?: (error: unknown) => boolean
+  /** The pill gets a Stop button for as long as it waits. */
+  onStop?: () => void
 }
 
 export interface DumpShow<T> {
@@ -209,6 +211,7 @@ class Scene {
   stop() {
     if (this.clock.stopped) return
     this.clock.stop()
+    this.#label?.close()
     this.#under.remove()
     this.#over.remove()
     for (const node of this.#touched) {
@@ -357,7 +360,7 @@ class Scene {
 
   /* ---------- 1. The prompt bar becomes a pill ---------- */
 
-  async fold(words: string, onWait: () => void) {
+  async fold(words: string, onWait: () => void, onStop?: () => void) {
     const bar = this.#find('bar')
     const field = this.#find('field')
     const tools = this.#find('tools')
@@ -367,6 +370,7 @@ class Scene {
     const pill = this.#shell(box, 'card', getComputedStyle(bar).borderTopColor)
     this.#pill = pill
     this.#label = new PillLabel(this.clock, this.#over, pill)
+    if (onStop) this.#label.offerStop(onStop)
     pill.drain = snug(submit)
     pill.ink = 1
     // A pointer over the button has turned it light.
@@ -968,7 +972,7 @@ export function showDump<T>(stage: HTMLElement, story: DumpStory<T>): DumpShow<T
         (error: unknown) => ({ ok: false as const, error }),
       )
       .finally(() => (settled = true))
-    const folded = play((s) => s.fold(story.words, wait))
+    const folded = play((s) => s.fold(story.words, wait, story.onStop))
     wait()
     await folded
     const patience = window.setTimeout(() => {

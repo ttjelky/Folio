@@ -11,7 +11,7 @@ import { getPillarGlyphSrc, PillarChip, WorkspaceNav } from '../components/Works
 import { useYearDialog } from '../components/YearDialog'
 import type { FolioUser } from '../lib/authApi'
 import { formatDate, formatShortDate, todayIso } from '../lib/dates'
-import { confirmDeleteEntry } from '../lib/entries'
+import { confirmDeleteEntry, useRestored } from '../lib/entries'
 import { toast, toastError } from '../lib/feedback'
 import {
   askArchive,
@@ -82,6 +82,7 @@ export default function LogPage({ onUserUpdated, onNavigate: leaveFor }: LogPage
   /** The oldest day on the page and the filter it was loaded for, so that a reload keeps the place. */
   const reached = useRef({ filter: '', through: '' })
   const reload = useCallback(() => setReloadCount((n) => n + 1), [])
+  useRestored(reload)
   /** A question does not filter while it is typed; it is asked with Enter. */
   const isQuestion = searchQuery.trim().endsWith('?')
 

@@ -1,4 +1,5 @@
 /** The line inside the ink pill of an island scene: an icon and words, which may run like a reel. */
+import { t } from './i18n'
 import { Clock, ease, ignore, type Pace, type Shell } from './inkMotion'
 
 export const PILL = 52
@@ -13,11 +14,16 @@ const ICONS = {
   fail: '<path d="M8 3.2v5.6M8 12.4v.1"/>',
 }
 
+/** Room for the Stop button at the end of the pill. */
+const STOP = 34
+
 export class PillLabel {
   #clock: Clock
   #layer: HTMLElement
   #pill: Shell
-  #now: { node: HTMLElement; width: number; stop: () => void } | null = null
+  /** `shift` is how far the words stand to the left of the middle. */
+  #now: { node: HTMLElement; width: number; shift: number; stop: () => void } | null = null
+  #button: HTMLButtonElement | null = null
 
   constructor(clock: Clock, layer: HTMLElement, pill: Shell) {
     this.#clock = clock
@@ -29,10 +35,46 @@ export class PillLabel {
     return this.#now !== null
   }
 
+  /**
+   * A real button on the pill while it waits. It lies in a layer of its own, because the others are
+   * hidden from screen readers.
+   */
+  offerStop(onStop: () => void) {
+    const layer = document.createElement('div')
+    layer.className = this.#layer.className
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'pill-stop'
+    button.title = t('Stop (Esc)')
+    button.setAttribute('aria-label', t('Stop'))
+    button.innerHTML = '<svg viewBox="0 0 10 10" aria-hidden="true"><rect width="10" height="10" rx="2.4"/></svg>'
+    button.addEventListener('click', onStop)
+    layer.append(button)
+    this.#layer.after(layer)
+    this.#button = button
+    void this.#clock.tween(220, (p) => (button.style.opacity = `${p}`), { delay: 260 })
+  }
+
+  #takeStopAway() {
+    const button = this.#button
+    if (!button) return
+    this.#button = null
+    button.inert = true
+    const from = Number(button.style.opacity || 1)
+    this.#clock.tween(110, (p) => (button.style.opacity = `${from * (1 - p)}`)).then(() => button.parentElement?.remove(), ignore)
+  }
+
+  /** Takes away what is not in the layer of the scene. */
+  close() {
+    this.#button?.parentElement?.remove()
+    this.#button = null
+  }
+
   /** Changes the words, and the pill takes the width they need. */
   show(icon: keyof typeof ICONS, words: string, reading = false) {
     const pill = this.#pill
     const old = this.#now
+    if (icon !== 'wait') this.#takeStopAway()
     if (old) {
       old.stop()
       const { style } = old.node
@@ -83,8 +125,9 @@ export class PillLabel {
       { delay: old ? 60 : 150 },
     )
     const width = node.offsetWidth
-    this.#now = { node, width, stop }
-    const w = Math.min(width + 44, window.innerWidth - 32)
+    const room = this.#button ? STOP : 0
+    this.#now = { node, width, shift: room / 2, stop }
+    const w = Math.min(width + 44 + room, window.innerWidth - 32)
     pill.to(
       { x: pill.cx.goal - w / 2, y: pill.cy.goal - PILL / 2, w, h: PILL, r: PILL / 2 },
       old ? NEXT : FOLD_X,
@@ -93,6 +136,7 @@ export class PillLabel {
   }
 
   drop(ms: number) {
+    this.#takeStopAway()
     const label = this.#now
     if (!label) return
     this.#now = null
@@ -112,10 +156,13 @@ export class PillLabel {
 
   /** Keeps the words in the middle of the pill; called for every frame. */
   place() {
-    if (!this.#now) return
-    const { node, width } = this.#now
     const b = this.#pill.box
-    node.style.transform = `translate(${b.x + b.w / 2}px, ${b.y + b.h / 2}px) translate(-50%, -50%)`
-    node.style.clipPath = `inset(-20px ${Math.max(0, (width - b.w) / 2 + 14)}px)`
+    if (this.#button) {
+      this.#button.style.transform = `translate(${b.x + b.w - 26}px, ${b.y + b.h / 2}px) translate(-50%, -50%)`
+    }
+    if (!this.#now) return
+    const { node, width, shift } = this.#now
+    node.style.transform = `translate(${b.x + b.w / 2 - shift}px, ${b.y + b.h / 2}px) translate(-50%, -50%)`
+    node.style.clipPath = `inset(-20px ${Math.max(0, (width - b.w) / 2 + shift + 14)}px)`
   }
 }
