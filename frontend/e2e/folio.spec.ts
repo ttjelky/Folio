@@ -565,12 +565,15 @@ test('what is typed while the editor saves is not taken for saved', async ({ pag
     await held
     await route.continue()
   })
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByRole('button', { name: 'Publish', exact: true }).click()
   await page.getByLabel('Day title').fill('A slow day, longer')
   answer()
-  await expect(page.locator('.editor-save-indicator')).toHaveText('Unsaved changes')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.locator('.editor-save-indicator')).toHaveText('All changes saved')
+  await expect(page.locator('.ed-status')).toHaveText('Unsaved changes')
+  await page.keyboard.press('Control+s')
+  await expect(page.locator('.ed-status')).toHaveText('All changes saved')
+  // Nothing is left to save, so the button only goes to the article.
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  await expect(page.locator('.reader-display-title')).toHaveText('A slow day, longer')
 })
 
 test('a server that does not answer signs nobody out', async ({ page }) => {

@@ -33,19 +33,18 @@ button.parsed-action-pill:disabled {
   opacity: 0.5;
 }
 
-:where(button[class*='btn'], .solid-btn, .parsed-action-pill, .manual-photo-pill, .segmented__option,
-  .action-menu__trigger, .auth-google-btn, .cal-cell, .proj-card, .cal-mobile-day, .effort-scale__step,
-  .photo-picker button, .slash-prompt-bar) {
+:where(button[class*='btn'], .solid-btn, .parsed-action-pill, .segmented__option,
+  .action-menu__trigger, .auth-google-btn, .cal-cell, .proj-card, .cal-mobile-day, .effort-scale__step) {
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease,
     filter 0.15s ease, opacity 0.15s ease, scale 0.12s var(--ease-out);
 }
 
-:is(button[class*='btn'], .solid-btn, .parsed-action-pill, .manual-photo-pill, .action-menu__trigger,
+:is(button[class*='btn'], .solid-btn, .parsed-action-pill, .action-menu__trigger,
   .auth-google-btn, .effort-scale__step):active:not(:disabled) {
   scale: 0.96;
 }
 
-:is(.cal-cell, .proj-card, .cal-mobile-day, .photo-picker button):active {
+:is(.cal-cell, .proj-card, .cal-mobile-day):active {
   scale: 0.985;
 }
 
@@ -682,7 +681,7 @@ textarea {
   overflow-wrap: anywhere;
 }
 
-.auto-textarea:is(.auth-input, .parsed-raw-textarea, .manual-photo-block__split-notes) {
+.auto-textarea:is(.auth-input, .parsed-raw-textarea) {
   display: block;
   height: auto;
   padding-block: 11px;
@@ -800,6 +799,43 @@ textarea {
 .action-menu__item:focus {
   background: var(--bg-subtle);
   outline: none;
+}
+
+.action-menu__item:has(.action-menu__mark, .action-menu__keys) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.action-menu__mark {
+  width: 18px;
+  text-align: center;
+  color: var(--ink-muted);
+}
+
+.action-menu__keys {
+  margin-left: auto;
+  padding-left: 18px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.action-menu__item[aria-current] {
+  font-weight: 700;
+}
+
+.action-menu__item.is-apart {
+  position: relative;
+  margin-top: 11px;
+}
+
+.action-menu__item.is-apart::before {
+  content: '';
+  position: absolute;
+  inset: -6px 12px auto;
+  height: 1px;
+  background: var(--border-subtle);
 }
 
 .action-menu__item.is-danger {
@@ -1036,16 +1072,6 @@ label.checklist-task-card__row .checklist-task-card__title {
   margin-left: auto;
 }
 
-.manual-checklist-card .checklist-task-card__meta {
-  flex-wrap: nowrap;
-  gap: 6px;
-}
-
-.manual-checklist-card .checklist-duration-mono {
-  margin-left: auto;
-  white-space: nowrap;
-}
-
 /* ---------- Score chart ---------- */
 
 .score-chart__box {
@@ -1162,10 +1188,6 @@ label.checklist-task-card__row .checklist-task-card__title {
   vertical-align: 3px;
 }
 
-.editor-save-indicator.is-dirty img {
-  filter: grayscale(1);
-}
-
 .cal-cell__pts {
   font-family: var(--font-mono);
   font-weight: 500;
@@ -1224,8 +1246,7 @@ label.checklist-task-card__row .checklist-task-card__title {
   gap: 8px;
 }
 
-.proj-changelogs-empty,
-.manual-checklist-empty {
+.proj-changelogs-empty {
   margin: 0;
   padding: 14px 0;
   font-size: 14px;
@@ -1415,110 +1436,6 @@ button.onb-option:active:not(:disabled) {
   margin-top: 44px;
 }
 
-/* ---------- Manual editor ---------- */
-
-.manual-heading-input,
-.manual-para-input,
-.manual-quote-input,
-.manual-sheet__title-input,
-.manual-sheet__lead-input {
-  field-sizing: content;
-  resize: none;
-}
-
-.manual-para-input--code {
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: var(--bg-subtle);
-  font-family: var(--font-mono);
-  font-size: 13.5px;
-}
-
-.manual-heading-input--h3 {
-  font-size: 19px;
-}
-
-.block-tools {
-  display: inline-flex;
-  flex-shrink: 0;
-  gap: 2px;
-  opacity: 0;
-  transition: opacity 0.15s ease;
-}
-
-:is(.manual-heading-row, .manual-para-row, .manual-quote-row, .manual-photo-block):is(:hover, :focus-within)
-  .block-tools {
-  opacity: 1;
-}
-
-.block-tools button {
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  font-size: 14px;
-  line-height: 1;
-  color: var(--ink-secondary);
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-
-.block-tools button:hover:not(:disabled) {
-  background: var(--fill-hover);
-  color: var(--ink-primary);
-}
-
-.block-tools button.is-danger:hover {
-  background: var(--error-bg);
-  color: var(--error-ink);
-}
-
-.block-tools button:disabled {
-  opacity: 0.3;
-}
-
-.editor-preview-btn.is-on {
-  background: var(--accent-sun);
-}
-
-.editor-preview {
-  max-width: 780px;
-  margin: 0 auto;
-  padding: 40px 24px 80px;
-}
-
-.photo-picker {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-}
-
-.photo-picker button {
-  aspect-ratio: 4 / 3;
-  padding: 0;
-  border: 0;
-  border-radius: 14px;
-  overflow: hidden;
-}
-
-.photo-picker button:hover {
-  filter: brightness(0.86);
-}
-
-.photo-picker img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-@media (hover: none) {
-  .block-tools {
-    opacity: 1;
-  }
-}
-
 /* ---------- Narrow screens ---------- */
 
 @media (min-width: 861px) and (max-width: 1120px) {
@@ -1567,61 +1484,12 @@ button.onb-option:active:not(:disabled) {
     display: none;
   }
 
-  .reader-topbar,
-  .editor-topbar {
+  .reader-topbar {
     gap: 8px;
   }
 
-  .reader-topbar__right,
-  .editor-topbar__actions,
-  .editor-topbar__left {
+  .reader-topbar__right {
     gap: 6px;
-  }
-
-  .editor-topbar__actions button {
-    padding-inline: 12px;
-  }
-
-  /* The colour of the dot still tells whether the text is saved. */
-  .editor-save-indicator span:last-child {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
-  .rich-toolbar {
-    max-width: calc(100% - 32px);
-    border-radius: 22px;
-    justify-content: center;
-  }
-
-  /* Tools take their own line, and only under the block that is being edited. */
-  .manual-heading-row,
-  .manual-para-row,
-  .manual-quote-row {
-    flex-wrap: wrap;
-  }
-
-  :is(.manual-heading-row, .manual-para-row, .manual-quote-row) .block-tools {
-    display: none;
-    width: 100%;
-    justify-content: flex-end;
-  }
-
-  :is(.manual-heading-row, .manual-para-row, .manual-quote-row):focus-within .block-tools {
-    display: inline-flex;
-  }
-
-  .block-tools button {
-    width: 36px;
-    height: 36px;
-  }
-
-  .manual-photo-block__controls,
-  .manual-photo-block__btns {
-    flex-wrap: wrap;
   }
 
   .action-menu__trigger {
@@ -1804,8 +1672,7 @@ button.onb-option:active:not(:disabled) {
     --btn-ink: var(--pillar-lavender-ink);
   }
 
-  .manual-extract-ai-btn,
-  .rich-toolbar__btn--ai,
+  .ed-ai-btn,
   .patch-tag--improved,
   .ws-pillar-chip--eng {
     --btn-bg: var(--pillar-eng-bg);
@@ -1856,7 +1723,7 @@ button.onb-option:active:not(:disabled) {
   .btn-primary-dark,
   .auth-submit-btn,
   .onb-continue-btn:not(.is-danger),
-  .editor-publish-btn,
+  .ed-save-btn,
   .solid-btn,
   .dump-parse-submit-btn,
   .proj-structure-cta,
@@ -1869,7 +1736,7 @@ button.onb-option:active:not(:disabled) {
   .btn-primary-dark,
   .auth-submit-btn,
   .onb-continue-btn,
-  .editor-publish-btn,
+  .ed-save-btn,
   .solid-btn,
   .dump-parse-submit-btn,
   .stamp-sync-btn {
@@ -1883,14 +1750,13 @@ button.onb-option:active:not(:disabled) {
 
   :is(
       .proj-structure-cta,
-      .manual-extract-ai-btn,
-      .rich-toolbar__btn--ai,
+      .ed-ai-btn,
       .patch-tag--btn,
       .ws-pillar-chip--interactive,
       .btn-primary-dark,
       .auth-submit-btn,
       .onb-continue-btn,
-      .editor-publish-btn,
+      .ed-save-btn,
       .solid-btn,
       .dump-parse-submit-btn,
       .stamp-sync-btn,
@@ -1901,7 +1767,6 @@ button.onb-option:active:not(:disabled) {
       .cal-today-pill,
       .cal-open-article-btn,
       .gcal-sync-pill--connect,
-      .editor-preview-btn,
       .empty-archive-cta,
       .parsed-action-pill,
       .reader-back-btn,
@@ -1918,15 +1783,14 @@ button.onb-option:active:not(:disabled) {
 
   :is(
       .proj-structure-cta,
-      .manual-extract-ai-btn,
-      .rich-toolbar__btn--ai,
+      .ed-ai-btn,
       .patch-tag--btn,
       .ws-pillar-chip--interactive,
       .parsed-action-pill.is-danger,
       .btn-primary-dark,
       .auth-submit-btn,
       .onb-continue-btn,
-      .editor-publish-btn,
+      .ed-save-btn,
       .solid-btn,
       .dump-parse-submit-btn,
       .stamp-sync-btn
@@ -1950,7 +1814,6 @@ button.onb-option:active:not(:disabled) {
       .cal-today-pill,
       .cal-open-article-btn,
       .gcal-sync-pill--connect,
-      .editor-preview-btn:not(.is-on),
       .empty-archive-cta,
       .parsed-action-pill:not(.is-danger),
       .reader-back-btn,
@@ -1974,10 +1837,6 @@ button.onb-option:active:not(:disabled) {
   /* 3. Only the ones that have no hover of their own. */
   .onb-option:not(.is-picked, .onb-option--input):hover:not(:disabled) {
     background: var(--bg-subtle);
-  }
-
-  .editor-preview-btn.is-on:hover:not(:disabled) {
-    background: #f0d450;
   }
 
   :is(.action-menu__trigger.is-on-dark, .toast__action, .toast__close):hover:hover {

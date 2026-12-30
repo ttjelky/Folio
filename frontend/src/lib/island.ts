@@ -47,8 +47,8 @@ document.addEventListener(
     const pressed = e.target instanceof Element ? e.target.closest<HTMLElement>('button, a') : null
     // The list of a menu is gone by then; the button that opened it stays.
     const menuButton = pressed
-      ?.closest('.action-menu, .slash-prompt-wrap')
-      ?.querySelector<HTMLElement>('.action-menu__trigger, .slash-prompt-bar')
+      ?.closest('.action-menu')
+      ?.querySelector<HTMLElement>('[aria-haspopup="menu"]')
     const element = menuButton ?? pressed
     // Taken now: a page may replace the whole dialog before the new one opens.
     const motion = (element && folding.get(element)?.capture()) ?? null

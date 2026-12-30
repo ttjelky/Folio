@@ -26,11 +26,6 @@
     font-size: 12px;
   }
 
-  /* Not under the navigation. */
-  .slash-list {
-    scroll-margin-bottom: 96px;
-  }
-
   .toast.is-wide {
     flex-wrap: wrap;
     row-gap: 8px;
@@ -166,8 +161,7 @@
 
   /* ---------- Dump: editing the day ---------- */
 
-  .checklist-task-card,
-  .manual-checklist-card .checklist-task-card {
+  .checklist-task-card {
     padding: 12px 0;
     border: 0;
     border-radius: 0;
@@ -535,39 +529,6 @@
     border-top: 1px solid var(--border-subtle);
   }
 
-  /* ---------- Editor ---------- */
-
-  .rich-toolbar {
-    flex-wrap: nowrap;
-    justify-content: flex-start;
-    border-radius: var(--radius-pill);
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .rich-toolbar::-webkit-scrollbar {
-    display: none;
-  }
-
-  .rich-toolbar > * {
-    flex-shrink: 0;
-  }
-
-  /* The bar scrolls sideways, and what it is most used for must not be off its edge. */
-  .rich-toolbar__btn--ai {
-    order: -1;
-  }
-
-  .manual-sheet {
-    padding: 0 4px;
-    border: 0;
-    background: none;
-  }
-
-  .manual-heading-tag {
-    display: none;
-  }
-
   /* ---------- Projects ---------- */
 
   /* The list is a row to pick from; the chosen project tells the rest itself. */
@@ -752,30 +713,6 @@
 @media (max-width: 400px) {
   html[lang='uk'] .settings-row .segmented__option {
     padding-inline: 10px;
-  }
-
-  html[lang='uk'] .editor-topbar {
-    gap: 6px;
-
-    .reader-back-btn {
-      padding-inline: 8px;
-    }
-
-    .editor-topbar__actions button {
-      padding-inline: 7px;
-      font-size: 13px;
-    }
-  }
-}
-
-@media (max-width: 480px) {
-  /* The arrow says enough; the word stays for a screen reader. */
-  html[lang='uk'] .editor-topbar .reader-back-btn > span:last-child {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
   }
 }
 

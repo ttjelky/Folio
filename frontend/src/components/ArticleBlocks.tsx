@@ -4,7 +4,7 @@ import { t } from '../lib/i18n'
 import { RichText } from './RichText'
 import { usePhotoViewer } from './usePhotoViewer'
 
-/** The body of an article, the same in the reader and in the editor's preview. */
+/** The body of an article, the same in the reader and in the calendar. */
 export function ArticleBlocks({ blocks, title }: { blocks: ArticleBlock[]; title: string }) {
   let headingCounter = 0
   const photos = blocks.filter((block) => block.type === 'photo')
@@ -14,11 +14,12 @@ export function ArticleBlocks({ blocks, title }: { blocks: ArticleBlock[]; title
     if (block.type === 'h2' || block.type === 'h3') {
       headingCounter += 1
       const num = String(headingCounter).padStart(2, '0')
+      const Heading = block.type
       const secId = `sec-block-${idx}`
       return (
         <div key={block.id || idx} id={secId} className="reader-subtopic-head">
           <span className="reader-subtopic-num">{num}</span>
-          <h2 className="reader-subtopic-title">{block.text}</h2>
+          <Heading className="reader-subtopic-title">{block.text}</Heading>
         </div>
       )
     }

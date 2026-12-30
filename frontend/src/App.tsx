@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 
 import { FeedbackHost } from './components/FeedbackHost'
 import { JumpDialog } from './components/JumpDialog'
-import { PageSkeleton } from './components/PageState'
+import { LoadError, PageSkeleton } from './components/PageState'
 import { fetchSession, logoutAccount, type FolioUser } from './lib/authApi'
 import { loadLastUser, saveLastUser } from './lib/draftStore'
 import { setUserTimezone, writingDay } from './lib/dates'
@@ -20,12 +20,20 @@ import CalendarPage from './pages/CalendarPage'
 import DumpPage from './pages/DumpPage'
 import LandingPage from './pages/LandingPage'
 import LogPage from './pages/LogPage'
-import ManualEditorPage from './pages/ManualEditorPage'
 import OnboardingPage from './pages/OnboardingPage'
 import PrivacyPage from './pages/PrivacyPage'
 import ProjectsPage from './pages/ProjectsPage'
 import PublicProjectPage from './pages/PublicProjectPage'
 import SettingsPage from './pages/SettingsPage'
+
+/** Only the editor needs its large library, so it comes a moment after the other pages. */
+const loadEditor = () => import('./pages/ManualEditorPage')
+const ManualEditorPage = lazy(() =>
+  // Offline, or Folio was updated since this tab was opened.
+  loadEditor().catch(() => ({
+    default: () => <LoadError message={t('Please try again.')} onRetry={() => window.location.reload()} />,
+  })),
+)
 
 const BACK_TABS = { Calendar: 'calendar', Log: 'log', Dump: 'dump' } as const
 
@@ -222,6 +230,14 @@ function Pages() {
     void navigate('/')
   }, [navigate, setUser])
 
+  // Then the editor opens at once, also without a connection.
+  const isSignedIn = user !== null
+  useEffect(() => {
+    if (!isSignedIn) return
+    const timer = window.setTimeout(() => void loadEditor().catch(() => undefined), 4000)
+    return () => window.clearTimeout(timer)
+  }, [isSignedIn])
+
   // A search from elsewhere opens the Log anew, also when it is the open page.
   const [logSearches, setLogSearches] = useState(0)
   const searchLog = (words: string) =>
@@ -234,7 +250,15 @@ function Pages() {
   const canJump = sessionLoaded && user && user.onboarding_completed !== false && loc.pathname.startsWith('/app')
   return (
     <>
-      {page}
+      <Suspense
+        fallback={
+          <div className="ws-page">
+            <PageSkeleton shape="article" />
+          </div>
+        }
+      >
+        {page}
+      </Suspense>
       {canJump && (
         <JumpDialog
           onNavigate={navigate}

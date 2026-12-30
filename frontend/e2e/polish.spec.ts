@@ -160,6 +160,7 @@ test('the quick search finds pages, days, dates and projects', async ({ page, is
   await field.fill(entry.day_title.toLowerCase())
   await page.getByRole('option', { name: entry.day_title }).first().click()
   await expect(page).toHaveURL(new RegExp(`/app/articles/${entry.id}$`))
+  await expect(field).toBeHidden()
 
   await page.keyboard.press('Control+KeyK')
   await field.fill('yesterday')

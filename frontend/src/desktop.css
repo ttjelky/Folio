@@ -6,7 +6,7 @@
    ========================================================================== */
 
 @media (min-width: 861px) {
-  :is(.ws-page, .reader-page, .manual-editor-page) {
+  :is(.ws-page, .reader-page) {
     --shadow-card: 0 1px 2px rgba(28, 25, 23, 0.03);
   }
 
@@ -200,9 +200,7 @@
   /* ---------- Editing: the text is the card, the rail lies beside it ---------- */
 
   .daily-score-card,
-  .checklist-sync-card,
-  .manual-checklist-card,
-  .publish-options-card {
+  .checklist-sync-card {
     padding: 20px 8px;
     border: 0;
     border-radius: 0;
@@ -210,14 +208,8 @@
     box-shadow: none;
   }
 
-  .checklist-sync-card,
-  .publish-options-card {
+  .checklist-sync-card {
     border-top: 1px solid var(--border-subtle);
-  }
-
-  .live-score-card,
-  .live-score-card.is-neutral {
-    border-color: transparent;
   }
 
   /* ---------- Projects: the new update is the card ---------- */

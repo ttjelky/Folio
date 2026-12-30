@@ -1,17 +1,14 @@
 import imgSunburst from '../assets/figma/card-sunburst-risograph.webp'
 import imgTerrier from '../assets/figma/card-terrier-in-clouds.webp'
 import imgTulips from '../assets/figma/card-moody-tulips.webp'
-import { t, type Text } from './i18n'
+import { t } from './i18n'
 
-export const PHOTO_GALLERY: { key: string; label: Text; src: string }[] = [
-  { key: 'tulips', label: 'Tulips', src: imgTulips },
-  { key: 'sunburst', label: 'Sunburst', src: imgSunburst },
-  { key: 'terrier', label: 'Terrier', src: imgTerrier },
-]
+/** Entries name these pictures of Folio by a word instead of an address. */
+const PICTURES: Record<string, string> = { tulips: imgTulips, sunburst: imgSunburst, terrier: imgTerrier }
 
 export function resolvePhotoSrc(imageUrl?: string): string {
   if (imageUrl && /^(data:|https?:|\/)/.test(imageUrl)) return imageUrl
-  return (PHOTO_GALLERY.find((photo) => photo.key === imageUrl) ?? PHOTO_GALLERY[0]).src
+  return PICTURES[imageUrl ?? ''] ?? imgTulips
 }
 
 /** The pictures among what is dropped or pasted. */
