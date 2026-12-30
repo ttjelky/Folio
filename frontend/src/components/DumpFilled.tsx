@@ -3,6 +3,7 @@ import { useState, type ReactNode, type RefObject } from 'react'
 import iconStampCheck from '../assets/figma/icon-stamp-check.svg'
 import type { ChecklistItem, DailyLog } from '../lib/folioApi'
 import { t, times } from '../lib/i18n'
+import { linkTo } from '../lib/links'
 import { resolvePhotoSrc } from '../lib/photos'
 import { dayShort } from '../lib/score'
 import { ActionMenu } from './ActionMenu'
@@ -141,31 +142,19 @@ export function DumpFilled({
           <div className={`today-article__main ${thumbSrc ? '' : 'has-no-photo'}`}>
             <div>
               <h2 className="today-article__title">
-                <a
-                  href={articlePath}
-                  onClick={(e) => {
-                    e.preventDefault()
-                    onNavigate(articlePath)
-                  }}
-                >
-                  {log.day_title || t('Evening Entry')}
-                </a>
+                <a {...linkTo(articlePath, onNavigate)}>{log.day_title || t('Evening Entry')}</a>
               </h2>
               <p className="today-article__excerpt">{log.excerpt}</p>
             </div>
             {thumbSrc && <img className="today-article__thumb" src={thumbSrc} alt="" />}
           </div>
           <div className="today-card__foot">
-            <button type="button" className="soft-btn" onClick={() => onNavigate(articlePath)}>
+            <a className="soft-btn" {...linkTo(articlePath, onNavigate)}>
               {t('Read article')}
-            </button>
-            <button
-              type="button"
-              className="text-btn"
-              onClick={() => onNavigate(`/app/editor/${log.id}`)}
-            >
+            </a>
+            <a className="text-btn" {...linkTo(`/app/editor/${log.id}`, onNavigate)}>
               {t('Edit')}
-            </button>
+            </a>
           </div>
         </article>
 

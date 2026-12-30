@@ -60,7 +60,7 @@ TEXTS: dict[str, str] = {
     "This entry was structured without AI.": "Цей запис упорядковано без ШІ.",
     "This update was structured without AI.": "Це оновлення впорядковано без ШІ.",
     "Searched by words instead.": "Тому пошук був за словами.",
-    "Polishing needs an AI model.": "Щоб шліфувати текст, потрібен ШІ.",
+    "This needs an AI model.": "Для цього потрібен ШІ.",
     "Check the AI key in Settings.": "Перевірте ключ ШІ в налаштуваннях.",
     # days
     "Use a date like 2026-12-24.": "Потрібна дата на зразок 2026-12-24.",

@@ -4,6 +4,7 @@ import { formatShortDate } from '../lib/dates'
 import { toast, toastError } from '../lib/feedback'
 import { fetchWeek, writeWeekText, type WeekReview } from '../lib/folioApi'
 import { many, num, pts, rich, t } from '../lib/i18n'
+import { linkTo } from '../lib/links'
 import { weekLong } from '../lib/score'
 import { Modal } from './Modal'
 
@@ -78,12 +79,10 @@ export function useWeekDialog(onNavigate: (path: string) => void) {
                 {rich('Best day: {day}, {score}', {
                   day: (
                     <a
-                      href={`/app/articles/${best.id}`}
-                      onClick={(e) => {
-                        e.preventDefault()
+                      {...linkTo(`/app/articles/${best.id}`, (path) => {
                         close()
-                        onNavigate(`/app/articles/${best.id}`)
-                      }}
+                        onNavigate(path)
+                      })}
                     >
                       {best.day_title}
                     </a>

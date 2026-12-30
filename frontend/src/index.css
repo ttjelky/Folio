@@ -1623,7 +1623,13 @@ dialog::backdrop {
   box-shadow: var(--shadow-pill);
 }
 
+.parsed-title-row > h1 {
+  flex: 1;
+  min-width: min(100%, 260px);
+}
+
 .parsed-title-row {
+  flex-wrap: wrap;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -1712,12 +1718,25 @@ dialog::backdrop {
   gap: 8px;
 }
 
+.parsed-article__figure a {
+  display: block;
+  border-radius: 18px;
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+  transition: filter 0.15s ease;
+}
+
+.parsed-article__figure a:hover,
+.reader-photo-full__img-wrap:hover,
+.reader-photo-split__img-wrap:hover {
+  filter: brightness(0.94);
+}
+
 .parsed-article__figure img {
+  display: block;
   width: 100%;
   max-height: 260px;
   object-fit: cover;
-  border-radius: 18px;
-  border: 1px solid var(--border-subtle);
 }
 
 .parsed-article__figure figcaption {
@@ -4489,6 +4508,7 @@ dialog::backdrop {
 }
 
 .reader-photo-full__img-wrap {
+  display: block;
   width: 100%;
   height: 380px;
   border-radius: var(--radius-card);
@@ -4526,6 +4546,7 @@ dialog::backdrop {
 }
 
 .reader-photo-split__img-wrap {
+  display: block;
   width: 100%;
   height: 224px;
   border-radius: var(--radius-md);
@@ -6829,6 +6850,8 @@ button.settings-row:hover {
 
   /* The weeks share the whole screen, and scroll only when the sheet covers some of them. */
   .cal-mobile-scroll {
+    /* Aside a finger turns the month (lib/monthSwipe.ts). */
+    touch-action: pan-y;
     flex: 1 1 0;
     min-height: 0;
     container-type: size;
@@ -7239,9 +7262,67 @@ button.settings-row:hover {
   color: var(--ink-primary);
 }
 
-.log-answer {
+.log-thread {
   width: 100%;
   margin: 12px 0 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.log-exchange.is-earlier .log-answer {
+  color: var(--ink-secondary);
+}
+
+.log-exchange__question {
+  margin: 0 0 4px;
+  font-size: 14px;
+  color: var(--ink-secondary);
+}
+
+.log-answer.is-waiting {
+  color: var(--ink-muted);
+}
+
+.log-further {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  transition: border-color 0.15s ease;
+}
+
+.log-further:hover,
+.log-further:focus-within {
+  border-color: var(--ink-faint);
+}
+
+.log-further__field {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  font-size: 16px;
+  line-height: 1.5;
+  resize: none;
+  color: var(--ink-primary);
+}
+
+.log-further__field::placeholder {
+  color: var(--ink-muted);
+}
+
+.log-further .text-btn {
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.log-answer {
+  width: 100%;
+  margin: 0;
   font-family: var(--font-serif);
   font-size: 24px;
   line-height: 1.4;
@@ -7633,4 +7714,319 @@ a.parsed-action-pill {
 
 .log-search-input::-webkit-search-cancel-button {
   filter: grayscale(1);
+}
+
+/* ---------- Links and found words in a text ---------- */
+
+.text-link {
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-decoration-color: var(--ink-faint);
+  text-underline-offset: 3px;
+  transition: text-decoration-color 0.15s ease;
+}
+
+.text-link:hover {
+  text-decoration-color: currentColor;
+}
+
+.found {
+  padding: 0 1px;
+  border-radius: 3px;
+  background: light-dark(#ffeb8a, #5c4d12);
+  color: inherit;
+}
+
+.found-in {
+  color: var(--ink-muted);
+}
+
+/* ---------- The title of a day, changed where it stands (components/DayTitle.tsx) ---------- */
+
+.day-title,
+.day-title-field {
+  display: block;
+  /* The hover fill reaches a little past the letters, and the letters stay in line with the text. */
+  margin: -4px -10px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  color: inherit;
+}
+
+.day-title {
+  max-width: calc(100% + 20px);
+  cursor: text;
+  overflow-wrap: break-word;
+  transition: background-color 0.15s ease;
+}
+
+.day-title:hover {
+  background: var(--ink-wash);
+}
+
+.day-title-field {
+  width: calc(100% + 20px);
+  outline: 0;
+  resize: none;
+  background: var(--ink-wash);
+}
+
+/* ---------- Writing an article again ---------- */
+
+.wish-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.wish-btn {
+  padding: 9px 16px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink-primary);
+  transition: background-color 0.15s ease;
+}
+
+.wish-btn:hover {
+  background: var(--fill-hover);
+}
+
+/* ---------- An article while it is being written (components/LiveArticle.tsx) ---------- */
+
+.live-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: 28px;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+  transition: opacity 0.24s ease;
+}
+
+.live-sheet.is-leaving {
+  opacity: 0;
+}
+
+/* The first lines melt away under the edge instead of being cut. */
+.live-sheet::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  height: 56px;
+  background: linear-gradient(var(--bg-surface), transparent);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.live-sheet[data-scrolled]::before {
+  opacity: 1;
+}
+
+.live-sheet__text {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 26px 32px 28px;
+}
+
+.live-sheet .parsed-day-title {
+  font-size: 30px;
+}
+
+.live-word {
+  animation: live-word 0.42s ease-out backwards;
+}
+
+@keyframes live-word {
+  from {
+    opacity: 0;
+    filter: blur(4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-word {
+    animation: none;
+  }
+}
+
+/* ---------- Quick search (components/JumpDialog.tsx) ---------- */
+
+.ws-top-nav__jump {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  margin-left: -8px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: rgba(250, 249, 246, 0.72);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.ws-top-nav__jump:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #faf9f6;
+}
+
+.ws-top-nav__jump svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+
+.jump-dialog {
+  width: min(580px, calc(100vw - 32px));
+  border-radius: 28px;
+  overflow: hidden;
+}
+
+.jump-dialog .folio-dialog__body {
+  gap: 0;
+  padding: 0;
+}
+
+.jump-field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 22px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.jump-field img {
+  width: 17px;
+  height: 17px;
+}
+
+.jump-field input {
+  flex: 1;
+  min-width: 0;
+  height: 60px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  font: inherit;
+  font-size: 17px;
+  text-overflow: ellipsis;
+  color: var(--ink-primary);
+}
+
+.jump-field input::placeholder {
+  color: var(--ink-muted);
+}
+
+/* The height stays while the rows change with every letter. */
+.jump-rows {
+  height: min(400px, calc(100dvh - 140px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 10px 12px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(120, 113, 108, 0.5) transparent;
+}
+
+.jump-group {
+  margin: 0;
+  padding: 12px 12px 5px;
+  font-size: 12.5px;
+  color: var(--ink-muted);
+}
+
+.jump-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 16px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--ink-primary);
+  cursor: pointer;
+  scroll-margin: 40px 0 12px;
+}
+
+.jump-row.is-active {
+  background: var(--bg-subtle);
+}
+
+.jump-row__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jump-row__aside {
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.jump-row__more {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--ink-secondary);
+}
+
+.jump-row .jump-dot {
+  background: currentColor;
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 10px;
+  border-radius: 50%;
+}
+
+.keys-list {
+  margin: 0;
+}
+
+.keys-list > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 0;
+  font-size: 14px;
+}
+
+.keys-list dd {
+  display: flex;
+  gap: 5px;
+  margin: 0;
+}
+
+.keys-list kbd {
+  min-width: 26px;
+  padding: 3px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-align: center;
+  white-space: nowrap;
+  color: var(--ink-primary);
 }

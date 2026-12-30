@@ -1122,7 +1122,7 @@ export default function ManualEditorPage({
             </header>
             <div className="parsed-divider" />
             <div className="reader-blocks-flow">
-              <ArticleBlocks blocks={cleanBlocks(blocks)} />
+              <ArticleBlocks blocks={cleanBlocks(blocks)} title={dayTitle || t('Evening Entry')} />
             </div>
           </article>
         </main>

@@ -778,3 +778,10 @@
     clip-path: inset(50%);
   }
 }
+
+/* Under a long title the link begins where the title does. */
+@media (max-width: 860px) {
+  .parsed-read-full-link {
+    margin-left: -8px;
+  }
+}

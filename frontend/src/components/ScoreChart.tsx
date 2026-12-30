@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 
 import { formatDate, formatShortDate, shiftIso, todayIso } from '../lib/dates'
 import type { LogsArchiveResponse } from '../lib/folioApi'
@@ -35,9 +35,11 @@ export function ScoreChart({ points, onOpen }: ScoreChartProps) {
   /** A finger has no hover: its first tap shows the day, a second one on the same day opens it. */
   const onlyShows = useRef(false)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const box = boxRef.current
     if (!box) return
+    // Before the first frame, so that the page has its height at once and may be scrolled to a place.
+    setWidth(box.clientWidth)
     const observer = new ResizeObserver(() => setWidth(box.clientWidth))
     observer.observe(box)
     return () => observer.disconnect()

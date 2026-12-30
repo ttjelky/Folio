@@ -1,10 +1,14 @@
 import type { ArticleBlock } from '../lib/folioApi'
 import { resolvePhotoSrc } from '../lib/photos'
+import { t } from '../lib/i18n'
 import { RichText } from './RichText'
+import { usePhotoViewer } from './usePhotoViewer'
 
 /** The body of an article, the same in the reader and in the editor's preview. */
-export function ArticleBlocks({ blocks }: { blocks: ArticleBlock[] }) {
+export function ArticleBlocks({ blocks, title }: { blocks: ArticleBlock[]; title: string }) {
   let headingCounter = 0
+  const photos = blocks.filter((block) => block.type === 'photo')
+  const { print, viewer } = usePhotoViewer(photos.map((block) => resolvePhotoSrc(block.image_url)), title)
 
   const renderEditorialBlock = (block: ArticleBlock, idx: number) => {
     if (block.type === 'h2' || block.type === 'h3') {
@@ -55,15 +59,21 @@ export function ArticleBlocks({ blocks }: { blocks: ArticleBlock[] }) {
     }
 
     if (block.type === 'photo') {
-      const photoSrc = resolvePhotoSrc(block.image_url)
+      const index = photos.indexOf(block)
+      const photo = (
+        <img
+          src={resolvePhotoSrc(block.image_url)}
+          alt={block.caption || t('{title}, photo {n}', { title, n: index + 1 })}
+        />
+      )
       if (block.layout === 'split') {
         const notes = block.notes ?? []
         return (
           <div key={block.id || idx} className="reader-photo-split" data-node-id="55:166">
             <figure className="reader-photo-split__fig">
-              <div className="reader-photo-split__img-wrap">
-                <img src={photoSrc} alt={block.caption || ''} />
-              </div>
+              <a className="reader-photo-split__img-wrap" {...print(index)}>
+                {photo}
+              </a>
               {block.caption && (
                 <figcaption className="reader-figcaption">{block.caption}</figcaption>
               )}
@@ -93,9 +103,9 @@ export function ArticleBlocks({ blocks }: { blocks: ArticleBlock[] }) {
 
       return (
         <figure key={block.id || idx} className="reader-photo-full" data-node-id="55:158">
-          <div className="reader-photo-full__img-wrap">
-            <img src={photoSrc} alt={block.caption || ''} />
-          </div>
+          <a className="reader-photo-full__img-wrap" {...print(index)}>
+            {photo}
+          </a>
           {block.caption && <figcaption className="reader-figcaption">{block.caption}</figcaption>}
         </figure>
       )
@@ -108,5 +118,10 @@ export function ArticleBlocks({ blocks }: { blocks: ArticleBlock[] }) {
     )
   }
 
-  return <>{blocks.map(renderEditorialBlock)}</>
+  return (
+    <>
+      {blocks.map(renderEditorialBlock)}
+      {viewer}
+    </>
+  )
 }

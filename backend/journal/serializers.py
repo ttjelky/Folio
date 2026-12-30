@@ -14,6 +14,7 @@ from journal.services.github import read_repo
 from journal.services.providers import LABELS
 from journal.services.project_items import waiting_items
 from journal.services.scoring import classify_pace, day_comparison, markdown_to_blocks
+from journal.services.search import explain_match
 
 User = get_user_model()
 
@@ -174,7 +175,8 @@ class DailyLogSerializer(serializers.ModelSerializer):
         for b in self.get_blocks(obj):
             if b.get("type") == "paragraph" and b.get("text"):
                 # Bold, italic and code marks belong to the article, not to a plain preview.
-                text = re.sub(r"(\*\*|\*|`)(\S|\S.*?\S)\1", r"\2", str(b["text"])).strip()
+                text = re.sub(r"\[([^\]\n]+)\]\(https?://[^)\s]+\)", r"\1", str(b["text"]))
+                text = re.sub(r"(\*\*|\*|`)(\S|\S.*?\S)\1", r"\2", text).strip()
                 return text[:220] + ("…" if len(text) > 220 else "")
         plain = re.sub(r"[#>*`!\[\]\(\)]", "", obj.article_markdown or obj.raw_brain_dump).strip()
         return plain[:220] + ("…" if len(plain) > 220 else "")
@@ -240,8 +242,15 @@ HEAVY_FIELDS = {"raw_brain_dump", "article_markdown", "article_blocks", "blocks"
 class ArchiveLogSerializer(DailyLogSerializer):
     """A row of the Log: without the texts, which may carry whole photos."""
 
+    found = serializers.SerializerMethodField()
+
     class Meta(DailyLogSerializer.Meta):
-        fields = [name for name in DailyLogSerializer.Meta.fields if name not in HEAVY_FIELDS]
+        fields = [*(name for name in DailyLogSerializer.Meta.fields if name not in HEAVY_FIELDS), "found"]
+
+    def get_found(self, obj: DailyLog) -> dict | None:
+        """The words around a match that the title and the excerpt do not show."""
+        query = self.context.get("query")
+        return explain_match(obj, query, self.get_excerpt(obj)) if query else None
 
 
 class DayNoteSerializer(serializers.ModelSerializer):

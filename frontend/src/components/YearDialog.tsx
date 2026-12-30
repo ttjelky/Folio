@@ -4,6 +4,7 @@ import { formatDate } from '../lib/dates'
 import { toast, toastError } from '../lib/feedback'
 import { fetchYear, writeYearText, type YearReview } from '../lib/folioApi'
 import { many, t } from '../lib/i18n'
+import { linkTo } from '../lib/links'
 import { Modal } from './Modal'
 import { Segmented } from './Segmented'
 
@@ -89,12 +90,10 @@ export function useYearDialog(onNavigate: (path: string) => void) {
                   <li key={month.id}>
                     <span>{formatDate(month.date, { month: 'short', day: 'numeric' })}</span>
                     <a
-                      href={`/app/articles/${month.id}`}
-                      onClick={(e) => {
-                        e.preventDefault()
+                      {...linkTo(`/app/articles/${month.id}`, (path) => {
                         close()
-                        onNavigate(`/app/articles/${month.id}`)
-                      }}
+                        onNavigate(path)
+                      })}
                     >
                       {month.day_title}
                     </a>

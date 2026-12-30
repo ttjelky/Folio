@@ -6,13 +6,13 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from django.db import transaction
-from django.db.models import Prefetch, Q
+from django.db.models import Prefetch
 from django.shortcuts import get_object_or_404
 from django.utils import timezone, translation
 from django.utils.formats import date_format
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -31,12 +31,14 @@ from journal.serializers import (
 from journal.services.archive import archive_page
 from journal.services.demo import remove_sample_notebook, seed_sample_notebook
 from journal.services.gcal import delete_event, sync_daily_log, sync_outdated_events
+from journal.services.live import answer_live, wants_live
 from journal.services.llm import (
     BUILTIN,
     CHANGELOG_TAGS,
     sections_to_markdown,
     synthesize_daily_dump,
     synthesize_project_changelog,
+    write_daily_dump,
 )
 from journal.services.photos import read_photos, save_photos
 from journal.services.project_items import mark_told
@@ -55,6 +57,7 @@ from journal.services.scoring import (
     week_rollup,
     without_photos,
 )
+from journal.services.search import search_days
 from journal.services.stopping import claim_answer, stop_request
 from journal.services.undo import UndoError, forget_event, keep_day, keep_project, keep_update, undo
 
@@ -165,6 +168,16 @@ def _replace_log_items(
 
 
 EDITABLE_FIELDS = ("title", "pillar_id", "effort", "duration_mins", "is_completed", "project_id")
+
+
+class NeedsAI(APIException):
+    """What was asked for cannot be done by Folio's own rules. `notice` tells why the AI did not do it."""
+
+    status_code = status.HTTP_409_CONFLICT
+
+    def __init__(self, notice: str) -> None:
+        reason = notice.removesuffix(tr("This entry was structured without AI.")).strip()
+        super().__init__(f"{reason or tr('This needs an AI model.')} {tr('Check the AI key in Settings.')}")
 
 
 def _find_notes(user, day: date, raw_ids: Any):
@@ -347,44 +360,38 @@ def parse_daily_dump_view(request):
         Pillar.objects.filter(user=request.user, is_active=True).order_by("sort_order", "id")
     ) or ensure_default_pillars(request.user)
 
-    synthesized = synthesize_daily_dump(request.user, raw_dump, pillars)
-    claim_answer(request)
+    def save(synthesized: dict[str, Any]) -> dict[str, Any]:
+        claim_answer(request)
+        with transaction.atomic():
+            daily_log, _ = DailyLog.objects.update_or_create(
+                user=request.user,
+                date=target_date,
+                defaults={
+                    "day_type": day_type,
+                    "authoring_mode": DailyLog.AuthoringMode.AI_DUMP,
+                    "raw_brain_dump": raw_dump,
+                    "day_title": synthesized["day_title"],
+                    "lead_subtitle": synthesized["lead_subtitle"],
+                    "article_markdown": synthesized["article_markdown"],
+                    "article_blocks": synthesized["article_blocks"],
+                    "synthesis_source": synthesized["source"],
+                    "is_sample": False,
+                    "is_published": True,
+                    "before_regenerate": None,
+                    "synced_at": None,
+                },
+            )
+            _replace_log_items(request.user, daily_log, synthesized["items"], by_user=False)
+            _find_notes(request.user, target_date, request.data.get("note_ids")).delete()
+            recalculate_user_logs(request.user)
+            daily_log.refresh_from_db()
 
-    with transaction.atomic():
-        daily_log, _ = DailyLog.objects.update_or_create(
-            user=request.user,
-            date=target_date,
-            defaults={
-                "day_type": day_type,
-                "authoring_mode": DailyLog.AuthoringMode.AI_DUMP,
-                "raw_brain_dump": raw_dump,
-                "day_title": synthesized["day_title"],
-                "lead_subtitle": synthesized["lead_subtitle"],
-                "article_markdown": synthesized["article_markdown"],
-                "article_blocks": synthesized["article_blocks"],
-                "synthesis_source": synthesized["source"],
-                "is_sample": False,
-                "is_published": True,
-                "before_regenerate": None,
-                "synced_at": None,
-            },
-        )
-        _replace_log_items(request.user, daily_log, synthesized["items"], by_user=False)
-        _find_notes(request.user, target_date, request.data.get("note_ids")).delete()
-        recalculate_user_logs(request.user)
-        daily_log.refresh_from_db()
+        log = DailyLogSerializer(daily_log, context={"include_neighbors": True}).data
+        return {"log": log, "notice": synthesized["notice"]}
 
-    serialized = DailyLogSerializer(
-        daily_log,
-        context={"include_neighbors": True},
-    ).data
-    return Response(
-        {
-            "log": serialized,
-            "notice": synthesized["notice"],
-        },
-        status=status.HTTP_200_OK,
-    )
+    if wants_live(request):
+        return answer_live(request, write_daily_dump(request.user, raw_dump, pillars), save)
+    return Response(save(synthesize_daily_dump(request.user, raw_dump, pillars)))
 
 
 @api_view(["POST"])
@@ -441,12 +448,7 @@ def polish_manual_article_view(request):
     synthesized = synthesize_daily_dump(request.user, text, pillars)
     if synthesized["source"] == BUILTIN:
         # Rules can split text but not edit it, so there is nothing to offer without a working model.
-        without_ai = tr("This entry was structured without AI.")
-        reason = synthesized["notice"].removesuffix(without_ai).strip() or tr("Polishing needs an AI model.")
-        return Response(
-            {"detail": f"{reason} {tr('Check the AI key in Settings.')}"},
-            status=status.HTTP_409_CONFLICT,
-        )
+        raise NeedsAI(synthesized["notice"])
     return Response(
         {
             "day_title": synthesized["day_title"],
@@ -537,13 +539,7 @@ def logs_list_create_view(request):
 
     filtered_qs = DailyLog.objects.filter(user=request.user)
     if query:
-        filtered_qs = filtered_qs.filter(
-            Q(day_title__icontains=query)
-            | Q(lead_subtitle__icontains=query)
-            | Q(article_markdown__icontains=query)
-            | Q(raw_brain_dump__icontains=query)
-            | Q(items__title__icontains=query)
-        ).distinct()
+        filtered_qs = search_days(filtered_qs, query)
     if pillar_filter and pillar_filter.lower() != "all":
         if pillar_filter.isdigit():
             filtered_qs = filtered_qs.filter(items__pillar_id=int(pillar_filter)).distinct()
@@ -555,6 +551,7 @@ def logs_list_create_view(request):
         filtered_qs,
         before=_parse_iso_date(before) if before else None,
         through=_parse_iso_date(through) if through else None,
+        query=query,
     )
     if before:
         # Earlier days of a list that is already on the page.
@@ -738,32 +735,37 @@ def regenerate_log_view(request, pk: int):
         Pillar.objects.filter(user=request.user, is_active=True).order_by("sort_order", "id")
     ) or ensure_default_pillars(request.user)
     listed = list(daily_log.items.filter(is_edited=True).values_list("title", flat=True))
-    synthesized = synthesize_daily_dump(request.user, source_text, pillars, listed)
-    claim_answer(request)
+    wish = str(request.data.get("wish") or "").strip()[:300]
 
-    with transaction.atomic():
-        daily_log.before_regenerate = remember_day(daily_log)
-        daily_log.synced_at = None
-        if source_text != daily_log.raw_brain_dump.strip():
-            daily_log.is_sample = False
-        daily_log.raw_brain_dump = source_text
-        daily_log.day_title = synthesized["day_title"]
-        daily_log.lead_subtitle = synthesized["lead_subtitle"]
-        daily_log.article_markdown = synthesized["article_markdown"]
-        daily_log.article_blocks = synthesized["article_blocks"]
-        daily_log.synthesis_source = synthesized["source"]
-        daily_log.authoring_mode = DailyLog.AuthoringMode.AI_DUMP
-        daily_log.save()
-        _replace_log_items(request.user, daily_log, synthesized["items"], by_user=False, keep_edited=True)
-        recalculate_user_logs(request.user)
-        daily_log.refresh_from_db()
-
-    return Response(
-        {
+    def save(synthesized: dict[str, Any]) -> dict[str, Any]:
+        if wish and synthesized["source"] == BUILTIN:
+            # Rules cannot follow a wish, and nobody has asked them to replace the article.
+            raise NeedsAI(synthesized["notice"])
+        claim_answer(request)
+        with transaction.atomic():
+            daily_log.before_regenerate = remember_day(daily_log)
+            daily_log.synced_at = None
+            if source_text != daily_log.raw_brain_dump.strip():
+                daily_log.is_sample = False
+            daily_log.raw_brain_dump = source_text
+            daily_log.day_title = synthesized["day_title"]
+            daily_log.lead_subtitle = synthesized["lead_subtitle"]
+            daily_log.article_markdown = synthesized["article_markdown"]
+            daily_log.article_blocks = synthesized["article_blocks"]
+            daily_log.synthesis_source = synthesized["source"]
+            daily_log.authoring_mode = DailyLog.AuthoringMode.AI_DUMP
+            daily_log.save()
+            _replace_log_items(request.user, daily_log, synthesized["items"], by_user=False, keep_edited=True)
+            recalculate_user_logs(request.user)
+            daily_log.refresh_from_db()
+        return {
             **DailyLogSerializer(daily_log, context={"include_neighbors": True}).data,
             "notice": synthesized["notice"],
         }
-    )
+
+    if wants_live(request):
+        return answer_live(request, write_daily_dump(request.user, source_text, pillars, listed, wish), save)
+    return Response(save(synthesize_daily_dump(request.user, source_text, pillars, listed, wish)))
 
 
 @api_view(["POST"])

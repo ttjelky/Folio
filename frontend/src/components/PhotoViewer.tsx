@@ -182,6 +182,8 @@ export function PhotoViewer({ photos, title, start, onClosed }: PhotoViewerProps
   /* A finger takes the photo along: aside to another one, up or down to put it back. */
 
   const handlePointerDown = (e: PointerEvent) => {
+    // An article may lie in a sheet that is dragged itself.
+    e.stopPropagation()
     if (e.pointerType === 'mouse') return
     // A second finger zooms.
     drag.current = e.isPrimary ? { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0 } : null

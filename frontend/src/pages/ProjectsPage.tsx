@@ -11,6 +11,7 @@ import { ShareDialog } from '../components/ShareDialog'
 import { UpdateCard } from '../components/UpdateCard'
 import { WorkspaceNav } from '../components/WorkspaceNav'
 import type { FolioUser } from '../lib/authApi'
+import { copyUpdate } from '../lib/copyText'
 import { dayOf, formatDate } from '../lib/dates'
 import { useDragSort } from '../lib/dragSort'
 import { loadProjectDraft, saveProjectDraft } from '../lib/draftStore'
@@ -49,6 +50,8 @@ const STATUS_LABELS: Record<Project['status'], Text> = {
 
 interface ProjectsPageProps {
   userId: number
+  /** Changes with every link followed, also one to this page. */
+  place: object
   onUserUpdated: (user: FolioUser) => void
   onNavigate: (path: string) => void
 }
@@ -103,9 +106,20 @@ function editableNotes(changelog: ProjectChangelog): string {
   return translateTags(notes)
 }
 
-export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: ProjectsPageProps) {
+/** The project a link has asked for. */
+function projectFromAddress(): number | null {
+  return Number(new URLSearchParams(window.location.search).get('project')) || null
+}
+
+export default function ProjectsPage({ userId, place, onUserUpdated, onNavigate }: ProjectsPageProps) {
   const [projects, setProjects] = useState<Project[]>([])
-  const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null)
+  const [selectedProjectId, setSelectedProjectId] = useState(projectFromAddress)
+  const [openedAt, setOpenedAt] = useState(place)
+  if (openedAt !== place) {
+    setOpenedAt(place)
+    const wanted = projectFromAddress()
+    if (wanted) setSelectedProjectId(wanted)
+  }
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadCount, setReloadCount] = useState(0)
@@ -152,9 +166,8 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
     fetchProjects(controller.signal)
       .then((res) => {
         setProjects(res.projects)
-        if (res.projects[0]) {
-          setSelectedProjectId(res.projects[0].id)
-        }
+        const first = res.projects[0]?.id ?? null
+        setSelectedProjectId((wanted) => (res.projects.some((p) => p.id === wanted) ? wanted : first))
       })
       .catch((err) => {
         if (!controller.signal.aborted) {
@@ -231,7 +244,11 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
     withoutAi(res.notice, 'structure', () => onNavigate('/app/settings?section=articles'))
   }
 
-  const handleSelectProject = (project: Project) => setSelectedProjectId(project.id)
+  const handleSelectProject = (project: Project) => {
+    setSelectedProjectId(project.id)
+    // A reload and a link opened from here find it again.
+    window.history.replaceState({}, '', `/app/projects?project=${project.id}`)
+  }
 
   const replaceProject = (updated: Project) => {
     setProjects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
@@ -960,6 +977,8 @@ export default function ProjectsPage({ userId, onUserUpdated, onNavigate }: Proj
                               label={t('Actions for {name}', { name: cl.version_or_tag })}
                               actions={[
                                 { label: t('Edit update'), onSelect: () => openUpdateDialog(cl) },
+                                { label: t('Copy'), onSelect: () => void copyUpdate(cl) },
+                                { label: t('Copy as Markdown'), onSelect: () => void copyUpdate(cl, true) },
                                 ...(cl.is_draft
                                   ? []
                                   : [

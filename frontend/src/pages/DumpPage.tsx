@@ -8,7 +8,11 @@ import iconStampCheck from '../assets/figma/icon-stamp-check.svg'
 import { ActionMenu } from '../components/ActionMenu'
 import { AnimatedNumber } from '../components/AnimatedNumber'
 import { DumpComposer } from '../components/DumpComposer'
+import { DayTitle } from '../components/DayTitle'
 import { DumpFilled } from '../components/DumpFilled'
+import { LiveArticle, LiveSheet } from '../components/LiveArticle'
+import { RegenerateDialog } from '../components/RegenerateDialog'
+import { usePhotoViewer } from '../components/usePhotoViewer'
 import { ItemDialog, type ItemDraft } from '../components/ItemDialog'
 import { LoadError, PageSkeleton } from '../components/PageState'
 import { RichText } from '../components/RichText'
@@ -44,6 +48,7 @@ import {
   type DailyLog,
   type DayNote,
   type DayType,
+  type Draft,
   type DumpDay,
   type LookBack,
   type Pillar,
@@ -51,6 +56,7 @@ import {
 } from '../lib/folioApi'
 import { goToGoogle } from '../lib/google'
 import { getLanguage, many, minutes, num, pts, t } from '../lib/i18n'
+import { linkTo } from '../lib/links'
 import { isOffline, keepForLater, OUTBOX_SENT, sendWaiting, waitingText } from '../lib/outbox'
 import { resolvePhotoSrc } from '../lib/photos'
 import { dayLong } from '../lib/score'
@@ -189,6 +195,14 @@ function DumpDayPage({
   const editSyncRef = useRef<number | undefined>(undefined)
   const [countedScore, setCountedScore] = useState<number | null>(null)
   const [regenerating, setRegenerating] = useState(false)
+  const [regenerateOpen, setRegenerateOpen] = useState(false)
+  /** The article while the AI is writing it; `leaving` once the answer is here. */
+  const [live, setLive] = useState<{ draft: Draft; leaving: boolean } | null>(null)
+  const showDraft = (draft: Draft) => setLive({ draft, leaving: false })
+  const articleRef = useRef<HTMLDivElement | null>(null)
+  const [articleHeight, setArticleHeight] = useState(0)
+  /** What "Try again" repeats. An article of the user's own is only replaced after they have said so. */
+  const wishRef = useRef({ wish: '', agreed: false })
   const [syncing, setSyncing] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadCount, setReloadCount] = useState(0)
@@ -218,7 +232,10 @@ function DumpDayPage({
   const { failed, withoutAi } = useRetry({
     parse: () => void handleParseSubmit(),
     append: () => void handleAppendSubmit(),
-    regenerate: () => void handleRegenerate(),
+    regenerate: () => {
+      if (log?.authoring_mode === 'manual' && !wishRef.current.agreed) setRegenerateOpen(true)
+      else void handleRegenerate(wishRef.current.wish)
+    },
   })
   // A deleted entry is back, or the project of one of its items.
   useRestored(() => setReloadCount((n) => n + 1))
@@ -515,11 +532,13 @@ function DumpDayPage({
         note_ids: noteIds,
       }
       const asked = stoppable((stop) =>
-        parseBrainDump(input, stop).then((parsed) => {
-          // The entry exists from now on, even if the user has left the page.
-          saveDraft(user.id, activeDate, '')
-          return parsed
-        }),
+        parseBrainDump(input, stop, showDraft)
+          .then((parsed) => {
+            // The entry exists from now on, even if the user has left the page.
+            saveDraft(user.id, activeDate, '')
+            return parsed
+          })
+          .finally(() => setLive((now) => now && { ...now, leaving: true })),
       )
       const { answer: res } = await playAnswer(asked, {
         words,
@@ -528,6 +547,7 @@ function DumpDayPage({
           setLog(parsed.log)
           setDraftText(parsed.log.raw_brain_dump)
           setNotes([])
+          setLive(null)
           setMode('filled')
           setArticleTab('article')
           return { from: 0, points: parsed.log.items.map((item) => item.points) }
@@ -552,6 +572,8 @@ function DumpDayPage({
       // Kept notes are on the server already, so only the rest has to wait.
       if (own && keepOffline(err, own)) return changeDraft('')
       failed(err, t('Unable to structure your notes.'), 'parse')
+    } finally {
+      setLive(null)
     }
   }
 
@@ -610,27 +632,37 @@ function DumpDayPage({
     }
   }
 
-  const handleRegenerate = async () => {
-    if (!log || regenerating || parsing) return
-    if (log.authoring_mode === 'manual') {
-      const confirmed = await askConfirm({
-        title: t('Replace your own article?'),
-        body: t('You wrote this article yourself. Regenerating replaces its text; the items you changed stay.'),
-        confirmLabel: t('Regenerate'),
-        danger: true,
+  const handleRename = async (title: string) => {
+    if (!log) return
+    const { id, day_title: before } = log
+    const put = (day_title: string) => setLog((now) => (now?.id === id ? { ...now, day_title } : now))
+    put(title)
+    try {
+      setLog(await updateDailyLog(id, { day_title: title }))
+      syncEditsSoon(id)
+    } catch (err) {
+      put(before)
+      toastError(err, t('Unable to change the title.'), {
+        label: t('Try again'),
+        onClick: () => void handleRename(title),
       })
-      if (!confirmed) return
     }
+  }
+
+  const handleRegenerate = async (wish: string) => {
+    if (!log || regenerating || parsing) return
     setRegenerating(true)
+    setArticleTab('article')
+    setArticleHeight(articleRef.current?.offsetHeight ?? 0)
     try {
       const asked = stoppable((stop) =>
-        regenerateDailyLog(log.id, draftText.trim() || log.raw_brain_dump, stop),
+        regenerateDailyLog(log.id, draftText.trim() || log.raw_brain_dump, wish, stop, showDraft),
       )
       askingRef.current = asked
       const updated = await asked.answer
       setLog(updated)
       setDraftText(updated.raw_brain_dump)
-      setArticleTab('article')
+      wishRef.current = { wish: '', agreed: false }
       showNotice(updated.notice)
       toast(t('Rebuilt from your notes. The items you changed stayed.'), 'done', {
         label: t('Undo'),
@@ -641,6 +673,7 @@ function DumpDayPage({
       if (!(err instanceof Stopped)) failed(err, t('Unable to regenerate this entry.'), 'regenerate')
     } finally {
       setRegenerating(false)
+      setLive(null)
     }
   }
 
@@ -761,6 +794,12 @@ function DumpDayPage({
     }
   }
 
+  const photos = (log?.blocks ?? []).filter((block) => block.type === 'photo')
+  const { print, viewer } = usePhotoViewer(
+    photos.map((block) => resolvePhotoSrc(block.image_url)),
+    log?.day_title || t('Evening Entry'),
+  )
+
   const renderArticleBlock = (block: ArticleBlock, index: number) => {
     if (block.type === 'h2' || block.type === 'h3') {
       return (
@@ -791,7 +830,15 @@ function DumpDayPage({
     if (block.type === 'photo') {
       return (
         <figure key={block.id || index} className="parsed-article__figure">
-          <img src={resolvePhotoSrc(block.image_url)} alt={block.caption || ''} />
+          <a {...print(photos.indexOf(block))}>
+            <img
+              src={resolvePhotoSrc(block.image_url)}
+              alt={
+                block.caption ||
+                t('{title}, photo {n}', { title: log!.day_title || t('Evening Entry'), n: photos.indexOf(block) + 1 })
+              }
+            />
+          </a>
           {block.caption && <figcaption>{block.caption}</figcaption>}
         </figure>
       )
@@ -931,6 +978,7 @@ function DumpDayPage({
               </button>
 
             </DumpComposer>
+            {live && <LiveSheet {...live} />}
           </main>
       ) : mode === 'filled' ? (
         /* ====================================================================
@@ -1063,27 +1111,29 @@ function DumpDayPage({
                 </div>
 
                 <div className="parsed-title-row" data-node-id="28:118">
-                  <h1 className="parsed-day-title" data-node-id="28:120">
-                    {log.day_title || t('Evening Entry')}
-                  </h1>
-                  <button
-                    type="button"
-                    className="parsed-read-full-link"
-                    onClick={() => onNavigate(`/app/articles/${log.id}`)}
-                  >
+                  <DayTitle
+                    className="parsed-day-title"
+                    title={live?.draft.title || log.day_title || t('Evening Entry')}
+                    onRename={(title) => void handleRename(title)}
+                  />
+                  <a className="parsed-read-full-link" {...linkTo(`/app/articles/${log.id}`, onNavigate)}>
                     {t('Full reader ↗')}
-                  </button>
+                  </a>
                 </div>
 
                 <div className="parsed-divider" data-node-id="28:126" />
 
-                {articleTab === 'article' ? (
+                {live ? (
+                  <LiveArticle draft={live.draft} height={articleHeight} />
+                ) : articleTab === 'article' ? (
                   <div
                     key="article"
+                    ref={articleRef}
                     className={`parsed-article-body panel-swap ${regenerating ? 'is-busy' : ''}`}
                     data-node-id="28:127"
                   >
                     {log.blocks.map((block, idx) => renderArticleBlock(block, idx))}
+                    {viewer}
                   </div>
                 ) : (
                   <div key="raw" className="parsed-raw-editor panel-swap">
@@ -1121,7 +1171,8 @@ function DumpDayPage({
                     type="button"
                     className="parsed-action-pill"
                     title={regenerating ? t('Stop (Esc)') : undefined}
-                    onClick={() => (regenerating ? stopAsking() : void handleRegenerate())}
+                    aria-haspopup={regenerating ? undefined : 'dialog'}
+                    onClick={() => (regenerating ? stopAsking() : setRegenerateOpen(true))}
                     data-node-id="28:138"
                   >
                     <span className="asset-box asset-box--13" aria-hidden="true">
@@ -1136,17 +1187,16 @@ function DumpDayPage({
                     <span>{regenerating ? t('Stop') : t('Regenerate')}</span>
                   </button>
 
-                  <button
-                    type="button"
+                  <a
                     className="parsed-action-pill"
-                    onClick={() => onNavigate(`/app/editor/${log.id}`)}
+                    {...linkTo(`/app/editor/${log.id}`, onNavigate)}
                     data-node-id="28:142"
                   >
                     <span className="asset-box asset-box--13" aria-hidden="true">
                       <img className="icon" src={iconPen} alt="" />
                     </span>
                     <span>{t('Edit article')}</span>
-                  </button>
+                  </a>
 
                   <ActionMenu
                     label={t('More actions for this entry')}
@@ -1335,6 +1385,15 @@ function DumpDayPage({
         projects={projects}
         onClose={() => setItemDialogOpen(false)}
         onSave={handleSaveItem}
+      />
+      <RegenerateDialog
+        open={regenerateOpen}
+        isOwn={log?.authoring_mode === 'manual'}
+        onClose={() => setRegenerateOpen(false)}
+        onRun={(wish) => {
+          wishRef.current = { wish, agreed: true }
+          void handleRegenerate(wish)
+        }}
       />
       {weekDialog}
       {yearDialog}

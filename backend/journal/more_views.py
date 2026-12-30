@@ -23,11 +23,12 @@ from journal.serializers import (
     ProjectSerializer,
     PublicProjectSerializer,
 )
-from journal.services.archive import ask_archive, find_memory
+from journal.services.archive import ask_archive, find_memory, read_earlier
 from journal.services.backup import MAX_FILE_BYTES, BackupError, build_export, read_backup
 from journal.services.github import GitHubError, recent_commits
 from journal.services.providers import ProviderError
 from journal.services.scoring import ensure_default_pillars
+from journal.services.search import find_anything
 from journal.services.weeks import describe_week, finished_week, write_week_text
 from journal.services.years import describe_year, finished_year, write_year_text
 from journal.views import _parse_iso_date, describe_log
@@ -132,8 +133,16 @@ def ask_view(request):
     question = str(request.data.get("question", "")).strip()[:500]
     if not question:
         return Response({"detail": tr("Write a question first.")}, status=status.HTTP_400_BAD_REQUEST)
-    result = ask_archive(request.user, question, timezone.localdate())
+    earlier = read_earlier(request.data.get("earlier"))
+    result = ask_archive(request.user, question, timezone.localdate(), earlier)
     return Response({**result, "logs": ArchiveLogSerializer(result["logs"], many=True).data})
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def find_view(request):
+    """GET /api/find/?q= — days and projects for the quick search (Ctrl/Cmd+K)."""
+    return Response(find_anything(request.user, (request.query_params.get("q") or "").strip()[:200]))
 
 
 @api_view(["GET"])

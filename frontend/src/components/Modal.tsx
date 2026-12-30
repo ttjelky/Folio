@@ -10,9 +10,12 @@ interface ModalProps {
   onSubmit?: () => void
   children: ReactNode
   /** Buttons of the bottom row. */
-  actions: ReactNode
+  actions?: ReactNode
   role?: 'dialog' | 'alertdialog'
   wide?: boolean
+  className?: string
+  /** The content says it already; screen readers still get it. */
+  titleHidden?: boolean
   /** While true the card waits as a pill. Closing right after it means it was saved. */
   saving?: boolean
   /** What the pill says then. */
@@ -34,6 +37,8 @@ export function Modal({
   actions,
   role = 'dialog',
   wide = false,
+  className = '',
+  titleHidden = false,
   saving = false,
   doneLabel = t('Saved'),
   view = '',
@@ -81,7 +86,7 @@ export function Modal({
     <dialog
       ref={ref}
       role={role}
-      className={`folio-dialog ${wide ? 'folio-dialog--wide' : ''}`}
+      className={`folio-dialog ${wide ? 'folio-dialog--wide' : ''} ${className}`}
       aria-labelledby={titleId}
       onKeyDown={(e) => {
         // Browsers skip the cancel event for a quick second Escape and close without the animation.
@@ -109,11 +114,11 @@ export function Modal({
       }}
     >
       <form ref={bodyRef} className="folio-dialog__body" onSubmit={handleSubmit}>
-        <h2 id={titleId} className="folio-dialog__title">
+        <h2 id={titleId} className={titleHidden ? 'visually-hidden' : 'folio-dialog__title'}>
           {title}
         </h2>
         {children}
-        <div className="folio-dialog__actions">{actions}</div>
+        {actions && <div className="folio-dialog__actions">{actions}</div>}
       </form>
     </dialog>
   )

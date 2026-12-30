@@ -6,16 +6,23 @@ import iconCheck16 from '../assets/figma/icon-check-16.svg'
 import iconPen from '../assets/figma/icon-pen.svg'
 import { ActionMenu } from '../components/ActionMenu'
 import { ArticleBlocks } from '../components/ArticleBlocks'
+import { DayTitle } from '../components/DayTitle'
 import { LoadError, PageSkeleton } from '../components/PageState'
 import type { WorkspaceTab } from '../components/NavLinks'
 import { PillarChip, WorkspaceNav } from '../components/WorkspaceNav'
+import type { FolioUser } from '../lib/authApi'
+import { copyArticle } from '../lib/copyText'
 import { formatDate, formatShortDate, todayIso } from '../lib/dates'
 import { confirmDeleteEntry, describeSource } from '../lib/entries'
-import { fetchLogDetail, type DailyLog } from '../lib/folioApi'
+import { toastError } from '../lib/feedback'
+import { fetchLogDetail, syncLogToCalendar, updateDailyLog, type DailyLog } from '../lib/folioApi'
 import { entryNumber, many, minutes, num, pts, t } from '../lib/i18n'
+import { linkTo } from '../lib/links'
+import { isPlain, useShortcut } from '../lib/shortcuts'
 import { amount, changeTone, dayLong, dayShort } from '../lib/score'
 
 interface ArticleReadPageProps {
+  user: FolioUser
   logId: number
   backLabel?: string
   backPath?: string
@@ -40,6 +47,7 @@ function formatHeroDate(isoDate: string): string {
 
 
 export default function ArticleReadPage({
+  user,
   logId,
   backLabel = t('Calendar'),
   backPath = '/app/calendar',
@@ -129,6 +137,32 @@ export default function ArticleReadPage({
       ?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' })
   }
 
+  const handleRename = async (title: string) => {
+    if (!log) return
+    const before = log.day_title
+    const put = (day_title: string) => setLog((now) => now && { ...now, day_title })
+    put(title)
+    try {
+      await updateDailyLog(log.id, { day_title: title })
+    } catch (err) {
+      put(before)
+      toastError(err, t('Unable to change the title.'), {
+        label: t('Try again'),
+        onClick: () => void handleRename(title),
+      })
+      return
+    }
+    if (!log.google_event_id || !user.google_calendar_connected || !user.auto_sync_calendar) return
+    syncLogToCalendar(log.id).catch((err) => toastError(err, t('Unable to update Google Calendar.')))
+  }
+
+  useShortcut((e) => {
+    const next = { ArrowLeft: log?.prev_entry, ArrowRight: log?.next_entry }[e.key]
+    if (!next || !isPlain(e) || e.shiftKey) return false
+    onNavigate(`/app/articles/${next.id}`)
+    return true
+  })
+
   const handleDelete = async () => {
     if (log && (await confirmDeleteEntry(log))) onNavigate(backPath)
   }
@@ -139,17 +173,12 @@ export default function ArticleReadPage({
 
       <header className="reader-topbar" data-node-id="55:93">
         <div className="reader-topbar__left" data-node-id="55:94">
-          <button
-            type="button"
-            className="reader-back-btn"
-            onClick={() => onNavigate(backPath)}
-            data-node-id="55:95"
-          >
+          <a className="reader-back-btn" {...linkTo(backPath, onNavigate)} data-node-id="55:95">
             <span className="asset-box asset-box--14" aria-hidden="true">
               <img className="icon" src={iconBackArrow} alt="" />
             </span>
             <span>{backLabel}</span>
-          </button>
+          </a>
 
           {log && (
             <span className="reader-breadcrumb" data-node-id="55:99">
@@ -186,21 +215,22 @@ export default function ArticleReadPage({
               </span>
             )}
 
-            <button
-              type="button"
+            <a
               className="reader-edit-btn"
               aria-label={t('Edit')}
-              onClick={() => onNavigate(`/app/editor/${log.id}`)}
+              {...linkTo(`/app/editor/${log.id}`, onNavigate)}
               data-node-id="55:109"
             >
               <span className="asset-box asset-box--13" aria-hidden="true">
                 <img className="icon" src={iconPen} alt="" />
               </span>
               <span className="reader-edit-btn__label">{t('Edit')}</span>
-            </button>
+            </a>
             <ActionMenu
               label={t('More actions for this entry')}
               actions={[
+                { label: t('Copy'), onSelect: () => void copyArticle(log) },
+                { label: t('Copy as Markdown'), onSelect: () => void copyArticle(log, true) },
                 {
                   label: t('Open in Dump'),
                   onSelect: () => onNavigate(`/app?date=${log.date}`),
@@ -266,9 +296,11 @@ export default function ArticleReadPage({
                 {t('{n} MIN READ', { n: log.read_time_mins })}
                 </span>
               </p>
-              <h1 className="reader-display-title" data-node-id="55:133">
-                {log.day_title || t('Evening Entry')}
-              </h1>
+              <DayTitle
+                className="reader-display-title"
+                title={log.day_title || t('Evening Entry')}
+                onRename={(title) => void handleRename(title)}
+              />
               {log.lead_subtitle && (
                 <p className="reader-lead-subtitle" data-node-id="55:134">
                   {log.lead_subtitle}
@@ -292,7 +324,7 @@ export default function ArticleReadPage({
             <div className="parsed-divider" data-node-id="55:148" />
 
             <div className="reader-blocks-flow">
-              <ArticleBlocks blocks={log.blocks} />
+              <ArticleBlocks blocks={log.blocks} title={log.day_title || t('Evening Entry')} />
             </div>
 
             {/* Accomplished Summary Card */}
@@ -341,42 +373,39 @@ export default function ArticleReadPage({
             {/* Prev / Next Entry Footer */}
             <footer className="reader-neighbors-footer" data-node-id="55:227">
               {log.prev_entry ? (
-                <button
-                  type="button"
+                <a
                   className="reader-neighbor-card"
-                  onClick={() => onNavigate(`/app/articles/${log.prev_entry!.id}`)}
+                  {...linkTo(`/app/articles/${log.prev_entry.id}`, onNavigate)}
                   data-node-id="55:228"
                 >
                   <span className="reader-neighbor-card__eyebrow">
                     ← {t('PREVIOUS')} · {formatShortDate(log.prev_entry.date).toUpperCase()}
                   </span>
                   <span className="reader-neighbor-card__title">{log.prev_entry.day_title}</span>
-                </button>
+                </a>
               ) : (
                 <div />
               )}
 
               {log.next_entry ? (
-                <button
-                  type="button"
+                <a
                   className="reader-neighbor-card reader-neighbor-card--right"
-                  onClick={() => onNavigate(`/app/articles/${log.next_entry!.id}`)}
+                  {...linkTo(`/app/articles/${log.next_entry.id}`, onNavigate)}
                   data-node-id="55:231"
                 >
                   <span className="reader-neighbor-card__eyebrow">
                     {t('NEXT')} · {formatShortDate(log.next_entry.date).toUpperCase()} →
                   </span>
                   <span className="reader-neighbor-card__title">{log.next_entry.day_title}</span>
-                </button>
+                </a>
               ) : log.date === todayIso() ? null : (
-                <button
-                  type="button"
+                <a
                   className="reader-neighbor-card reader-neighbor-card--right"
-                  onClick={() => onNavigate('/app')}
+                  {...linkTo('/app', onNavigate)}
                 >
                   <span className="reader-neighbor-card__eyebrow">{t('NEXT · TODAY →')}</span>
                   <span className="reader-neighbor-card__title">{t('Log evening dump')}</span>
-                </button>
+                </a>
               )}
             </footer>
           </article>

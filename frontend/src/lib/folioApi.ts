@@ -103,7 +103,7 @@ export interface DailyLog {
 export type ArchiveLog = Omit<
   DailyLog,
   'raw_brain_dump' | 'article_markdown' | 'article_blocks' | 'blocks' | 'prev_entry' | 'next_entry'
->
+> & { found?: Found | null }
 
 export interface ArchivePage {
   logs: ArchiveLog[]
@@ -373,12 +373,41 @@ async function ensureCsrf(): Promise<string> {
   return getCookie('csrftoken') ?? ''
 }
 
+/** An article that is still being written. */
+export interface Draft {
+  title: string
+  lead: string
+  blocks: Array<{ type: 'paragraph' | 'h2' | 'quote'; text: string }>
+}
+
+/** Lines of JSON (journal/services/live.py): drafts, and at the end the answer or what went wrong. */
+async function readLive<T>(res: Response, onDraft: (draft: Draft) => void): Promise<T> {
+  const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader()
+  let rest = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) throw new Error('The answer broke off')
+    const lines = (rest + value).split('\n')
+    rest = lines.pop()!
+    for (const line of lines) {
+      const message = JSON.parse(line) as { draft?: Draft; done?: T; failed?: { status: number; code?: string } }
+      if (message.draft) onDraft(message.draft)
+      else if (message.failed) {
+        const { status, code, ...said } = message.failed
+        throw new ApiError(firstMessage(said) ?? t('That did not work. Please try again.'), status, code)
+      } else return message.done as T
+    }
+  }
+}
+
 async function apiRequest<T>(
   url: string,
   options: {
     method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
     body?: unknown
     signal?: AbortSignal
+    /** Gets the answer of the AI while it is being written, when the server sends it that way. */
+    onDraft?: (draft: Draft) => void
   } = {},
 ): Promise<T> {
   const method = options.method ?? 'GET'
@@ -408,6 +437,17 @@ async function apiRequest<T>(
   }
   if (res.status === 204) {
     return undefined as T
+  }
+  if (options.onDraft && res.headers.get('Content-Type')?.includes('x-ndjson')) {
+    try {
+      return await readLive<T>(res, options.onDraft)
+    } catch (err) {
+      if (options.signal?.aborted || err instanceof ApiError) throw err
+      // Not status 0: the server goes on writing, so the notes must not wait to be sent once more.
+      throw new ApiError(t('The Folio server is not responding. Try again in a moment.'), 502)
+    } finally {
+      forgetDays()
+    }
   }
   const data = await res.json().catch(() => null)
   if (!res.ok) {
@@ -492,11 +532,12 @@ export async function parseBrainDump(input: {
   overwrite?: boolean
   /** Quick notes that are in the text now and can go. */
   note_ids?: number[]
-}, stop?: Stop): Promise<{ log: DailyLog; notice: string }> {
+}, stop?: Stop, onDraft?: (draft: Draft) => void): Promise<{ log: DailyLog; notice: string }> {
   return apiRequest('/api/logs/parse/', {
     method: 'POST',
-    body: { ...input, request_id: stop?.id },
+    body: { ...input, request_id: stop?.id, live: Boolean(onDraft) },
     signal: stop?.signal,
+    onDraft,
   })
 }
 
@@ -589,12 +630,16 @@ export async function deleteDailyLog(id: number): Promise<{ sync_error: string; 
 export async function regenerateDailyLog(
   id: number,
   rawBrainDump: string,
+  /** How the text should change, such as "Shorter"; may be empty. */
+  wish: string,
   stop: Stop,
+  onDraft: (draft: Draft) => void,
 ): Promise<DailyLog & { notice: string }> {
   return apiRequest(`/api/logs/${id}/regenerate/`, {
     method: 'POST',
-    body: { raw_brain_dump: rawBrainDump, request_id: stop.id },
+    body: { raw_brain_dump: rawBrainDump, wish, request_id: stop.id, live: true },
     signal: stop.signal,
+    onDraft,
   })
 }
 
@@ -713,9 +758,46 @@ function archiveQuery(params: Record<string, string | undefined>): string {
 
 export async function askArchive(
   question: string,
+  /** What was asked and answered before it, for a question that goes on. */
+  earlier: Exchange[],
   signal?: AbortSignal,
 ): Promise<{ answer: string; notice: string; logs: ArchiveLog[] }> {
-  return apiRequest('/api/logs/ask/', { method: 'POST', body: { question }, signal })
+  return apiRequest('/api/logs/ask/', {
+    method: 'POST',
+    body: {
+      question,
+      earlier: earlier.map((said) => ({
+        question: said.question,
+        answer: said.answer,
+        entry_ids: said.logs.map((log) => log.id),
+      })),
+    },
+    signal,
+  })
+}
+
+/** A question to the archive with its answer and the days it is about. */
+export interface Exchange {
+  question: string
+  answer: string
+  logs: ArchiveLog[]
+}
+
+/** Where the words that were searched for stand, when the title and the excerpt do not show them. */
+export interface Found {
+  where: 'article' | 'item' | 'notes'
+  text: string
+}
+
+/** Days and projects for the quick search; without words the latest ones. */
+export async function findAnything(
+  q: string,
+  signal?: AbortSignal,
+): Promise<{
+  days: Array<{ id: number; date: string; day_title: string; found: Found | null }>
+  projects: Array<{ id: number; name: string; color_theme: string }>
+}> {
+  return apiRequest(`/api/find/${archiveQuery({ q })}`, { signal })
 }
 
 let early: { date: string; at: number; day: Promise<DumpDay> } | null = null

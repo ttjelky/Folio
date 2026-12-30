@@ -7,6 +7,7 @@ from .more_views import (
     day_notes_view,
     dump_view,
     export_view,
+    find_view,
     import_view,
     project_commits_view,
     project_share_view,
@@ -69,6 +70,7 @@ urlpatterns = [
     path("logs/<int:pk>/items/<int:item_id>/", log_item_detail_view, name="log-item-detail"),
     # Looking back
     path("logs/ask/", ask_view, name="logs-ask"),
+    path("find/", find_view, name="find"),
     path("weeks/<str:iso_date>/", week_view, name="week"),
     path("years/<int:year>/", year_view, name="year"),
     path("notes/", day_notes_view, name="day-notes"),

@@ -1,15 +1,24 @@
 import type { ReactNode } from 'react'
 
-const INLINE = /(\*\*[^*\n]+\*\*|\*[^*\s][^*\n]*\*|`[^`\n]+`)/
+import { readInline, type Inline } from '../lib/inline'
 
-/** Renders the inline marks the editor writes: **bold**, *italic* and `code`. */
-export function RichText({ text }: { text?: string }) {
-  if (!text) return null
-  const parts: ReactNode[] = text.split(INLINE).map((part, index) => {
-    if (index % 2 === 0) return part
-    if (part.startsWith('**')) return <strong key={index}>{part.slice(2, -2)}</strong>
-    if (part.startsWith('`')) return <code key={index}>{part.slice(1, -1)}</code>
-    return <em key={index}>{part.slice(1, -1)}</em>
+function draw(parts: Inline[]): ReactNode[] {
+  return parts.map((part, index) => {
+    if (typeof part === 'string') return part
+    if (part.type === 'code') return <code key={index}>{part.text}</code>
+    if (part.type !== 'link') {
+      const Mark = part.type
+      return <Mark key={index}>{draw(part.inside)}</Mark>
+    }
+    return (
+      <a key={index} className="text-link" href={part.href} target="_blank" rel="noopener noreferrer nofollow">
+        {draw(part.inside)}
+      </a>
+    )
   })
-  return <>{parts}</>
+}
+
+/** Renders the inline marks the editor writes: **bold**, *italic*, `code` and links. */
+export function RichText({ text }: { text?: string }) {
+  return text ? <>{draw(readInline(text))}</> : null
 }

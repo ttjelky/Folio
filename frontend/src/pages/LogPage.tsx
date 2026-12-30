@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 
 import iconArrowUpRight from '../assets/figma/icon-arrow-up-right.svg'
 import iconSearch from '../assets/figma/icon-search.svg'
 import { ActionMenu } from '../components/ActionMenu'
+import { AutoTextarea } from '../components/AutoTextarea'
+import { Highlight } from '../components/Highlight'
 import { LoadError, PageSkeleton } from '../components/PageState'
 import { ScoreChart } from '../components/ScoreChart'
 import { Segmented } from '../components/Segmented'
@@ -11,6 +13,7 @@ import { getPillarGlyphSrc, PillarChip, WorkspaceNav } from '../components/Works
 import { useYearDialog } from '../components/YearDialog'
 import type { FolioUser } from '../lib/authApi'
 import { formatDate, formatShortDate, todayIso } from '../lib/dates'
+import { changesSoFar } from '../lib/dayMemory'
 import { confirmDeleteEntry, useRestored } from '../lib/entries'
 import { toast, toastError } from '../lib/feedback'
 import {
@@ -20,12 +23,16 @@ import {
   fetchPillars,
   loadDemoNotebook,
   type ArchiveLog,
+  type Exchange,
+  type Found,
   type LogsArchiveResponse,
   type Pillar,
 } from '../lib/folioApi'
+import { linkTo, opensElsewhere } from '../lib/links'
 import { keepLogView, recallLogView, type LogView } from '../lib/logView'
-import { entryNumber, many, minutes, num, pts, t } from '../lib/i18n'
+import { entryNumber, many, minutes, num, pts, t, type Text } from '../lib/i18n'
 import { dayShort, weekShort } from '../lib/score'
+import { isPlain, useShortcut } from '../lib/shortcuts'
 
 interface LogPageProps {
   onUserUpdated: (user: FolioUser) => void
@@ -37,6 +44,12 @@ const RANGES = [
   { value: '90d', label: '90D' },
   { value: 'all', label: 'ALL' },
 ] as const
+
+const FOUND_IN: Record<Found['where'], Text | null> = {
+  article: null,
+  item: 'On the list:',
+  notes: 'In the notes:',
+}
 
 function formatSinceDate(firstIso: string | null): string {
   if (!firstIso) return t('No entries yet')
@@ -56,22 +69,42 @@ function formatMonthGroupKey(iso: string): string {
 export default function LogPage({ onUserUpdated, onNavigate: leaveFor }: LogPageProps) {
   const [before] = useState(recallLogView)
   const [pillars, setPillars] = useState<Pillar[]>([])
-  const [archive, setArchive] = useState<LogsArchiveResponse | null>(null)
+  /** The same days as before, unless something was changed in between. */
+  const known = before.archive && before.changes === changesSoFar() ? before.archive : null
+  const [archive, setArchive] = useState<LogsArchiveResponse | null>(known)
   const [searchQuery, setSearchQuery] = useState(before.query)
   const [debouncedQuery, setDebouncedQuery] = useState(before.query.endsWith('?') ? '' : before.query)
   const [selectedPillar, setSelectedPillar] = useState<string>(before.pillar)
   const [range, setRange] = useState<LogView['range']>(before.range)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(!known)
   const [seeding, setSeeding] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadCount, setReloadCount] = useState(0)
-  const [answer, setAnswer] = useState<{ answer: string; logs: ArchiveLog[] } | null>(null)
-  const [asking, setAsking] = useState(false)
+  const [thread, setThread] = useState<Exchange[]>(before.thread)
+  /** The days on the page are those of the last answer. */
+  const answer = thread.at(-1) ?? null
+  const [further, setFurther] = useState('')
+  /** The question that is being answered. */
+  const [asked, setAsked] = useState<string | null>(null)
+  const asking = asked !== null
   const askRef = useRef<AbortController | null>(null)
   /** Coming back from an article must find the same days again. */
   const onNavigate = (path: string) => {
     const isArticle = path.startsWith('/app/articles/')
-    keepLogView(isArticle ? { query: searchQuery.trim(), pillar: selectedPillar, range } : null)
+    keepLogView(
+      isArticle
+        ? {
+            query: searchQuery.trim(),
+            pillar: selectedPillar,
+            range,
+            scroll: window.scrollY,
+            through: reached.current.through,
+            archive: loading ? null : archive,
+            changes: changesSoFar(),
+            thread,
+          }
+        : null,
+    )
     leaveFor(path)
   }
   const { openWeek, weekDialog } = useWeekDialog(onNavigate)
@@ -80,7 +113,13 @@ export default function LogPage({ onUserUpdated, onNavigate: leaveFor }: LogPage
   const earlierRef = useRef<AbortController | null>(null)
   const earlierBtn = useRef<HTMLButtonElement | null>(null)
   /** The oldest day on the page and the filter it was loaded for, so that a reload keeps the place. */
-  const reached = useRef({ filter: '', through: '' })
+  const reached = useRef({
+    filter: `${before.pillar} ${before.query.endsWith('?') ? '' : before.query}`,
+    through: before.through,
+  })
+  /** Where the page was when an article was opened from it. */
+  const scrollBack = useRef(before.scroll)
+  const searchRef = useRef<HTMLInputElement | null>(null)
   const reload = useCallback(() => setReloadCount((n) => n + 1), [])
   useRestored(reload)
   /** A question does not filter while it is typed; it is asked with Enter. */
@@ -94,33 +133,65 @@ export default function LogPage({ onUserUpdated, onNavigate: leaveFor }: LogPage
 
   useEffect(() => () => askRef.current?.abort(), [])
 
+  useLayoutEffect(() => {
+    if (!archive || !scrollBack.current) return
+    // Before the page is painted, but after the chart has learned its size.
+    const frame = requestAnimationFrame(() => {
+      window.scrollTo({ top: scrollBack.current, behavior: 'instant' })
+      scrollBack.current = 0
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [archive])
+
+  useShortcut((e) => {
+    // The key of the slash in another layout too.
+    if (!isPlain(e) || e.shiftKey || (e.key !== '/' && e.code !== 'Slash')) return false
+    searchRef.current?.focus()
+    searchRef.current?.select()
+    return true
+  })
+
   const changeQuery = (text: string) => {
     askRef.current?.abort()
-    setAsking(false)
-    setAnswer(null)
+    setAsked(null)
+    setThread([])
+    setFurther('')
     setSearchQuery(text)
   }
 
   const choosePillar = (pillar: string) => {
     // An answer is about the whole archive, so the days of the pillar take its place.
-    if (answer || asking) changeQuery('')
+    if (thread.length || asking) changeQuery('')
     setSelectedPillar(pillar)
   }
 
-  const handleAsk = async (e: FormEvent) => {
-    e.preventDefault()
-    if (!isQuestion || asking) return
+  /** `earlier` is the conversation the question goes on from. */
+  const ask = async (question: string, earlier: Exchange[]) => {
+    if (!question || asking) return
     const { signal } = (askRef.current = new AbortController())
-    setAsking(true)
+    setAsked(question)
+    if (earlier.length) setFurther('')
     try {
-      const res = await askArchive(searchQuery.trim(), signal)
-      setAnswer(res)
+      const res = await askArchive(question, earlier, signal)
+      setThread([...earlier, { question, answer: res.answer, logs: res.logs }])
       if (res.notice) toast(res.notice, 'info')
     } catch (err) {
-      if (!signal.aborted) toastError(err, t('Unable to answer this question.'))
+      if (signal.aborted) return
+      if (earlier.length) setFurther((text) => text || question)
+      toastError(err, t('Unable to answer this question.'))
     } finally {
-      if (!signal.aborted) setAsking(false)
+      if (!signal.aborted) setAsked(null)
     }
+  }
+
+  const askAtOnce = useEffectEvent(() => {
+    if (before.ask) void ask(before.query, [])
+  })
+  useEffect(() => askAtOnce(), [])
+
+  const handleAsk = (e: FormEvent) => {
+    e.preventDefault()
+    if (isQuestion) void ask(searchQuery.trim(), [])
   }
 
   useEffect(() => {
@@ -137,7 +208,10 @@ export default function LogPage({ onUserUpdated, onNavigate: leaveFor }: LogPage
     const controller = new AbortController()
     earlierRef.current?.abort()
     setLoadingEarlier(false)
-    setLoading(true)
+    // Days that are already here are only looked at again.
+    const isKnown =
+      known && !reloadCount && selectedPillar === before.pillar && range === before.range && reached.current.filter === `${selectedPillar} ${debouncedQuery}`
+    if (!isKnown) setLoading(true)
     const filter = `${selectedPillar} ${debouncedQuery}`
     if (reached.current.filter !== filter) reached.current = { filter, through: '' }
     fetchLogsArchive(
@@ -220,7 +294,7 @@ export default function LogPage({ onUserUpdated, onNavigate: leaveFor }: LogPage
 
   const handleDelete = async (entry: ArchiveLog) => {
     if (!(await confirmDeleteEntry(entry))) return
-    setAnswer((prev) => prev && { ...prev, logs: prev.logs.filter((lg) => lg.id !== entry.id) })
+    setThread((prev) => prev.map((said) => ({ ...said, logs: said.logs.filter((lg) => lg.id !== entry.id) })))
     reload()
   }
 
@@ -266,7 +340,7 @@ export default function LogPage({ onUserUpdated, onNavigate: leaveFor }: LogPage
           <form
             className="log-search-box"
             role="none"
-            onSubmit={(e) => void handleAsk(e)}
+            onSubmit={handleAsk}
             data-node-id="31:100"
           >
             <span className="asset-box asset-box--15" aria-hidden="true">
@@ -276,6 +350,7 @@ export default function LogPage({ onUserUpdated, onNavigate: leaveFor }: LogPage
               {t('Search your days, or ask a question')}
             </label>
             <input
+              ref={searchRef}
               id="log-archive-search"
               type="search"
               name="q"
@@ -327,9 +402,44 @@ export default function LogPage({ onUserUpdated, onNavigate: leaveFor }: LogPage
 
       {/* Progress Overview Row (Figma node 31:119) */}
       {answer && (
-        <p className="log-answer panel-swap" role="status">
-          {answer.answer}
-        </p>
+        <section className="log-thread panel-swap" aria-label={t('Answer')}>
+          {thread.map((said, i) => (
+            <div key={i} className={`log-exchange ${said === answer && !asking ? '' : 'is-earlier'}`}>
+              {i > 0 && <p className="log-exchange__question">{said.question}</p>}
+              <p className="log-answer" role={said === answer ? 'status' : undefined}>
+                {said.answer}
+              </p>
+            </div>
+          ))}
+          {asked && (
+            <div className="log-exchange">
+              <p className="log-exchange__question">{asked}</p>
+              <p className="log-answer is-waiting">{t('Asking…')}</p>
+            </div>
+          )}
+          <form
+            className="log-further"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void ask(further.trim(), thread)
+            }}
+          >
+            <AutoTextarea
+              className="log-further__field"
+              oneLine
+              aria-label={t('Ask further')}
+              placeholder={t('Ask further…')}
+              maxLength={500}
+              value={further}
+              onValue={setFurther}
+            />
+            {further.trim() && (
+              <button type="submit" className="text-btn" disabled={asking}>
+                {t('Ask')}
+              </button>
+            )}
+          </form>
+        </section>
       )}
       {summary && archive && !answer && (
         <section className="log-overview-row" data-node-id="31:119">
@@ -535,7 +645,11 @@ export default function LogPage({ onUserUpdated, onNavigate: leaveFor }: LogPage
                     <article
                       key={entry.id}
                       className="archive-row-card"
-                      onClick={() => onNavigate(`/app/articles/${entry.id}`)}
+                      onClick={(e) => {
+                        const path = `/app/articles/${entry.id}`
+                        if (opensElsewhere(e)) window.open(path, '_blank', 'noopener')
+                        else onNavigate(path)
+                      }}
                       data-node-id="31:179"
                     >
                       <div
@@ -566,19 +680,17 @@ export default function LogPage({ onUserUpdated, onNavigate: leaveFor }: LogPage
                           {formatRowEyebrow(entry.date, entry.entry_number)}
                         </span>
                         <h3 className="archive-entry-title">
-                          <a
-                            href={`/app/articles/${entry.id}`}
-                            onClick={(e) => {
-                              e.preventDefault()
-                              e.stopPropagation()
-                              onNavigate(`/app/articles/${entry.id}`)
-                            }}
-                          >
-                            {entry.day_title || t('Evening Entry')}
+                          <a {...linkTo(`/app/articles/${entry.id}`, onNavigate)}>
+                            <Highlight text={entry.day_title || t('Evening Entry')} words={debouncedQuery} />
                           </a>
                           {entry.is_sample && <span className="sample-tag">{t('Sample')}</span>}
                         </h3>
-                        <p className="archive-entry-excerpt">{entry.excerpt}</p>
+                        <p className={`archive-entry-excerpt ${entry.found ? 'is-found' : ''}`}>
+                          {entry.found && FOUND_IN[entry.found.where] && (
+                            <span className="found-in">{t(FOUND_IN[entry.found.where]!)} </span>
+                          )}
+                          <Highlight text={entry.found?.text ?? entry.excerpt} words={debouncedQuery} />
+                        </p>
 
                         <div className="archive-entry-meta" data-node-id="31:188">
                           {entry.pillars_used.map((p) => (

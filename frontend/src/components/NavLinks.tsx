@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react'
 
 import { t, type Text } from '../lib/i18n'
-
+import { linkTo } from '../lib/links'
 
 export type WorkspaceTab = 'dump' | 'calendar' | 'log' | 'projects' | 'settings'
 
@@ -91,14 +91,10 @@ export function NavLinks({ active, linkClass, className, onNavigate }: NavLinksP
         return (
           <a
             key={item.id}
-            href={item.path}
+            {...linkTo(item.path, onNavigate)}
             data-tab={item.id}
             aria-current={isActive ? 'page' : undefined}
             className={`${linkClass} ${linkClass}--${item.id} ${isActive ? 'is-active' : ''}`}
-            onClick={(e) => {
-              e.preventDefault()
-              onNavigate(item.path)
-            }}
           >
             {t(item.id === 'settings' && linkClass === 'ws-mobile-nav__tab' ? 'Settings|short' : item.label)}
           </a>

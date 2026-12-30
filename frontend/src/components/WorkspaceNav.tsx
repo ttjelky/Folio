@@ -13,6 +13,9 @@ import glyphStudy11 from '../assets/figma/glyph-study-11.svg'
 import logoFolioMark from '../assets/brand/folio-mark-bare.svg'
 import type { PillarTheme } from '../lib/folioApi'
 import { t, times } from '../lib/i18n'
+import { openJump } from '../lib/jump'
+import { linkTo } from '../lib/links'
+import { MOD } from '../lib/shortcuts'
 import { NavLinks, type WorkspaceTab } from './NavLinks'
 
 interface WorkspaceNavProps {
@@ -27,12 +30,8 @@ export function WorkspaceNav({ active, onNavigate, className = '' }: WorkspaceNa
       <header className={`ws-top-nav-wrap ${className}`.trim()}>
         <nav className="ws-top-nav" aria-label={t('Workspace')} data-node-id="13:137">
           <a
-            href="/app"
+            {...linkTo('/app', onNavigate)}
             className="ws-top-nav__brand"
-            onClick={(e) => {
-              e.preventDefault()
-              onNavigate('/app')
-            }}
           >
             <span className="asset-box asset-box--18" aria-hidden="true">
               <img src={logoFolioMark} alt="" />
@@ -48,6 +47,20 @@ export function WorkspaceNav({ active, onNavigate, className = '' }: WorkspaceNa
             className="ws-top-nav__links"
             onNavigate={onNavigate}
           />
+
+          <button
+            type="button"
+            className="ws-top-nav__jump"
+            aria-label={t('Quick search')}
+            title={`${t('Quick search')} (${MOD} + K)`}
+            aria-haspopup="dialog"
+            onClick={openJump}
+          >
+            <svg viewBox="0 0 18 18" aria-hidden="true">
+              <circle cx="8" cy="8" r="4.6" />
+              <path d="M11.4 11.4 15 15" />
+            </svg>
+          </button>
         </nav>
       </header>
 

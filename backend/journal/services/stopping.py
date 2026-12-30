@@ -35,6 +35,11 @@ def stop_request(user, raw_id: Any) -> bool:
     return _claim(user, raw_id, "stop")
 
 
+def is_stopped(request) -> bool:
+    """Asked while an answer is still being written, so that nobody waits for its end."""
+    return cache.get(f"ai-request:{request.user.pk}:{request.data.get('request_id')}") == "stop"
+
+
 def claim_answer(request) -> None:
     """Call it after the AI has answered and right before saving."""
     if not _claim(request.user, request.data.get("request_id"), "answer"):

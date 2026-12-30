@@ -519,7 +519,7 @@ test('coming back from an article finds the calendar and the log as they were', 
   const date = await day.first().getAttribute('data-date')
   if (isMobile) {
     await page.getByRole('button', { name: 'Show the day on the full screen' }).click()
-    await page.getByRole('button', { name: 'Open article page' }).click()
+    await page.getByRole('link', { name: 'Open article page' }).click()
   } else await day.first().click()
   await expect(page.locator('.reader-display-title')).toBeVisible()
   await expect(page.locator('nav a:visible[aria-current=page]')).toHaveText('Calendar')
@@ -549,6 +549,9 @@ test('unsent words stay with their day and their project', async ({ page }) => {
   await page.locator('.proj-card').nth(1).click()
   await expect(notes).toHaveValue('')
   await page.reload()
+  // The address keeps the chosen project.
+  await expect(notes).toHaveValue('')
+  await page.goto('/app/projects')
   await expect(notes).toHaveValue('Only for the first project')
 })
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { FeedbackHost } from './components/FeedbackHost'
+import { JumpDialog } from './components/JumpDialog'
 import { PageSkeleton } from './components/PageState'
 import { fetchSession, logoutAccount, type FolioUser } from './lib/authApi'
 import { loadLastUser, saveLastUser } from './lib/draftStore'
@@ -28,7 +29,7 @@ import SettingsPage from './pages/SettingsPage'
 
 const BACK_TABS = { Calendar: 'calendar', Log: 'log', Dump: 'dump' } as const
 
-interface ParsedLocation {
+export interface ParsedLocation {
   pathname: string
   search: string
 }
@@ -98,10 +99,12 @@ function Pages() {
   }, [])
   const [sessionLoaded, setSessionLoaded] = useState(false)
 
+  /** `beforeLeaving` runs only when the open page lets go. */
   const navigate = useCallback(
-    async (nextUrl: string) => {
+    async (nextUrl: string, beforeLeaving?: () => void) => {
       const guard = getLeaveGuard()
       if (guard && !(await guard())) return
+      beforeLeaving?.()
       const next = parseTargetUrl(nextUrl)
       // Read from the address: a page may have noted there what it was showing.
       const { search } = window.location
@@ -219,57 +222,50 @@ function Pages() {
     void navigate('/')
   }, [navigate, setUser])
 
-  const { pathname, search } = loc
-  const queryParams = new URLSearchParams(search)
-  const dateParam = queryParams.get('date') || undefined
+  // A search from elsewhere opens the Log anew, also when it is the open page.
+  const [logSearches, setLogSearches] = useState(0)
+  const searchLog = (words: string) =>
+    void navigate('/app/log', () => {
+      keepLogView({ query: words, ask: words.endsWith('?') })
+      setLogSearches((n) => n + 1)
+    })
 
-  const publicProject = pathname.match(/^\/p\/([\w-]+)$/)
-  if (publicProject) return <PublicProjectPage token={publicProject[1]} />
+  const page = choosePage()
+  const canJump = sessionLoaded && user && user.onboarding_completed !== false && loc.pathname.startsWith('/app')
+  return (
+    <>
+      {page}
+      {canJump && (
+        <JumpDialog
+          onNavigate={navigate}
+          onSearchLog={searchLog}
+          keysAreText={loc.pathname === '/app'}
+        />
+      )}
+    </>
+  )
 
-  if (pathname === '/privacy') return <PrivacyPage />
+  function choosePage() {
+    const { pathname, search } = loc
+    const queryParams = new URLSearchParams(search)
+    const dateParam = queryParams.get('date') || undefined
 
-  if (pathname === '/forgot' || pathname === '/reset') {
-    return (
-      <AuthPage
-        mode={pathname === '/forgot' ? 'forgot' : 'reset'}
-        onNavigate={navigate}
-        onAuthenticated={handleAuthenticated}
-      />
-    )
-  }
+    const publicProject = pathname.match(/^\/p\/([\w-]+)$/)
+    if (publicProject) return <PublicProjectPage token={publicProject[1]} />
 
-  if (pathname === '/login') {
-    return (
-      <AuthPage
-        mode="login"
-        onNavigate={navigate}
-        onAuthenticated={handleAuthenticated}
-      />
-    )
-  }
+    if (pathname === '/privacy') return <PrivacyPage />
 
-  if (pathname === '/register') {
-    return (
-      <AuthPage
-        mode="register"
-        onNavigate={navigate}
-        onAuthenticated={handleAuthenticated}
-      />
-    )
-  }
-
-  const isProtectedRoute =
-    pathname === '/onboarding' || pathname === '/app' || pathname.startsWith('/app/')
-
-  if (isProtectedRoute) {
-    if (!sessionLoaded) {
+    if (pathname === '/forgot' || pathname === '/reset') {
       return (
-        <div className="ws-page">
-          <PageSkeleton shape="hero" />
-        </div>
+        <AuthPage
+          mode={pathname === '/forgot' ? 'forgot' : 'reset'}
+          onNavigate={navigate}
+          onAuthenticated={handleAuthenticated}
+        />
       )
     }
-    if (!user) {
+
+    if (pathname === '/login') {
       return (
         <AuthPage
           mode="login"
@@ -279,55 +275,124 @@ function Pages() {
       )
     }
 
-    if (pathname === '/onboarding') {
+    if (pathname === '/register') {
       return (
-        <OnboardingPage
-          user={user}
-          onUserUpdated={handleUserUpdated}
+        <AuthPage
+          mode="register"
           onNavigate={navigate}
+          onAuthenticated={handleAuthenticated}
         />
       )
     }
 
-    if (user.onboarding_completed === false && pathname === '/app' && !dateParam) {
-      return (
-        <OnboardingPage
-          user={user}
-          onUserUpdated={handleUserUpdated}
-          onNavigate={navigate}
-        />
-      )
-    }
+    const isProtectedRoute =
+      pathname === '/onboarding' || pathname === '/app' || pathname.startsWith('/app/')
 
-    const articleMatch = pathname.match(/^\/app\/articles\/(\d+)$/)
-    if (articleMatch) {
-      return (
-        <ArticleReadPage
-          key={articleMatch[1]}
-          logId={Number(articleMatch[1])}
-          backLabel={t(prevWorkspace.label)}
-          backPath={prevWorkspace.path}
-          tab={BACK_TABS[prevWorkspace.label]}
-          onNavigate={navigate}
-        />
-      )
-    }
+    if (isProtectedRoute) {
+      if (!sessionLoaded) {
+        return (
+          <div className="ws-page">
+            <PageSkeleton shape="hero" />
+          </div>
+        )
+      }
+      if (!user) {
+        return (
+          <AuthPage
+            mode="login"
+            onNavigate={navigate}
+            onAuthenticated={handleAuthenticated}
+          />
+        )
+      }
 
-    const editorIdMatch = pathname.match(/^\/app\/editor\/(\d+)$/)
-    if (editorIdMatch) {
-      return (
-        <ManualEditorPage
-          user={user}
-          logId={Number(editorIdMatch[1])}
-          onUserUpdated={handleUserUpdated}
-          onNavigate={navigate}
-        />
-      )
-    }
+      if (pathname === '/onboarding') {
+        return (
+          <OnboardingPage
+            user={user}
+            onUserUpdated={handleUserUpdated}
+            onNavigate={navigate}
+          />
+        )
+      }
 
-    if (pathname === '/app/editor') {
+      if (user.onboarding_completed === false && pathname === '/app' && !dateParam) {
+        return (
+          <OnboardingPage
+            user={user}
+            onUserUpdated={handleUserUpdated}
+            onNavigate={navigate}
+          />
+        )
+      }
+
+      const articleMatch = pathname.match(/^\/app\/articles\/(\d+)$/)
+      if (articleMatch) {
+        return (
+          <ArticleReadPage
+            key={articleMatch[1]}
+            user={user}
+            logId={Number(articleMatch[1])}
+            backLabel={t(prevWorkspace.label)}
+            backPath={prevWorkspace.path}
+            tab={BACK_TABS[prevWorkspace.label]}
+            onNavigate={navigate}
+          />
+        )
+      }
+
+      const editorIdMatch = pathname.match(/^\/app\/editor\/(\d+)$/)
+      if (editorIdMatch) {
+        return (
+          <ManualEditorPage
+            user={user}
+            logId={Number(editorIdMatch[1])}
+            onUserUpdated={handleUserUpdated}
+            onNavigate={navigate}
+          />
+        )
+      }
+
+      if (pathname === '/app/editor') {
+        return (
+          <ManualEditorPage
+            user={user}
+            targetDate={dateParam}
+            onUserUpdated={handleUserUpdated}
+            onNavigate={navigate}
+          />
+        )
+      }
+
+      if (pathname === '/app/calendar') {
+        return (
+          <CalendarPage user={user} onNavigate={navigate} />
+        )
+      }
+
+      if (pathname === '/app/log') {
+        return <LogPage key={logSearches} onUserUpdated={handleUserUpdated} onNavigate={navigate} />
+      }
+
+      if (pathname === '/app/projects') {
+        return <ProjectsPage userId={user.id} place={loc} onUserUpdated={handleUserUpdated} onNavigate={navigate} />
+      }
+
+      if (pathname === '/app/settings') {
+        return (
+          <SettingsPage
+            user={user}
+            place={loc}
+            onUserUpdated={handleUserUpdated}
+            onLogout={handleLogout}
+            onNavigate={navigate}
+          />
+        )
+      }
+
       return (
-        <ManualEditorPage
+        <DumpPage
+          key={dateParam ?? 'today'}
           user={user}
           targetDate={dateParam}
           onUserUpdated={handleUserUpdated}
@@ -336,41 +401,6 @@ function Pages() {
       )
     }
 
-    if (pathname === '/app/calendar') {
-      return (
-        <CalendarPage user={user} onNavigate={navigate} />
-      )
-    }
-
-    if (pathname === '/app/log') {
-      return <LogPage onUserUpdated={handleUserUpdated} onNavigate={navigate} />
-    }
-
-    if (pathname === '/app/projects') {
-      return <ProjectsPage userId={user.id} onUserUpdated={handleUserUpdated} onNavigate={navigate} />
-    }
-
-    if (pathname === '/app/settings') {
-      return (
-        <SettingsPage
-          user={user}
-          onUserUpdated={handleUserUpdated}
-          onLogout={handleLogout}
-          onNavigate={navigate}
-        />
-      )
-    }
-
-    return (
-      <DumpPage
-        key={dateParam ?? 'today'}
-        user={user}
-        targetDate={dateParam}
-        onUserUpdated={handleUserUpdated}
-        onNavigate={navigate}
-      />
-    )
+    return <LandingPage user={user} onNavigate={navigate} onUserUpdated={handleUserUpdated} />
   }
-
-  return <LandingPage user={user} onNavigate={navigate} onUserUpdated={handleUserUpdated} />
 }

@@ -28,6 +28,8 @@ import {
 } from '../lib/folioApi'
 import { goToGoogle } from '../lib/google'
 import { many, num, pts, t, type Text } from '../lib/i18n'
+import { linkTo } from '../lib/links'
+import { useMonthSwipe } from '../lib/monthSwipe'
 import { amount, dayLong, dayShort, weekLong } from '../lib/score'
 
 interface CalendarPageProps {
@@ -119,7 +121,7 @@ function DayItems({ items, onShowAll }: { items: ChecklistItem[]; onShowAll: () 
 }
 
 /** The text of the day inside the phone sheet; it is loaded once the sheet opens. */
-function DayArticle({ logId }: { logId: number }) {
+function DayArticle({ logId, title }: { logId: number; title: string }) {
   const [blocks, setBlocks] = useState<ArticleBlock[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -143,7 +145,7 @@ function DayArticle({ logId }: { logId: number }) {
   if (blocks.length === 0) return null
   return (
     <div className="reader-blocks-flow cal-bottom-sheet__text">
-      <ArticleBlocks blocks={blocks} />
+      <ArticleBlocks blocks={blocks} title={title} />
     </div>
   )
 }
@@ -272,6 +274,12 @@ export default function CalendarPage({ user, onNavigate: leaveFor }: CalendarPag
   const goPrevMonth = () => showMonth(shiftIso(monthStart, -1), null)
   const goNextMonth = () => showMonth(shiftIso(monthStart, 31), null)
   const goToday = () => showMonth(todayIso(), todayIso())
+
+  // An error puts the weeks back; so does the month itself when it comes.
+  useMonthSwipe(mobileWeeksRef, {
+    shown: loadError ?? data,
+    onTurn: (step) => turnMobileMonth(step > 0 ? goNextMonth : goPrevMonth),
+  })
 
   const openDay = (day: CalendarDayCell) => {
     if (day.log) onNavigate(`/app/articles/${day.log.id}`)
@@ -625,17 +633,16 @@ export default function CalendarPage({ user, onNavigate: leaveFor }: CalendarPag
                       <p className="cal-inspector-excerpt">{selectedLog.excerpt}</p>
                     </div>
 
-                    <button
-                      type="button"
+                    <a
                       className="cal-open-article-btn"
-                      onClick={() => onNavigate(`/app/articles/${selectedLog.id}`)}
+                      {...linkTo(`/app/articles/${selectedLog.id}`, onNavigate)}
                       data-node-id="21:438"
                     >
                       <span>{t('Open full article')}</span>
                       <span className="asset-box asset-box--15" aria-hidden="true">
                         <img className="icon" src={iconArrowUpRight} alt="" />
                       </span>
-                    </button>
+                    </a>
 
                     <div className="parsed-divider" data-node-id="21:442" />
 
@@ -777,18 +784,17 @@ export default function CalendarPage({ user, onNavigate: leaveFor }: CalendarPag
                           <ItemTile key={item.id ?? idx} item={item} />
                         ))}
                       </div>
-                      {sheet !== 'closed' && <DayArticle logId={selectedLog.id} />}
+                      {sheet !== 'closed' && <DayArticle logId={selectedLog.id} title={selectedLog.day_title} />}
                       {week && week.scored_days > 0 && weekBox}
-                      <button
-                        type="button"
+                      <a
                         className="cal-open-article-btn"
-                        onClick={() => onNavigate(`/app/articles/${selectedLog.id}`)}
+                        {...linkTo(`/app/articles/${selectedLog.id}`, onNavigate)}
                       >
                         <span>{t('Open article page')}</span>
                         <span className="asset-box asset-box--15" aria-hidden="true">
                           <img className="icon" src={iconArrowUpRight} alt="" />
                         </span>
-                      </button>
+                      </a>
                     </>
                   ) : (
                     <>

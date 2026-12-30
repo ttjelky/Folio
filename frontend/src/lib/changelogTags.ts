@@ -1,3 +1,4 @@
+import type { ProjectChangelog } from './folioApi'
 import { getLanguage, t } from './i18n'
 
 export type ChangelogTag = 'ADDED' | 'IMPROVED' | 'FIXED' | 'NOTES'
@@ -32,4 +33,29 @@ export function translateTags(notes: string): string {
     /^(\s*[-*]\s+)?(ADDED|IMPROVED|FIXED|NOTES)(?=:)/gm,
     (_, mark: string | undefined, tag: ChangelogTag) => `${mark ?? ''}${t(tag)}`,
   )
+}
+
+export interface ChangelogLine {
+  kind: 'heading' | 'item' | 'text'
+  text: string
+  tag?: ChangelogTag
+}
+
+/** The lines of an update, without its repeated title. */
+export function changelogLines(
+  changelog: Pick<ProjectChangelog, 'title' | 'content_markdown' | 'sections'>,
+): ChangelogLine[] {
+  const written = changelog.content_markdown
+    .split('\n')
+    .filter((line) => line.trim() && line.replace(/^#+\s*/, '').trim() !== changelog.title)
+  const tagged = changelog.sections.map((section) => `- ${section.tag}: ${section.text}`)
+  const hasNotes = written.some((line) => !line.trim().startsWith('#'))
+  return (hasNotes ? written : [...written, ...tagged]).map((raw) => {
+    const line = raw.trim()
+    if (line.startsWith('#')) return { kind: 'heading', text: line.replace(/^#+\s*/, '') }
+    const text = line.replace(/^[-•*]\s+/, '')
+    const match = readTag(text)
+    if (match?.text) return { kind: 'item', ...match }
+    return { kind: /^[-•*]\s/.test(line) ? 'item' : 'text', text }
+  })
 }
