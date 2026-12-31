@@ -5,10 +5,16 @@ const PHONE = '(max-width: 860px)'
 const KEYBOARD = 120
 const GLIDE = { duration: 260, easing: 'cubic-bezier(0.3, 0.9, 0.3, 1)' }
 
+/** The yellow sheet that looks out from behind the card. */
+function sheetOf(card: HTMLElement): HTMLElement | null {
+  const before = card.previousElementSibling
+  return before instanceof HTMLElement && before.matches('.day-notes') ? before : null
+}
+
 /**
  * On a phone the card stands right above the keyboard while its field is being written in
  * (`.is-docked` in phone.css). Phones lay the keyboard over the page, so its edge is only known from
- * the visual viewport. `release` puts the card back at once, before something else moves it.
+ * the visual viewport. The sheet of kept notes goes with the card. `release` puts the card back at once, before something else moves it.
  */
 export function useKeyboardDock(cardRef: RefObject<HTMLElement | null>, enabled: boolean) {
   const [docked, setDocked] = useState(false)
@@ -20,10 +26,13 @@ export function useKeyboardDock(cardRef: RefObject<HTMLElement | null>, enabled:
     (next: boolean, glide = true) => {
       const card = cardRef.current
       if (!card || next === dockedNow.current) return
-      const { top, height } = card.getBoundingClientRect()
+      const { top, bottom } = card.getBoundingClientRect()
       from.current = glide ? top : null
       // What is below the card must not jump up into its place.
-      if (next) card.parentElement?.style.setProperty('--dock-room', `${height}px`)
+      if (next) {
+        const start = sheetOf(card)?.getBoundingClientRect().top ?? top
+        card.parentElement?.style.setProperty('--dock-room', `${bottom - start}px`)
+      }
       dockedNow.current = next
       setDocked(next)
     },
@@ -50,8 +59,8 @@ export function useKeyboardDock(cardRef: RefObject<HTMLElement | null>, enabled:
       // Pinched in, the page is being looked at, not written on.
       const open = writing && view.scale < 1.1 && full - view.height > KEYBOARD
       if (open) {
-        card.style.setProperty('--visible-height', `${view.height}px`)
-        card.style.setProperty('--visible-bottom', `${view.offsetTop + view.height}px`)
+        card.parentElement?.style.setProperty('--visible-height', `${view.height}px`)
+        card.parentElement?.style.setProperty('--visible-bottom', `${view.offsetTop + view.height}px`)
       }
       move(open && window.matchMedia(PHONE).matches)
     }
@@ -73,6 +82,18 @@ export function useKeyboardDock(cardRef: RefObject<HTMLElement | null>, enabled:
     if (!enabled) move(false, false)
   }, [enabled, move])
 
+  // The sheet stands on the card, which grows with its text.
+  useLayoutEffect(() => {
+    const card = cardRef.current
+    const column = card?.parentElement
+    if (!docked || !card || !column) return
+    const tell = () => column.style.setProperty('--dock-height', `${card.offsetHeight}px`)
+    tell()
+    const observer = new ResizeObserver(tell)
+    observer.observe(card)
+    return () => observer.disconnect()
+  }, [cardRef, docked])
+
   useLayoutEffect(() => {
     const card = cardRef.current
     const start = from.current
@@ -80,7 +101,10 @@ export function useKeyboardDock(cardRef: RefObject<HTMLElement | null>, enabled:
     if (!card || start === null) return
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const way = start - card.getBoundingClientRect().top
-    if (Math.abs(way) > 1) card.animate([{ transform: `translateY(${way}px)` }, { transform: 'none' }], GLIDE)
+    if (Math.abs(way) <= 1) return
+    for (const node of [card, sheetOf(card)]) {
+      node?.animate([{ transform: `translateY(${way}px)` }, { transform: 'none' }], GLIDE)
+    }
   }, [cardRef, docked])
 
   const release = useCallback(() => move(false, false), [move])

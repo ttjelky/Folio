@@ -121,6 +121,18 @@
     box-shadow: 0 8px 28px light-dark(rgba(28, 25, 23, 0.14), rgba(0, 0, 0, 0.5));
   }
 
+  /* The notes go with it, with their edge still under the bar. */
+  .day-notes:has(+ .dump-composer-card.is-docked) {
+    position: fixed;
+    top: calc(var(--visible-bottom) - 8px - var(--dock-height) + var(--tuck));
+    /* As wide as on the page, so that its lines break the same. */
+    left: 28px;
+    right: 28px;
+    z-index: 69;
+    margin-inline: 0;
+    translate: 0 -100%;
+  }
+
   .dump-composer-card.is-docked .dump-composer-textarea {
     min-height: 26px;
     max-height: calc(var(--visible-height) - 120px);

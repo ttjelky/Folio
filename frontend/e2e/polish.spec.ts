@@ -167,6 +167,18 @@ test('the quick search finds pages, days, dates and projects', async ({ page, is
   await expect(page.getByRole('option').first()).toContainText('Open ')
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/\/app\?date=20\d\d-\d\d-\d\d$/)
+  await expect(field).toBeHidden()
+
+  // Asked for again while it still folds away.
+  await page.keyboard.press('Control+KeyK')
+  await expect(field).toBeFocused()
+  await page.waitForTimeout(500)
+  await page.keyboard.press('Control+KeyK')
+  await page.keyboard.press('Control+KeyK')
+  await page.waitForTimeout(500)
+  await expect(field).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(field).toBeHidden()
 
   const project = await page.evaluate(async () => (await (await fetch('/api/projects/')).json()).projects.at(-1))
   await page.keyboard.press('Control+KeyK')

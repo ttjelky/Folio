@@ -292,7 +292,21 @@ test('on a phone the prompt bar stands above the keyboard', async ({ page, isMob
   await expect(page.locator('.day-notes li')).toHaveCount(1)
   await expect(field).toBeFocused()
 
+  // The sheet of notes stands on the bar, also when the bar grows, and goes back with it.
+  const gap = async () => {
+    const sheet = (await page.locator('.day-notes').boundingBox())!
+    return Math.round(sheet.y + sheet.height - (await bar.boundingBox())!.y)
+  }
+  await expect.poll(gap).toBe(28)
+  await field.fill('One\nTwo\nThree')
+  await expect.poll(gap).toBe(28)
+  await showOnly(330)
+  await expect.poll(bottom).toBe(322)
+  await expect.poll(gap).toBe(28)
+  await field.fill('')
+
   await showOnly(null)
+  await expect.poll(gap).toBe(28)
   await expect(bar).not.toHaveClass(/is-docked/)
 })
 

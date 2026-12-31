@@ -105,21 +105,6 @@ export function moveSheet(
     return state
   }
 
-  const rest = margin()
-  const from = roomNow === null ? before.room : roomNow - rest
-  if (Math.abs(from - state.room) >= 1) {
-    // Longer: the bar slides down and uncovers the lines. Shorter: the sheet goes under the bar.
-    const frames =
-      from < state.room
-        ? [
-            // Cut as well: a long sheet would look out below the bar.
-            { marginBottom: `${rest - (state.room - from)}px`, clipPath: `inset(0 0 ${state.room - from}px)` },
-            { marginBottom: `${rest}px`, clipPath: 'inset(0 0 0px)' },
-          ]
-        : [{ height: `${from}px` }, { height: `${state.room}px` }]
-    sheet.animate(frames, { id: 'sheet', ...GLIDE })
-  }
-
   const newest = [...state.rows.keys()].at(-1)
   for (const [id, row] of state.rows) {
     const old = before.rows.get(id)
@@ -139,6 +124,28 @@ export function moveSheet(
         easing: 'ease-out',
       })
     }
+  }
+  // After the flight, which looks for the place where the row will be.
+  const isDocked = state.bar?.classList.contains('is-docked')
+  const rest = margin()
+  const from = roomNow === null ? before.room : roomNow - rest
+  if (Math.abs(from - state.room) >= 1) {
+    // Longer: the bar slides down and uncovers the lines. Shorter: the sheet goes under the bar.
+    const frames =
+      from >= state.room
+        ? [{ height: `${from}px` }, { height: `${state.room}px` }]
+        : isDocked
+          ? [
+              // The bar stays where it is above the keyboard, and the sheet comes up from behind it.
+              { translate: `0 calc(-100% + ${state.room - from}px)`, clipPath: `inset(0 0 ${state.room - from}px)` },
+              { translate: '0 -100%', clipPath: 'inset(0 0 0px)' },
+            ]
+          : [
+              // Cut as well: a long sheet would look out below the bar.
+              { marginBottom: `${rest - (state.room - from)}px`, clipPath: `inset(0 0 ${state.room - from}px)` },
+              { marginBottom: `${rest}px`, clipPath: 'inset(0 0 0px)' },
+            ]
+    sheet.animate(frames, { id: 'sheet', ...GLIDE })
   }
   for (const [id, row] of before.rows) if (!state.rows.has(id)) melt(sheet, row)
   return state

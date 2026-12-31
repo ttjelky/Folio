@@ -238,7 +238,9 @@ export function JumpDialog({ onNavigate, onSearchLog, keysAreText }: JumpDialogP
       else if (active) choose(active, e.ctrlKey || e.metaKey)
     } else if (isMod(e.nativeEvent, 'KeyK')) {
       e.preventDefault()
-      close()
+      // While the card still folds away, the field has the focus: the key opens it again.
+      if (isOpen) close()
+      else open('jump')
     }
   }
 
