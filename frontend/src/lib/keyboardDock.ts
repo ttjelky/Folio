@@ -14,7 +14,8 @@ function sheetOf(card: HTMLElement): HTMLElement | null {
 /**
  * On a phone the card stands right above the keyboard while its field is being written in
  * (`.is-docked` in phone.css). Phones lay the keyboard over the page, so its edge is only known from
- * the visual viewport. The sheet of kept notes goes with the card. `release` puts the card back at once, before something else moves it.
+ * the visual viewport. The sheet of kept notes goes with the card. `release` puts the card back at
+ * once, before something else moves it.
  */
 export function useKeyboardDock(cardRef: RefObject<HTMLElement | null>, enabled: boolean) {
   const [docked, setDocked] = useState(false)

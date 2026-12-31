@@ -121,6 +121,11 @@
     box-shadow: 0 8px 28px light-dark(rgba(28, 25, 23, 0.14), rgba(0, 0, 0, 0.5));
   }
 
+  /* On iPhones it would look out between the bar and the keyboard. */
+  .ws-page:has(.dump-composer-card.is-docked) .ws-mobile-nav {
+    visibility: hidden;
+  }
+
   /* The notes go with it, with their edge still under the bar. */
   .day-notes:has(+ .dump-composer-card.is-docked) {
     position: fixed;

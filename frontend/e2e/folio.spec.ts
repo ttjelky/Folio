@@ -303,11 +303,13 @@ test('on a phone the prompt bar stands above the keyboard', async ({ page, isMob
   await showOnly(330)
   await expect.poll(bottom).toBe(322)
   await expect.poll(gap).toBe(28)
+  await expect(page.locator('.ws-mobile-nav')).toBeHidden()
   await field.fill('')
 
   await showOnly(null)
   await expect.poll(gap).toBe(28)
   await expect(bar).not.toHaveClass(/is-docked/)
+  await expect(page.locator('.ws-mobile-nav')).toBeVisible()
 })
 
 test('the reminder is saved and a password link can be asked for', async ({ page }) => {
