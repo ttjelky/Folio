@@ -406,6 +406,8 @@ async function apiRequest<T>(
     method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
     body?: unknown
     signal?: AbortSignal
+    /** It changes nothing on the server, so the days already shown stay in memory. */
+    onlyAsks?: boolean
     /** Gets the answer of the AI while it is being written, when the server sends it that way. */
     onDraft?: (draft: Draft) => void
   } = {},
@@ -420,7 +422,8 @@ async function apiRequest<T>(
     headers['Content-Type'] = 'application/json'
   }
   let res: Response
-  if (method !== 'GET') forgetDays()
+  const changes = method !== 'GET' && !options.onlyAsks
+  if (changes) forgetDays()
   try {
     res = await fetch(url, {
       method,
@@ -433,7 +436,7 @@ async function apiRequest<T>(
     if (options.signal?.aborted) throw err
     throw new ApiError(t('Folio could not reach the server. Check your connection.'), 0)
   } finally {
-    if (method !== 'GET') forgetDays()
+    if (changes) forgetDays()
   }
   if (res.status === 204) {
     return undefined as T
@@ -716,6 +719,15 @@ export async function extractItemsPreview(text: string, signal?: AbortSignal): P
   notice: string
 }> {
   return apiRequest('/api/logs/extract-items/', { method: 'POST', body: { text }, signal })
+}
+
+/** Dictated words with punctuation; empty when the AI has no answer. */
+export async function punctuate(
+  words: string,
+  before: string,
+  signal: AbortSignal,
+): Promise<{ text: string; has_ai: boolean }> {
+  return apiRequest('/api/logs/punctuate/', { method: 'POST', body: { words, before }, signal, onlyAsks: true })
 }
 
 export async function polishManualArticle(text: string, signal?: AbortSignal): Promise<{

@@ -796,12 +796,13 @@ function LinkField({ editor, href, onDone }: { editor: Editor; href: string; onD
     editor.commands.focus()
   }
   const save = () => {
-    const chain = editor.chain().focus().extendMarkRange('link')
-    if (!text.trim()) chain.unsetLink().run()
+    // Not before the address is right: `focus` would take the cursor out of the field.
+    const chain = () => editor.chain().focus().extendMarkRange('link')
+    if (!text.trim()) chain().unsetLink().run()
     else {
       const address = readAddress(text)
       if (!address) return setIsWrong(true)
-      chain.setLink({ href: address }).run()
+      chain().setLink({ href: address }).run()
     }
     onDone()
     editor.commands.setTextSelection(editor.state.selection.to)

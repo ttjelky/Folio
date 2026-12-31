@@ -42,6 +42,8 @@ from journal.services.llm import (
 )
 from journal.services.photos import read_photos, save_photos
 from journal.services.project_items import mark_told
+from journal.services.providers import ProviderError, resolve_api_key
+from journal.services.punctuation import punctuate
 from journal.services.regenerate import forget_day, remember_day, restore_day
 from journal.services.scoring import (
     BASELINE_DAYS,
@@ -457,6 +459,21 @@ def polish_manual_article_view(request):
             "article_markdown": synthesized["article_markdown"],
         }
     )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def punctuate_view(request):
+    """Punctuation for dictated words. Nothing is saved; without an answer the browser uses its rules."""
+    words = str(request.data.get("words", "")).strip()
+    has_ai = bool(resolve_api_key(request.user))
+    text = ""
+    if words and has_ai:
+        try:
+            text = punctuate(request.user, words, str(request.data.get("before", "")))
+        except ProviderError:
+            pass  # Already in the log, and not worth interrupting someone who is speaking.
+    return Response({"text": text, "has_ai": has_ai})
 
 
 @api_view(["GET", "POST"])

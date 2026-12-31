@@ -78,6 +78,60 @@ test('spoken words appear while they are said, at the cursor', async ({ page }) 
   await expect(field).toHaveValue('Shipped the new login page and ran five km then. I rested')
 })
 
+test('dictated words get punctuation at a pause, and never other words', async ({ page }) => {
+  await fakeSpeech(page)
+  await start(page)
+  const day = await emptyDay(page)
+  await page.goto(`/app?date=${day}`)
+  const field = page.getByLabel('Evening brain-dump')
+  const asked: { words: string; before: string }[] = []
+  const answers = ['Доробив сторінку, яка гальмувала.', 'Сторінку доробив!', 'Потім пробіг п’ять км — будь-який темп.']
+  await page.route('**/api/logs/punctuate/', (route) => {
+    asked.push(route.request().postDataJSON())
+    return route.fulfill({ json: { text: answers[asked.length - 1] ?? '', has_ai: true } })
+  })
+  await page.getByRole('button', { name: 'Dictate' }).click()
+  await hear(page, ['доробив сторінку яка гальмувала', true])
+  await expect(field).toHaveValue('Доробив сторінку, яка гальмувала.')
+  await expect(page.locator('.spoken-layer')).toHaveText(/^Доробив сторінку, яка гальмувала\./)
+
+  // The browser starts anew, and the next sentence begins with a capital at once.
+  await pause(page)
+  await hear(page, ['потім'])
+  await expect(field).toHaveValue('Доробив сторінку, яка гальмувала. Потім')
+  // An answer with other words is not taken; the rules mark the pause instead.
+  await hear(page, ['потім пробіг', true])
+  await expect(field).toHaveValue('Доробив сторінку, яка гальмувала. Потім пробіг.')
+
+  // A full stop at a pause goes away when the sentence goes on.
+  // The last words get theirs after the end, also when the cursor is elsewhere by then.
+  await hear(page, ['потім пробіг п’ять км будь який темп', true])
+  await page.keyboard.press('Escape')
+  await field.evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(3, 3))
+  const all = 'Доробив сторінку, яка гальмувала. Потім пробіг п’ять км — будь який темп.'
+  await expect(field).toHaveValue(all)
+  // Only the last sentence is asked about again.
+  expect(asked[2].words).toBe('потім пробіг п’ять км будь який темп')
+  expect(asked[2].before).toContain('гальмувала.')
+  expect(await field.evaluate((node: HTMLTextAreaElement) => node.selectionStart)).toBe(3)
+  await page.reload()
+  await expect(field).toHaveValue(all)
+})
+
+test('without the AI a few rules put the punctuation', async ({ page }) => {
+  await fakeSpeech(page)
+  await start(page)
+  await page.goto(`/app?date=${await emptyDay(page)}`)
+  const field = page.getByLabel('Evening brain-dump')
+  await page.getByRole('button', { name: 'Dictate' }).click()
+  await hear(page, ['зрозумів що треба спати але', true])
+  await expect(field).toHaveValue('Зрозумів, що треба спати, але')
+  await hear(page, ['зрозумів що треба спати але', true], ['не ліг', true])
+  await expect(field).toHaveValue('Зрозумів, що треба спати, але не ліг.')
+  await hear(page, ['зрозумів що треба спати але', true], ['не ліг', true], ['ранок', true])
+  await expect(field).toHaveValue('Зрозумів, що треба спати, але не ліг. Ранок.')
+})
+
 test('sending while speaking takes the last word along and nothing after it', async ({ page }) => {
   await fakeSpeech(page)
   await start(page)

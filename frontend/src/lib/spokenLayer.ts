@@ -4,6 +4,8 @@
  * place. The field always holds the whole text; the layer is only its picture.
  */
 
+import { bare } from './spokenText'
+
 /** Words that came together follow one another, but never far behind the voice. */
 const STEP_MS = 55
 const MOST_BEHIND_MS = 280
@@ -41,6 +43,11 @@ export class SpokenLayer {
       const span = known ?? document.createElement('span')
       span.classList.toggle('is-open', i >= settled)
       if (known?.textContent === word) return span
+      if (known && bare(known.textContent) === bare(word)) {
+        // Only a comma or a capital letter: the word itself stands still.
+        known.textContent = word
+        return known
+      }
       span.textContent = word
       if (calm) return span
       if (known) {

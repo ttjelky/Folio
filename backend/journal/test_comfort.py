@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from journal.models import DailyLog, Project
 from journal.services.live import read_draft, read_unfinished
+from journal.services.providers import ProviderError
 from journal.services.stopping import stop_request
 from journal.test_more import Base
 
@@ -245,3 +246,20 @@ class AskFurtherTests(Base):
         self.day(date(2026, 11, 3), "At the lake", ("Swam", 2))
         earlier = [{"question": "Who swam?", "answer": "…"}]
         self.assertEqual(len(self.post("/api/logs/ask/", {"question": "And when?", "earlier": earlier}).json()["logs"]), 1)
+
+
+class PunctuationTests(Base):
+    def ask(self, **body):
+        return self.post("/api/logs/punctuate/", body).json()
+
+    def test_words_get_punctuation_from_the_ai_only_with_a_key(self) -> None:
+        with patch("journal.services.providers.generate") as generate:
+            self.assertEqual(self.ask(words="ran then slept"), {"text": "", "has_ai": False})
+            generate.assert_not_called()
+            self.use_ai()
+            generate.return_value = {"text": "Ran, then slept."}
+            answer = self.ask(words="ran then slept", before="Monday. ")
+            self.assertEqual(answer, {"text": "Ran, then slept.", "has_ai": True})
+            self.assertIn("<dictated>ran then slept</dictated>", generate.call_args.args[2])
+            generate.side_effect = ProviderError("busy")
+            self.assertEqual(self.ask(words="ran"), {"text": "", "has_ai": True})

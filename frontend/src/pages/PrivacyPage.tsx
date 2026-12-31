@@ -3,7 +3,7 @@ import { formatDate } from '../lib/dates'
 import { rich, t, type Text } from '../lib/i18n'
 
 /** Change the date together with the text. */
-const UPDATED = '2026-12-30'
+const UPDATED = '2026-12-31'
 const CONTACT = 'bezklinskiyalexey@gmail.com'
 
 const PARTS: { title: Text; lines: Text[] }[] = [
@@ -27,7 +27,7 @@ const PARTS: { title: Text; lines: Text[] }[] = [
     title: 'Who else receives something',
     lines: [
       'The AI service you choose (Google Gemini, OpenAI or Anthropic) receives your notes when it writes for you, and your questions with the entries they are about. Without a key nothing is sent there.',
-      'When you dictate, the speech service of your browser turns your voice into text: Google in Chrome, Microsoft in Edge, Apple in Safari. Folio gets only the text and never the sound.',
+      'When you dictate, the speech service of your browser turns your voice into text: Google in Chrome, Microsoft in Edge, Apple in Safari. Folio gets only the text and never the sound. If you have an AI key, the dictated words go to your AI service at once to get their punctuation.',
       'The site runs on Render, and the database is kept by Neon, both in Frankfurt, Germany. Emails go out through a mail service, and notifications through the service of your browser, without any text of yours.',
       'A project page is seen by anyone who has its link, but only after you open it yourself.',
     ],
