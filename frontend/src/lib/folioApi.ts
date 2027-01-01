@@ -465,7 +465,12 @@ async function apiRequest<T>(
       forgetDays()
     }
   }
-  const data = await res.json().catch(() => null)
+  const data = await res.json().catch((err: unknown) => {
+    // Stopped after the answer began, or cut off on the way: nothing to show is not an answer.
+    if (options.signal?.aborted) throw err
+    if (res.ok) throw new ApiError(t('The Folio server is not responding. Try again in a moment.'), 502)
+    return null
+  })
   if (!res.ok) {
     const code = data && typeof data === 'object' && 'code' in data ? String(data.code) : ''
     const fallback =

@@ -200,6 +200,31 @@ test('the quick search finds pages, days, dates and projects', async ({ page, is
   await expect(page.locator('.log-answer')).toContainText('mention this')
 })
 
+test('typing on while the quick search is being answered keeps the page', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'it opens from the keyboard')
+  await start(page)
+  const [entry] = await latest(page)
+  // The answer to the empty search has begun and is still on its way when the next letter stops it.
+  await page.addInitScript(() => {
+    const real = window.fetch
+    window.fetch = async (input, init) => {
+      if (!String(input).endsWith('/api/find/')) return real(input, init)
+      const body = new ReadableStream({
+        start: (controller) => {
+          Object.assign(window, { answering: true })
+          init!.signal!.addEventListener('abort', () => controller.error(new DOMException('Stopped', 'AbortError')))
+        },
+      })
+      return new Response(body, { headers: { 'Content-Type': 'application/json' } })
+    }
+  })
+  await page.goto('/app/calendar')
+  await page.getByRole('button', { name: 'Quick search' }).click()
+  await expect.poll(() => page.evaluate(() => 'answering' in window)).toBe(true)
+  await page.getByRole('combobox').fill(entry.day_title)
+  await expect(page.locator('[data-row^="day-"]').first()).toContainText(entry.day_title)
+})
+
 test('shortcuts and links work as in other pages', async ({ page, context, isMobile }) => {
   test.skip(isMobile, 'a keyboard and a mouse')
   await start(page)
