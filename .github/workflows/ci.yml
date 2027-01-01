@@ -63,6 +63,14 @@ jobs:
       - run: npm run e2e
         env:
           PYTHON: python
+      # What the browser did in a test that failed. To look at it: npx playwright show-trace trace.zip
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failed-tests
+          path: frontend/test-results
+          if-no-files-found: ignore
+          retention-days: 14
 
   # Starts the site the way a server does, on https://localhost with Caddy's own certificate.
   deploy:
