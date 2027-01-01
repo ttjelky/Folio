@@ -280,6 +280,9 @@ class EmailAndPasswordTests(Base):
     def test_reminder_comes_once_and_only_for_an_empty_day(self):
         self.user.reminder_time = time(20, 0)
         self.user.save()
+        # An address that nobody confirmed may belong to a stranger.
+        self.assertEqual(self.remind(18), 0)
+        User.objects.update(reminded_on=None, email_confirmed=True)
         self.assertEqual(self.remind(17), 0)
         self.assertEqual(self.remind(18), 1)
         self.assertEqual(self.remind(19), 1)
@@ -333,3 +336,14 @@ class PillarNamesStayUsed(Base):
         Pillar.objects.filter(pk=self.pillars[2].pk).update(is_active=False)
         names = [p["name"] for p in self.client.get("/api/weeks/2026-12-14/").json()["balance"]]
         self.assertEqual(names, ["Engineering", "Study"])
+
+
+class StickerTests(Base):
+    def test_only_a_day_that_beat_the_one_before_gets_one(self):
+        first = self.day(date(2026, 12, 14), "First", ("Code", 0))
+        better = self.day(date(2026, 12, 15), "Better", ("Code", 0), ("Ran", 2), ("Walked", 2), ("Swam", 2))
+        weaker = self.day(date(2026, 12, 16), "Weaker", ("Ran", 2))
+        stickers = [self.client.get(f"/api/logs/{log.id}/").json()["sticker"] for log in (first, better, weaker)]
+        self.assertEqual(stickers[0], "")
+        self.assertEqual(stickers[1], "ceramic-matcha-mug")
+        self.assertEqual(stickers[2], "")

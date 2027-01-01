@@ -20,7 +20,7 @@ export default defineConfig({
     {
       command: `${python} ../backend/manage.py testserver e2e/empty.json --noinput --addrport 8011`,
       url: 'http://127.0.0.1:8011/api/auth/csrf/',
-      env: { CSRF_TRUSTED_ORIGINS: 'http://localhost:4173' },
+      env: { CSRF_TRUSTED_ORIGINS: 'http://localhost:4173', SIGN_UPS_PER_ADDRESS: '100000' },
       // Django insists on a fixture, so it gets an empty one.
       // Ctrl+C, so that Django can delete its test database.
       gracefulShutdown: { signal: 'SIGINT', timeout: 5000 },

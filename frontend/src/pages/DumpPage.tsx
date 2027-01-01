@@ -1066,6 +1066,13 @@ function DumpDayPage({
                     ? t('Today is saved, and you can keep adding to it')
                     : t('This day is saved, and you can keep adding to it'))
             }
+            needsKey={
+              user.ai_ready === false &&
+              user.llm_provider !== 'local' &&
+              log.synthesis_source === 'builtin' &&
+              log.authoring_mode !== 'manual' &&
+              !log.is_sample
+            }
             lookBack={lookBackLine}
             articleLabel={isToday ? t('Today’s article') : t('Article')}
             syncing={syncing}

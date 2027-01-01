@@ -92,6 +92,8 @@ export interface DailyLog {
   previous_score: number | null
   previous_date: string | null
   comparison: DayComparison | null
+  /** Which thing lies on a day that beat the one before it; empty on other days. */
+  sticker: string
   pace: PaceInfo
   is_published: boolean
   is_sample: boolean
@@ -1018,7 +1020,6 @@ export async function fetchSettings(signal?: AbortSignal): Promise<SettingsRespo
 export async function updateSettings(input: {
   first_name?: string
   last_name?: string
-  email?: string
   timezone_name?: string
   language?: 'en' | 'uk'
   llm_provider?: 'gemini' | 'openai' | 'anthropic' | 'local'
@@ -1057,6 +1058,10 @@ export async function importNotebook(
   const body = new FormData()
   body.append('file', file)
   return apiRequest('/api/settings/import/', { method: 'POST', body })
+}
+
+export async function sendCrash(input: { kind: string; place: string; page: string }): Promise<void> {
+  await apiRequest('/api/crash/', { method: 'POST', body: input, onlyAsks: true })
 }
 
 /** `confirm` is the password, or the email of an account without one. */

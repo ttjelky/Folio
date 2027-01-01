@@ -1,7 +1,9 @@
 import { Fragment, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 
+import { CrashGuard } from './components/CrashGuard'
 import { FeedbackHost } from './components/FeedbackHost'
 import { JumpDialog } from './components/JumpDialog'
+import { NotFound } from './components/NotFound'
 import { PageSkeleton } from './components/PageState'
 import { fetchSession, logoutAccount, type FolioUser } from './lib/authApi'
 import { loadLastUser, saveLastUser } from './lib/draftStore'
@@ -21,6 +23,7 @@ import { forgetPush } from './lib/push'
 const article = lazyPage(() => import('./pages/ArticleReadPage'))
 const auth = lazyPage(() => import('./pages/AuthPage'))
 const calendar = lazyPage(() => import('./pages/CalendarPage'))
+const confirm = lazyPage(() => import('./pages/ConfirmPage'))
 const dump = lazyPage(() => import('./pages/DumpPage'))
 const landing = lazyPage(() => import('./pages/LandingPage'))
 const log = lazyPage(() => import('./pages/LogPage'))
@@ -34,6 +37,7 @@ const editor = lazyPage(() => import('./pages/ManualEditorPage'))
 const ArticleReadPage = article.Page
 const AuthPage = auth.Page
 const CalendarPage = calendar.Page
+const ConfirmPage = confirm.Page
 const DumpPage = dump.Page
 const LandingPage = landing.Page
 const LogPage = log.Page
@@ -83,6 +87,7 @@ function titleFor(pathname: string): string {
     '/register': 'Create account',
     '/forgot': 'New password',
     '/reset': 'New password',
+    '/confirm': 'Confirm your email',
     '/privacy': 'Privacy',
   }
   const title = titles[pathname]
@@ -93,7 +98,9 @@ function titleFor(pathname: string): string {
 export default function App() {
   return (
     <>
-      <Pages />
+      <CrashGuard place={null}>
+        <Pages />
+      </CrashGuard>
       <FeedbackHost />
     </>
   )
@@ -237,6 +244,13 @@ function Pages() {
     setUser(updatedUser)
   }, [setUser])
 
+  // The letter may be opened where someone is signed in; they see the new address then.
+  const handleConfirmed = useCallback(() => {
+    void fetchSession().then((data) => {
+      if (data.user) setUser(data.user)
+    }, () => undefined)
+  }, [setUser])
+
   const handleLogout = useCallback(async () => {
     await forgetPush()
     try {
@@ -287,7 +301,9 @@ function Pages() {
           </div>
         }
       >
-        <Fragment key={user?.id}>{page}</Fragment>
+        <CrashGuard place={loc}>
+          <Fragment key={user?.id}>{page}</Fragment>
+        </CrashGuard>
       </Suspense>
       {canJump && (
         <JumpDialog
@@ -308,6 +324,8 @@ function Pages() {
     if (shared) return <PublicProjectPage token={shared[1]} />
 
     if (pathname === '/privacy') return <PrivacyPage />
+
+    if (pathname === '/confirm') return <ConfirmPage onConfirmed={handleConfirmed} onNavigate={navigate} />
 
     if (pathname === '/forgot' || pathname === '/reset') {
       return (
@@ -444,6 +462,8 @@ function Pages() {
         )
       }
 
+      if (pathname !== '/app' && pathname !== '/app/dump') return <NotFound onNavigate={navigate} />
+
       return (
         <DumpPage
           key={dateParam ?? 'today'}
@@ -455,6 +475,7 @@ function Pages() {
       )
     }
 
+    if (pathname !== '/') return <NotFound onNavigate={navigate} />
     return <LandingPage user={user} onNavigate={navigate} onUserUpdated={handleUserUpdated} />
   }
 }

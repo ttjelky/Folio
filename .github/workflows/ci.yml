@@ -88,6 +88,8 @@ jobs:
           get https://localhost/app/log | grep '<div id="root">'
           curl -sk -o /dev/null -w '%{http_code}' https://localhost/assets/none.js | grep 404
           get -I https://localhost/ | grep -i strict-transport-security
+          get -I https://localhost/ | grep -i "content-security-policy.*script-src 'self' 'sha256-"
+          get https://localhost/ | grep 'content="https://localhost/og.jpg"'
           get -o /dev/null -w '%{http_code}' http://localhost/ | grep 308
           get -o /dev/null -w '%{http_code}' https://localhost/static/admin/css/base.css | grep 200
           docker compose exec -T app python manage.py send_reminders

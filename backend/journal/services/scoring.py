@@ -124,6 +124,17 @@ def day_comparison(log: DailyLog) -> dict[str, Any] | None:
     }
 
 
+def day_sticker(log: DailyLog) -> str:
+    """A day that beat the one before it gets the sticker of the pillar that gave it the most points."""
+    if not log.delta_percent or log.delta_percent <= 0:
+        return ""
+    points: dict[str, float] = {}
+    for item in log.items.all():
+        if item.pillar and item.points:
+            points[item.pillar.sticker_slug] = points.get(item.pillar.sticker_slug, 0) + item.points
+    return max(points, key=points.get, default="")
+
+
 def week_rollup(logs, previous_logs) -> dict[str, Any]:
     """Average per scored day, so missed days cost nothing, and its change since the week before."""
     scores = [log.total_score for log in logs if is_scored(log)]

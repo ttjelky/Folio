@@ -6,6 +6,8 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
+from journal.services.providers import resolve_api_key
+
 from .google import is_configured
 from .middleware import is_valid_timezone
 from .push import public_key
@@ -23,6 +25,7 @@ def build_unique_username(email: str) -> str:
 
 class UserSerializer(serializers.ModelSerializer):
     has_custom_api_key = serializers.SerializerMethodField()
+    ai_ready = serializers.SerializerMethodField()
     google_calendar_connected = serializers.ReadOnlyField()
     google_available = serializers.SerializerMethodField()
     email_available = serializers.SerializerMethodField()
@@ -38,6 +41,7 @@ class UserSerializer(serializers.ModelSerializer):
             "first_name",
             "last_name",
             "email",
+            "email_confirmed",
             "username",
             "onboarding_completed",
             "timezone_name",
@@ -45,6 +49,7 @@ class UserSerializer(serializers.ModelSerializer):
             "llm_provider",
             "llm_model",
             "has_custom_api_key",
+            "ai_ready",
             "article_tone",
             "auto_sync_calendar",
             "google_calendar_connected",
@@ -62,6 +67,10 @@ class UserSerializer(serializers.ModelSerializer):
 
     def get_has_custom_api_key(self, obj) -> bool:
         return bool(obj.llm_api_key)
+
+    def get_ai_ready(self, obj) -> bool:
+        """Whether an AI writes for this user, with a key of their own or of the server."""
+        return bool(resolve_api_key(obj))
 
     def get_google_available(self, obj) -> bool:
         return is_configured()

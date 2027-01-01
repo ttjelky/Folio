@@ -7563,3 +7563,31 @@ a.parsed-action-pill {
   white-space: nowrap;
   color: var(--ink-primary);
 }
+
+.today-article__files a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.key-page-link {
+  align-self: flex-start;
+}
+
+.onb-key {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  width: min(100%, 420px);
+  margin: 28px auto 0;
+  text-align: left;
+}
+
+/* A thing from the desk on a day that beat the one before it. */
+.day-sticker {
+  width: auto;
+  height: 32px;
+  margin: -6px auto -6px 0;
+  rotate: -6deg;
+}

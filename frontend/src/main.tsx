@@ -7,6 +7,9 @@ import './interactions.css'
 import './desktop.css'
 import './phone.css'
 import App from './App.tsx'
+import { watchCrashes } from './lib/crash'
+
+watchCrashes()
 
 // An iPhone zooms into a field with text under 16px and stays there. With this limit it does not, and
 // pinching still works: Safari ignores the limit for fingers. On Android it would forbid the pinch.

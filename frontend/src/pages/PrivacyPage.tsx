@@ -3,7 +3,7 @@ import { formatDate } from '../lib/dates'
 import { rich, t, type Text } from '../lib/i18n'
 
 /** Change the date together with the text. */
-const UPDATED = '2026-12-31'
+const UPDATED = '2027-01-01'
 const CONTACT = 'bezklinskiyalexey@gmail.com'
 
 const PARTS: { title: Text; lines: Text[] }[] = [
@@ -30,6 +30,9 @@ const PARTS: { title: Text; lines: Text[] }[] = [
       'Photos and files you attach are never sent to the AI.',
       'When you dictate, the speech service of your browser turns your voice into text: Google in Chrome, Microsoft in Edge, Apple in Safari. Folio gets only the text and never the sound. If you have an AI key, the dictated words go to your AI service at once to get their punctuation.',
       'The site runs on Render, and the database is kept by Neon, both in Frankfurt, Germany. Emails go out through a mail service, and notifications through the service of your browser, without any text of yours.',
+      'Every night an encrypted copy of the database goes to GitHub, in case something is lost. Nobody can read it without the key, which GitHub shows to no one.',
+      'The letters on the page come from Google Fonts, which sees the address of your device but not what you write.',
+      'When a page of Folio breaks, the server learns which error it was and where in the code, never what you wrote.',
       'A project page is seen by anyone who has its link, but only after you open it yourself.',
     ],
   },
@@ -43,7 +46,7 @@ const PARTS: { title: Text; lines: Text[] }[] = [
     title: 'Your data is yours',
     lines: [
       'What you delete can be taken back for ten minutes; until then the memory of the server still holds it.',
-      'In Settings you can download everything or delete the account. Deleting removes it from the database at once; copies for recovery at Neon disappear within hours. The calendar in Google stays yours until you delete it there.',
+      'In Settings you can download everything or delete the account. Deleting removes it from the database at once; encrypted copies for recovery disappear within 30 days. The calendar in Google stays yours until you delete it there.',
     ],
   },
 ]

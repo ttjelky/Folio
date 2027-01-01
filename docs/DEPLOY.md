@@ -15,6 +15,22 @@ deleted after a month, so it is not used.
    AI keys and Google tokens are lost.
 4. **Timer.** On [cron-job.org](https://cron-job.org) open `https://<address>/api/reminders/` **every 10 minutes from 7:00
    to 23:50**. It sends the evening reminders (up to half an hour late) and keeps the site awake during the day.
+5. **Backups.** Neon can go back only 6 hours, so GitHub makes a copy every night (`.github/workflows/backup.yml`) and
+   keeps each for 30 days. In the repository open *Settings → Secrets and variables → Actions* and add two secrets:
+   `BACKUP_DATABASE_URL`, the address from Neon with *Connection pooling* off, and `BACKUP_PASSPHRASE`, 24 random characters or more. **Save the
+   passphrase somewhere else**: without it the copies cannot be opened. Then start *Actions → Backup → Run workflow* once.
+   In a public repository anyone can download the file, and only the passphrase opens it.
+
+To bring a copy back, download it from the run under *Actions*, unpack it, and load it into a new, empty Neon database
+first (*New database* or *New project*; a new branch is not empty), then point `DATABASE_URL` there:
+
+```bash
+gpg --output folio.dump --decrypt folio.dump.gpg
+pg_restore --no-owner --exit-on-error -d "<address of the empty database>" folio.dump
+```
+
+GitHub turns the schedule off after 60 days without a commit in a public repository and says so by email; one click under
+*Actions* turns it on again.
 
 Optional, under *Environment*:
 
@@ -22,6 +38,7 @@ Optional, under *Environment*:
 | :--- | :--- |
 | Google sign-in and Calendar | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`; the redirect URI is `https://<address>/api/auth/google/callback/` |
 | Email | `EMAIL_URL`, `EMAIL_FROM`. Render's free plan closes ports 25, 465 and 587, so take a service with port **2525**, such as Brevo: `smtp+tls://LOGIN:KEY@smtp-relay.brevo.com:2525`, with `@` in the login written as `%40` |
+| An email when something breaks | `ERRORS_TO=<your address>`; needs `EMAIL_URL`. At most one an hour about the same place, without anything users wrote |
 | Your own domain | Add it under *Custom Domains*, then set `ALLOWED_HOSTS=<domain>`, `CSRF_TRUSTED_ORIGINS=https://<domain>`, `FRONTEND_URL=https://<domain>` |
 
 What free means here (December 2026):
@@ -29,8 +46,7 @@ What free means here (December 2026):
 - After 15 minutes without visits the site sleeps, and the next visit waits about a minute.
 - Render gives 750 hours a month to **all** free services of a workspace together, and stops them all when the hours run
   out. The timer above takes about 530, so do not run it around the clock beside another free service.
-- Neon gives 1 GB, with photos in it, and can go back only 6 hours. Now and then download a copy in Folio's Settings, or
-  of the whole database: `pg_dump -Fc "<address from Neon>" -f folio.dump`.
+- Neon gives 1 GB, with photos in it. A single copy by hand: `pg_dump -Fc "<address from Neon>" -f folio.dump`.
 - Render has no terminal on this plan. For an administrator run `python manage.py createsuperuser` on your computer with
   `DATABASE_URL` set to the address from Neon.
 

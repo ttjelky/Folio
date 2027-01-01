@@ -1,12 +1,19 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
+import { KeyPageLink } from '../components/KeyPageLink'
 import { Modal } from '../components/Modal'
 import { LoadError, PageSkeleton } from '../components/PageState'
 import { AutoTextarea } from '../components/AutoTextarea'
 import { Segmented } from '../components/Segmented'
 import { Switch } from '../components/Switch'
 import { WorkspaceNav } from '../components/WorkspaceNav'
-import type { FolioUser } from '../lib/authApi'
+import {
+  changeEmail,
+  changePassword,
+  requestPasswordLink,
+  sendConfirmation,
+  type FolioUser,
+} from '../lib/authApi'
 import { browserTimezone, currentZoneName } from '../lib/dates'
 import { forgetUser } from '../lib/draftStore'
 import { askConfirm, toast, toastError } from '../lib/feedback'
@@ -26,6 +33,7 @@ import {
   type SettingsResponse,
 } from '../lib/folioApi'
 import { goToGoogle } from '../lib/google'
+import { MODEL_PRESETS, PROVIDERS, type Provider } from '../lib/aiProviders'
 import { setTheme, useTheme, type Theme } from '../lib/theme'
 import { LANGUAGES, getLanguage, many, num, rich, t, times, type Language, type Text } from '../lib/i18n'
 import { SETTINGS_SECTIONS, type SectionId } from '../lib/settingsSections'
@@ -40,12 +48,11 @@ interface SettingsPageProps {
   onNavigate: (path: string) => void
 }
 
-type Provider = 'gemini' | 'openai' | 'anthropic' | 'local'
 type Tone = 'editorial' | 'concise' | 'reflective'
 
 type Editing =
   | { kind: 'pillar'; pillar: Pillar | null }
-  | { kind: 'name' | 'email' | 'timezone' | 'ai' | 'github' | 'delete' }
+  | { kind: 'name' | 'email' | 'password' | 'timezone' | 'ai' | 'github' | 'delete' }
 
 const MAX_PILLARS = 8
 
@@ -80,20 +87,6 @@ const THEMES: Array<{ value: PillarTheme; label: Text }> = [
   { value: 'lavender', label: 'Lavender' },
   { value: 'sun', label: 'Yellow' },
 ]
-
-const PROVIDERS: Array<{ value: Provider; label: string }> = [
-  { value: 'gemini', label: 'Gemini' },
-  { value: 'openai', label: 'OpenAI' },
-  { value: 'anthropic', label: 'Claude' },
-  { value: 'local', label: '' },
-]
-
-const MODEL_PRESETS: Record<Provider, string[]> = {
-  gemini: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-carbon'],
-  openai: ['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.3-astra'],
-  anthropic: ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6'],
-  local: [],
-}
 
 function timezoneOptions(current: string): string[] {
   const known = Intl.supportedValuesOf('timeZone').map(currentZoneName)
@@ -140,6 +133,7 @@ export default function SettingsPage({
   const [changingSamples, setChangingSamples] = useState(false)
   const [push, setPush] = useState<PushState>('unavailable')
   const [changingReminder, setChangingReminder] = useState(false)
+  const [sendingLetter, setSendingLetter] = useState(false)
   const [importing, setImporting] = useState(false)
   const importRef = useRef<HTMLInputElement | null>(null)
 
@@ -209,6 +203,18 @@ export default function SettingsPage({
     } finally {
       setPush(await pushState().catch(() => 'unavailable' as const))
       setChangingReminder(false)
+    }
+  }
+
+  const handleSendLetter = async () => {
+    setSendingLetter(true)
+    try {
+      await sendConfirmation()
+      toast(t('The letter is on its way to {email}.', { email: user.email }))
+    } catch (err) {
+      toastError(err, t('Please try again.'))
+    } finally {
+      setSendingLetter(false)
     }
   }
 
@@ -333,7 +339,7 @@ export default function SettingsPage({
   const tone: Tone = user.article_tone || 'editorial'
   const heaviest = Math.max(1, ...pillars.map((p) => p.weight))
   const aiState =
-    provider.value === 'local' ? t('Off') : user.has_custom_api_key ? provider.label : t('No key yet')
+    provider.value === 'local' ? t('Off') : user.has_custom_api_key || user.ai_ready ? provider.label : t('No key yet')
   /** What a section is set to, in a few words. */
   const states: Record<SectionId, string> = {
     pillars: pillars.map((p) => p.name).join(', '),
@@ -473,7 +479,10 @@ export default function SettingsPage({
                 />
               </Row>
               {user.reminder_time && user.email_available && (
-                <Row label={t('Remind by email')}>
+                <Row
+                  label={t('Remind by email')}
+                  hint={user.email_confirmed ? undefined : t('Comes once your email is confirmed, in Account and data.')}
+                >
                   <Switch
                     label={t('Remind by email')}
                     checked={user.reminder_by_email}
@@ -582,6 +591,28 @@ export default function SettingsPage({
                 onClick={() => edit({ kind: 'name' })}
               />
               <Row label={t('Email')} value={user.email} onClick={() => edit({ kind: 'email' })} />
+              {user.email_available && !user.email_confirmed && (
+                <Row
+                  label={t('Confirm your email')}
+                  hint={t('Open the link in our letter. Until then reminders do not come by email.')}
+                >
+                  <button
+                    type="button"
+                    className="parsed-action-pill"
+                    disabled={sendingLetter}
+                    onClick={() => void handleSendLetter()}
+                  >
+                    {sendingLetter ? t('One moment…') : t('Send it again')}
+                  </button>
+                </Row>
+              )}
+              {(user.has_password || user.email_available) && (
+                <Row
+                  label={t('Password')}
+                  value={user.has_password ? t('Change') : t('Add')}
+                  onClick={() => edit({ kind: 'password' })}
+                />
+              )}
               <Row label={t('Your data')} hint={t('All days and projects as Markdown and JSON.')}>
                 <a className="parsed-action-pill" href="/api/settings/export/" download>
                   {t('Download')}
@@ -706,27 +737,10 @@ export default function SettingsPage({
         </FieldDialog>
       )}
       {editing?.kind === 'email' && (
-        <FieldDialog
-          key={dialogKey}
-          {...dialogProps}
-          title={t('Email')}
-          copy={t('You sign in with this address.')}
-          initial={user.email}
-          onSave={(email) => save({ email })}
-        >
-          {(value, setValue) => (
-            <input
-              type="email"
-              className="auth-input"
-              aria-label={t('Email')}
-              autoComplete="email"
-              required
-              data-autofocus
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-            />
-          )}
-        </FieldDialog>
+        <EmailDialog key={dialogKey} {...dialogProps} user={user} onUserUpdated={onUserUpdated} />
+      )}
+      {editing?.kind === 'password' && (
+        <PasswordDialog key={dialogKey} {...dialogProps} user={user} onUserUpdated={onUserUpdated} />
       )}
       {editing?.kind === 'timezone' && (
         <FieldDialog
@@ -886,6 +900,173 @@ function FieldDialog({
       {copy && <p className="folio-dialog__copy">{copy}</p>}
       {children(value, setValue)}
     </Modal>
+  )
+}
+
+function EmailDialog({ open, onClose, user, onUserUpdated }: DialogProps & AccountDialogProps) {
+  const [email, setEmail] = useState(user.email)
+  const [password, setPassword] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  const handleSubmit = async () => {
+    if (email.trim().toLowerCase() === user.email.toLowerCase()) return onClose()
+    setSaving(true)
+    try {
+      const res = await changeEmail({ email: email.trim(), password })
+      onUserUpdated(res.user)
+      if (res.sent) toast(t('Open the link we sent to {email}. Until then your address stays the same.', { email: email.trim() }))
+      onClose()
+    } catch (err) {
+      toastError(err, t('Unable to save this setting.'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (!user.has_password) {
+    return (
+      <Modal
+        open={open}
+        title={t('Email')}
+        onClose={onClose}
+        actions={
+          <button type="button" className="onb-continue-btn" onClick={onClose}>
+            {t('Done')}
+          </button>
+        }
+      >
+        <p className="folio-dialog__copy">{t('You sign in with Google. To use another address, add a password first.')}</p>
+      </Modal>
+    )
+  }
+  return (
+    <Modal
+      open={open}
+      title={t('Email')}
+      onClose={onClose}
+      onSubmit={() => void handleSubmit()}
+      saving={saving}
+      doneLabel={user.email_available ? t('Letter sent') : t('Saved')}
+      actions={<DialogActions saving={saving} onClose={onClose} />}
+    >
+      <p className="folio-dialog__copy">{t('You sign in with this address.')}</p>
+      <div className="auth-field">
+        <label className="auth-label" htmlFor="account-email">
+          {t('Email')}
+        </label>
+        <input
+          id="account-email"
+          type="email"
+          className="auth-input"
+          autoComplete="email"
+          maxLength={254}
+          required
+          data-autofocus
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
+      </div>
+      <PasswordField id="email-password" label={t('Your password')} value={password} onChange={setPassword} />
+    </Modal>
+  )
+}
+
+function PasswordDialog({ open, onClose, user, onUserUpdated }: DialogProps & AccountDialogProps) {
+  const [current, setCurrent] = useState('')
+  const [password, setPassword] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  const handleSubmit = async () => {
+    setSaving(true)
+    try {
+      if (user.has_password) onUserUpdated((await changePassword({ current, password })).user)
+      else await requestPasswordLink(user.email)
+      onClose()
+    } catch (err) {
+      toastError(err, t('Unable to save this setting.'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      title={t('Password')}
+      onClose={onClose}
+      onSubmit={() => void handleSubmit()}
+      saving={saving}
+      doneLabel={user.has_password ? t('Saved') : t('Letter sent')}
+      actions={
+        user.has_password ? (
+          <DialogActions saving={saving} onClose={onClose} />
+        ) : (
+          <>
+            <button type="button" className="btn-secondary-outline" onClick={onClose}>
+              {t('Cancel')}
+            </button>
+            <button type="submit" className="onb-continue-btn" disabled={saving}>
+              {t('Email me a link')}
+            </button>
+          </>
+        )
+      }
+    >
+      {user.has_password ? (
+        <>
+          <p className="folio-dialog__copy">{t('Folio signs out everywhere else.')}</p>
+          {/* So that a password manager knows whose password it is. */}
+          <input type="email" autoComplete="username" value={user.email} readOnly hidden />
+          <PasswordField id="password-now" label={t('Your password')} value={current} onChange={setCurrent} first />
+          <PasswordField id="password-new" label={t('New password')} value={password} onChange={setPassword} isNew />
+        </>
+      ) : (
+        <p className="folio-dialog__copy">
+          {t('You sign in with Google. We send a link to {email}, where you choose a password.', { email: user.email })}
+        </p>
+      )}
+    </Modal>
+  )
+}
+
+interface AccountDialogProps {
+  user: FolioUser
+  onUserUpdated: (user: FolioUser) => void
+}
+
+function PasswordField({
+  id,
+  label,
+  value,
+  onChange,
+  first,
+  isNew,
+}: {
+  id: string
+  label: string
+  value: string
+  onChange: (value: string) => void
+  first?: boolean
+  isNew?: boolean
+}) {
+  return (
+    <div className="auth-field">
+      <label className="auth-label" htmlFor={id}>
+        {label}
+      </label>
+      <input
+        id={id}
+        type="password"
+        className="auth-input"
+        autoComplete={isNew ? 'new-password' : 'current-password'}
+        placeholder={isNew ? t('At least 8 characters') : undefined}
+        minLength={isNew ? 8 : undefined}
+        required
+        data-autofocus={first || undefined}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </div>
   )
 }
 
@@ -1204,6 +1385,7 @@ function AiDialog({
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
             />
+            <KeyPageLink provider={provider} />
           </div>
           <div className="auth-field">
             <label className="auth-label" htmlFor="ai-model">

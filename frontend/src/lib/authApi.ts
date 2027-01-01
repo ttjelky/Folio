@@ -5,6 +5,8 @@ export interface FolioUser {
   first_name: string
   last_name: string
   email: string
+  /** Whether the link in a letter to this address was opened. */
+  email_confirmed: boolean
   username: string
   onboarding_completed?: boolean
   timezone_name?: string
@@ -13,6 +15,8 @@ export interface FolioUser {
   llm_provider?: 'gemini' | 'openai' | 'anthropic' | 'local'
   llm_model?: string
   has_custom_api_key?: boolean
+  /** An AI writes for this user, with their own key or the server's. */
+  ai_ready?: boolean
   article_tone?: 'editorial' | 'concise' | 'reflective'
   auto_sync_calendar?: boolean
   google_calendar_connected: boolean
@@ -170,6 +174,26 @@ export async function resetPassword(input: {
   password: string
 }): Promise<AuthSessionResponse> {
   return postAuth('password/reset', input)
+}
+
+/** With email the address changes only once the link sent there is opened. */
+export async function changeEmail(input: {
+  email: string
+  password: string
+}): Promise<{ sent: boolean; user: FolioUser }> {
+  return postAuth('email/change', input)
+}
+
+export async function sendConfirmation(): Promise<void> {
+  await postAuth('email/send', {})
+}
+
+export async function confirmEmail(token: string): Promise<{ email: string }> {
+  return postAuth('email/confirm', { token })
+}
+
+export async function changePassword(input: { current: string; password: string }): Promise<{ user: FolioUser }> {
+  return postAuth('password/change', input)
 }
 
 export async function logoutAccount(): Promise<AuthSessionResponse> {

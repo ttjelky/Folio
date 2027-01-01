@@ -18,6 +18,10 @@ class User(AbstractUser):
         CONCISE = "concise", "Concise Field Notes"
         REFLECTIVE = "reflective", "Calm & Reflective"
 
+    email_confirmed = models.BooleanField(
+        default=False,
+        help_text="Whether a link sent to this address was opened. Reminders go only to such an address.",
+    )
     onboarding_completed = models.BooleanField(
         default=False,
         help_text="Whether the user has completed the initial Focus Pillars & Calendar onboarding.",

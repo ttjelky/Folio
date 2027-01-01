@@ -12,7 +12,7 @@ Folio uses an LLM to parse your text into a structured daily checklist, shows ho
 * **Positioning:** A tactile, warm, anti-hustle daily notebook backed by transparent progress math.
 * **Visual Direction:** Playful modern minimalist / digital notebook.
   * Soft, light surfaces with pill-shaped floating inputs and subtle drop shadows.
-  * Tactile 3D/clay stickers assigned to user focus pillars (e.g., pixel cursor for coding, pink eraser for studying) and special milestone stickers unlocked when a day beats the previous one.
+  * Tactile 3D/clay stickers assigned to user focus pillars (e.g., pixel cursor for coding, pink eraser for studying) and a day that beats the previous one gets the sticker of the pillar that gave it the most points.
   * *(Typography & Color Palette: TBD)*
 
 ---
@@ -107,5 +107,6 @@ Folio uses an LLM to parse your text into a structured daily checklist, shows ho
   * `GET/POST /api/projects/` & `GET/POST /api/projects/{id}/changelogs/` — CRUD for projects and changelog entries (with optional AI structuring endpoint for raw dumps).
   * `GET /api/projects/{id}/commits/` — The latest commits, and the update that already tells about each.
   * `GET /api/settings/export/` & `POST /api/settings/import/` — A copy of everything, and bringing it back.
+  * `POST /api/auth/email/change/`, `email/send/`, `email/confirm/` & `password/change/` — The address and the password of the account.
   * `POST /api/auth/delete/` & `POST/DELETE /api/auth/push/` — Deletes the account; turns notifications of a device on and off.
   * `GET/PATCH /api/settings/` — Reads and updates user profile, site settings, model selection, and pillars.

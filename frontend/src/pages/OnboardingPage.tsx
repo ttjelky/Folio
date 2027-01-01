@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import folioIcon from '../assets/brand/folio-mark.svg'
+import { KeyPageLink } from '../components/KeyPageLink'
+import { Segmented } from '../components/Segmented'
+import { MODEL_PRESETS, PROVIDERS, type Provider } from '../lib/aiProviders'
 import type { FolioUser } from '../lib/authApi'
 import { toastError } from '../lib/feedback'
 import {
   completeOnboarding,
   fetchPillars,
   savePillarsBulk,
+  updateSettings,
   type PillarTheme,
 } from '../lib/folioApi'
 import { goToGoogle } from '../lib/google'
@@ -26,7 +30,12 @@ interface Area {
   sticker_slug: string
 }
 
-type Step = 'areas' | 'focus' | 'calendar'
+type Step = 'areas' | 'focus' | 'ai' | 'calendar'
+
+type AiProvider = Exclude<Provider, 'local'>
+
+const isAi = (option: { value: Provider; label: string }): option is { value: AiProvider; label: string } =>
+  option.value !== 'local'
 
 const AREAS: Array<Area & { name: Text; description: Text }> = [
   {
@@ -82,6 +91,8 @@ export default function OnboardingPage({ user, onUserUpdated, onNavigate }: Onbo
   const [focus, setFocus] = useState<string | null>(null)
   const [customName, setCustomName] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [provider, setProvider] = useState<AiProvider>('gemini')
+  const [apiKey, setApiKey] = useState('')
   const titleRef = useRef<HTMLHeadingElement | null>(null)
 
   // A new question is announced and the keyboard goes on from it.
@@ -90,9 +101,11 @@ export default function OnboardingPage({ user, onUserUpdated, onNavigate }: Onbo
   }, [step])
 
   const chosen = areas.filter((area) => picked.includes(area.name))
-  const steps: Step[] = user.google_available
-    ? ['areas', 'focus', 'calendar']
-    : ['areas', 'focus']
+  // Kept as it was at the start: saving a key must not take the step away.
+  const [asksForKey] = useState(!user.ai_ready)
+  const steps: Step[] = ['areas', 'focus']
+  if (asksForKey) steps.push('ai')
+  if (user.google_available) steps.push('calendar')
 
   const toggleArea = (name: string) => {
     if (focus === name) setFocus(null)
@@ -147,9 +160,28 @@ export default function OnboardingPage({ user, onUserUpdated, onNavigate }: Onbo
     }
   }
 
-  const continueFromFocus = () => {
-    if (user.google_available) setStep('calendar')
+  const goOn = (from: Step) => {
+    const next = steps[steps.indexOf(from) + 1]
+    if (next) setStep(next)
     else void finish(false)
+  }
+
+  const saveKey = async () => {
+    setSaving(true)
+    try {
+      const res = await updateSettings({
+        llm_provider: provider,
+        llm_model: MODEL_PRESETS[provider][0],
+        llm_api_key: apiKey.trim(),
+      })
+      onUserUpdated(res.user)
+    } catch (err) {
+      toastError(err, t('Unable to save AI settings.'))
+      return
+    } finally {
+      setSaving(false)
+    }
+    goOn('ai')
   }
 
   const renderStep = (title: string, copy: ReactNode, body: ReactNode, actions: ReactNode) => (
@@ -246,7 +278,7 @@ export default function OnboardingPage({ user, onUserUpdated, onNavigate }: Onbo
             type="button"
             className="onb-continue-btn"
             disabled={saving || picked.length === 0}
-            onClick={() => (picked.length === 1 ? continueFromFocus() : setStep('focus'))}
+            onClick={() => (picked.length === 1 ? goOn('focus') : setStep('focus'))}
           >
             {t('Continue')}
           </button>,
@@ -285,9 +317,53 @@ export default function OnboardingPage({ user, onUserUpdated, onNavigate }: Onbo
               type="button"
               className="onb-continue-btn"
               disabled={saving}
-              onClick={continueFromFocus}
+              onClick={() => goOn('focus')}
             >
-              {saving ? t('Saving…') : user.google_available ? t('Continue') : t('Write my first day')}
+              {saving ? t('Saving…') : steps.length > 2 ? t('Continue') : t('Write my first day')}
+            </button>
+          </>,
+        )}
+
+      {step === 'ai' &&
+        renderStep(
+          t('Who should write your articles?'),
+          t('Folio sends your notes to the AI you choose, with your own key. Without one your words stay as you wrote them.'),
+          <form
+            id="onb-key"
+            className="onb-key"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void saveKey()
+            }}
+          >
+            <Segmented
+              label={t('Provider')}
+              value={provider}
+              options={PROVIDERS.filter(isAi)}
+              onChange={setProvider}
+            />
+            <div className="auth-field">
+              <label className="auth-label" htmlFor="onb-ai-key">
+                {t('API key')}
+              </label>
+              <input
+                id="onb-ai-key"
+                type="password"
+                className="auth-input"
+                autoComplete="off"
+                placeholder={t('Paste your key')}
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+              />
+              <KeyPageLink provider={provider} />
+            </div>
+          </form>,
+          <>
+            <button type="button" className="btn-secondary-outline" disabled={saving} onClick={() => goOn('ai')}>
+              {t('Not now')}
+            </button>
+            <button type="submit" form="onb-key" className="onb-continue-btn" disabled={saving || !apiKey.trim()}>
+              {saving ? t('Saving…') : t('Continue')}
             </button>
           </>,
         )}

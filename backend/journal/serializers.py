@@ -13,7 +13,7 @@ from journal.models import ChecklistItem, DailyLog, DayFile, DayNote, Pillar, Pr
 from journal.services.github import read_repo
 from journal.services.providers import LABELS
 from journal.services.project_items import waiting_items
-from journal.services.scoring import classify_pace, day_comparison, markdown_to_blocks
+from journal.services.scoring import classify_pace, day_comparison, day_sticker, markdown_to_blocks
 from journal.services.search import explain_match
 
 User = get_user_model()
@@ -103,6 +103,7 @@ class DailyLogSerializer(serializers.ModelSerializer):
     read_time_mins = serializers.ReadOnlyField()
     total_duration_mins = serializers.SerializerMethodField()
     comparison = serializers.SerializerMethodField()
+    sticker = serializers.SerializerMethodField()
     pace = serializers.SerializerMethodField()
     excerpt = serializers.SerializerMethodField()
     blocks = serializers.SerializerMethodField()
@@ -135,6 +136,7 @@ class DailyLogSerializer(serializers.ModelSerializer):
             "previous_score",
             "previous_date",
             "comparison",
+            "sticker",
             "pace",
             "is_published",
             "is_sample",
@@ -174,6 +176,9 @@ class DailyLogSerializer(serializers.ModelSerializer):
 
     def get_comparison(self, obj: DailyLog) -> dict | None:
         return day_comparison(obj)
+
+    def get_sticker(self, obj: DailyLog) -> str:
+        return day_sticker(obj)
 
     def get_pace(self, obj: DailyLog) -> dict:
         return classify_pace(obj)
@@ -430,7 +435,6 @@ class PublicProjectSerializer(serializers.ModelSerializer):
 class SettingsUpdateSerializer(serializers.Serializer):
     first_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
     last_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
-    email = serializers.EmailField(max_length=254, required=False)
     timezone_name = serializers.CharField(max_length=64, required=False)
     language = serializers.ChoiceField(choices=LANGUAGES, required=False)
     llm_provider = serializers.ChoiceField(choices=User.LLMProvider.choices, required=False)
@@ -443,13 +447,6 @@ class SettingsUpdateSerializer(serializers.Serializer):
     github_token = serializers.CharField(max_length=255, required=False, allow_blank=True)
     onboarding_completed = serializers.BooleanField(required=False)
     reminder_time = serializers.TimeField(required=False, allow_null=True)
-
-    def validate_email(self, value: str) -> str:
-        normalized = value.strip().lower()
-        user = self.context["user"]
-        if User.objects.filter(email__iexact=normalized).exclude(pk=user.pk).exists():
-            raise serializers.ValidationError(tr("Another account already uses this email."))
-        return normalized
 
     def validate_timezone_name(self, value: str) -> str:
         if not is_valid_timezone(value):

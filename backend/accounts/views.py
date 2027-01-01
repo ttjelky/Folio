@@ -2,11 +2,13 @@ import logging
 import secrets
 
 from django.conf import settings
-from django.contrib.auth import get_user_model, login, logout
+from django.contrib.auth import get_user_model, login, logout, update_session_auth_hash
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.tokens import default_token_generator
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import send_mail
+from django.core.validators import validate_email
+from django.db import transaction
 from django.shortcuts import redirect
 from django.utils import translation
 from django.utils.encoding import force_bytes, force_str
@@ -20,7 +22,7 @@ from rest_framework.response import Response
 
 from journal.services.gcal import create_calendar
 
-from . import google
+from . import google, mail
 from .attempts import Attempts
 from .middleware import is_valid_timezone
 from .models import PushDevice
@@ -59,10 +61,15 @@ def current_user_view(request):
 @permission_classes([AllowAny])
 def register_view(request):
     """Create a new Folio account with first name, email, and password, and start a session."""
+    attempts = Attempts("register", request, "", per_address=settings.SIGN_UPS_PER_ADDRESS, per_email=None)
+    attempts.check()
     serializer = RegisterSerializer(data=request.data, context={"request": request})
     serializer.is_valid(raise_exception=True)
     user = serializer.save()
+    attempts.add()
     login(request, user)
+    if settings.EMAIL_AVAILABLE:
+        mail.send_confirmation(user, user.email)
     return Response(
         {
             "authenticated": True,
@@ -142,6 +149,129 @@ def push_device_view(request):
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+def _wrong_password(request, attempts: Attempts, password: object) -> Response | None:
+    """Asked again before what would hand the account over to whoever found it open."""
+    attempts.check()
+    if request.user.check_password(str(password or "")):
+        attempts.clear()
+        return None
+    attempts.add()
+    return Response({"detail": tr("This is not your password.")}, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def email_change_view(request):
+    """
+    Another address, with the password. It counts once the link sent there is opened; a server that
+    cannot send email changes it at once.
+    """
+    user = request.user
+    if not user.has_usable_password():
+        return Response({"detail": tr("Set a password first.")}, status=status.HTTP_400_BAD_REQUEST)
+    wrong = _wrong_password(
+        request, Attempts("password", request, user.email, per_address=5, per_email=10), request.data.get("password")
+    )
+    if wrong:
+        return wrong
+    email = str(request.data.get("email", "")).strip().lower()
+    try:
+        validate_email(email)
+    except DjangoValidationError as exc:
+        return Response({"email": list(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
+    if len(email) > 254 or User.objects.filter(email__iexact=email).exclude(pk=user.pk).exists():
+        return Response(
+            {"email": [tr("Another account already uses this email.")]}, status=status.HTTP_400_BAD_REQUEST
+        )
+    if email == user.email.lower():
+        return Response({"sent": False, "user": UserSerializer(user).data})
+    if settings.EMAIL_AVAILABLE:
+        letters = Attempts("letters", request, str(user.pk), per_address=5, per_email=5)
+        letters.check()
+        letters.add()
+        if not mail.send_confirmation(user, email):
+            return _not_sent()
+        return Response({"sent": True, "user": UserSerializer(user).data})
+    user.email = email
+    user.email_confirmed = False
+    user.save(update_fields=["email", "email_confirmed"])
+    return Response({"sent": False, "user": UserSerializer(user).data})
+
+
+def _not_sent() -> Response:
+    return Response(
+        {"detail": tr("The email could not be sent. Try again later.")}, status=status.HTTP_502_BAD_GATEWAY
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def email_send_view(request):
+    """The link that confirms the address of the account, once more."""
+    user = request.user
+    if not settings.EMAIL_AVAILABLE:
+        return Response(
+            {"detail": tr("This server cannot send email yet.")}, status=status.HTTP_503_SERVICE_UNAVAILABLE
+        )
+    letters = Attempts("letters", request, str(user.pk), per_address=5, per_email=5)
+    letters.check()
+    letters.add()
+    if not user.email_confirmed and not mail.send_confirmation(user, user.email):
+        return _not_sent()
+    return Response({"detail": tr("Check your email.")})
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def email_confirm_view(request):
+    """Opened from the letter, maybe in another browser, so nobody is signed in by it."""
+    claim = mail.read_confirmation(str(request.data.get("token", "")))
+    expired = Response(
+        {"detail": tr("This link has expired. Ask for a new one.")}, status=status.HTTP_400_BAD_REQUEST
+    )
+    if not claim:
+        return expired
+    with transaction.atomic():
+        user = User.objects.select_for_update().filter(pk=claim["user"], is_active=True).first()
+        if not user:
+            return expired
+        old, new = user.email, claim["to"]
+        # Opened twice: what it asked for is already so.
+        if old == new and user.email_confirmed:
+            return Response({"email": new})
+        if old != claim["from"] or User.objects.filter(email__iexact=new).exclude(pk=user.pk).exists():
+            return expired
+        user.email = new
+        user.email_confirmed = True
+        user.save(update_fields=["email", "email_confirmed"])
+    if old and old != new:
+        mail.tell_old_address(user, old)
+    return Response({"email": new})
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def password_change_view(request):
+    """A new password in place of the present one. This session stays, every other one ends."""
+    user = request.user
+    if not user.has_usable_password():
+        return Response({"detail": tr("Set a password first.")}, status=status.HTTP_400_BAD_REQUEST)
+    wrong = _wrong_password(
+        request, Attempts("password", request, user.email, per_address=5, per_email=10), request.data.get("current")
+    )
+    if wrong:
+        return wrong
+    password = str(request.data.get("password", ""))
+    try:
+        validate_password(password, user=user)
+    except DjangoValidationError as exc:
+        return Response({"password": list(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
+    user.set_password(password)
+    user.save(update_fields=["password"])
+    update_session_auth_hash(request, user)
+    return Response({"user": UserSerializer(user).data})
+
+
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def password_forgot_view(request):
@@ -193,7 +323,9 @@ def password_reset_view(request):
     except DjangoValidationError as exc:
         return Response({"password": list(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
     user.set_password(password)
-    user.save(update_fields=["password"])
+    # The link came by email, so the address is theirs.
+    user.email_confirmed = True
+    user.save(update_fields=["password", "email_confirmed"])
     login(request, user)
     return Response({"authenticated": True, "user": UserSerializer(user).data})
 
@@ -266,12 +398,13 @@ def google_callback_view(request):
         if not email or not claims.get("email_verified"):
             return back("failed")
         if User.objects.filter(email__iexact=email).exists():
-            # Folio does not verify addresses at sign-up, so a matching email proves nothing about
-            # who owns that account. The owner can link Google from Settings after signing in.
+            # An account may be opened with an address that was never confirmed, so a matching email
+            # proves nothing about who owns it. The owner can link Google from Settings after signing in.
             return back("email_taken")
         user = User(
             username=build_unique_username(email),
             email=email,
+            email_confirmed=True,
             first_name=str(claims.get("given_name", ""))[:150],
             language=language_of_request(request),
         )
@@ -285,6 +418,8 @@ def google_callback_view(request):
         user.google_refresh_token = ""
     user.google_sub = claims["sub"]
     user.google_connected_email = str(claims.get("email", ""))[:254]
+    if claims.get("email_verified") and user.google_connected_email.lower() == user.email.lower():
+        user.email_confirmed = True
     user.save()
 
     calendar_ok = google.CALENDAR_SCOPE in tokens.get("scope", "").split()

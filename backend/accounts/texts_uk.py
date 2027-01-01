@@ -13,12 +13,24 @@ TEXTS: dict[str, str] = {
     "This link has expired. Ask for a new one.": "Посилання вже не діє. Попросіть нове.",
     "Google is not set up on this server yet.": "На цьому сервері Google ще не налаштовано.",
     "Another account already uses this email.": "Ця пошта вже належить іншому акаунту.",
+    "Set a password first.": "Спершу придумайте пароль.",
+    "The email could not be sent. Try again later.": "Не вдалося надіслати лист. Спробуйте пізніше.",
     "Unknown time zone.": "Невідомий часовий пояс.",
     # emails
     "A new password for Folio": "Новий пароль для Folio",
     "Choose a new password here:\n{link}\n\nThe link works for one hour. If you did not ask for it, ignore this email.\n": (
         "Придумайте новий пароль тут:\n{link}\n\n"
         "Посилання діє годину. Якщо ви про це не просили, просто не зважайте на лист.\n"
+    ),
+    "Confirm your email for Folio": "Підтвердьте пошту для Folio",
+    "Confirm that this address is yours:\n{link}\n\nThe link works for three days. If you did not ask for it, ignore this email.\n": (
+        "Підтвердьте, що це ваша адреса:\n{link}\n\n"
+        "Посилання діє три дні. Якщо ви про це не просили, просто не зважайте на лист.\n"
+    ),
+    "The email of your Folio account has changed": "Пошту вашого акаунта Folio змінено",
+    "Your Folio account now belongs to {email}.\n\nIf it was not you, write to the address at the end of this page:\n{link}\n": (
+        "Тепер у вашого акаунта Folio інша пошта: {email}.\n\n"
+        "Якщо це були не ви, напишіть на адресу внизу цієї сторінки:\n{link}\n"
     ),
     "What did you do today?": "Що ви сьогодні зробили?",
     "A few rough lines are enough:": "Вистачить кількох рядків:",

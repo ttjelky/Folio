@@ -1440,7 +1440,6 @@ def settings_view(request):
         for field in (
             "first_name",
             "last_name",
-            "email",
             "timezone_name",
             "language",
             "llm_provider",

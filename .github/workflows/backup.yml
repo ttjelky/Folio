@@ -1,0 +1,50 @@
+name: Backup
+
+# A copy of the whole database every night. Steps to turn it on and to bring a copy back: docs/DEPLOY.md.
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: backup
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    env:
+      BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: Are the secrets there
+        id: secrets
+        run: |
+          if [ -z "$BACKUP_DATABASE_URL" ] && [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::notice::Backups are off: BACKUP_DATABASE_URL and BACKUP_PASSPHRASE are not set."
+          elif [ -z "$BACKUP_DATABASE_URL" ] || [ "${#BACKUP_PASSPHRASE}" -lt 24 ]; then
+            echo "::error::Set both secrets; the passphrase needs at least 24 characters."
+            exit 1
+          else
+            echo "ready=yes" >> "$GITHUB_OUTPUT"
+          fi
+      # In a public repository anyone can download the file, so it leaves this machine only encrypted.
+      - name: Copy, check and encrypt
+        if: steps.secrets.outputs.ready == 'yes'
+        run: |
+          umask 077
+          docker run --rm -e BACKUP_DATABASE_URL postgres:18 \
+            sh -c 'pg_dump -Fc --no-owner --no-privileges "$BACKUP_DATABASE_URL"' > folio.dump
+          docker run --rm -i postgres:18 pg_restore -l < folio.dump | grep -q 'TABLE DATA public journal_dailylog'
+          printf %s "$BACKUP_PASSPHRASE" | gpg --batch --pinentry-mode loopback --passphrase-fd 0 \
+            --symmetric --cipher-algo AES256 --output folio.dump.gpg folio.dump
+          rm folio.dump
+      - uses: actions/upload-artifact@v4
+        if: steps.secrets.outputs.ready == 'yes'
+        with:
+          name: folio-backup
+          path: folio.dump.gpg
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0

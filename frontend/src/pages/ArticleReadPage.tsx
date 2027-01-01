@@ -7,6 +7,7 @@ import iconPen from '../assets/figma/icon-pen.svg'
 import { ActionMenu } from '../components/ActionMenu'
 import { ArticleBlocks } from '../components/ArticleBlocks'
 import { FileGrid } from '../components/DayFiles'
+import { DaySticker } from '../components/DaySticker'
 import { DayTitle } from '../components/DayTitle'
 import { LoadError, PageSkeleton } from '../components/PageState'
 import type { WorkspaceTab } from '../components/NavLinks'
@@ -350,6 +351,7 @@ export default function ArticleReadPage({
                   {t('Accomplished on {date}', { date: formatShortDate(log.date) })} ·{' '}
                   {many(log.items.length, '{n} item', '{n} items')}
                 </h2>
+                <DaySticker log={log} />
                 <span className={`reader-accomplished-card__score ${changeTone(log.comparison)}`}>
                   {pts(log.total_score)}
                   {log.comparison && ` · ${dayShort(log.comparison, log.date)}`}

@@ -16,13 +16,12 @@ WINDOW_SECONDS = 15 * 60
 class Attempts:
     """Attempts for one email: a few from one address, more from everywhere together."""
 
-    def __init__(self, action: str, request, email: str, per_address: int, per_email: int):
+    def __init__(self, action: str, request, email: str, per_address: int, per_email: int | None):
         name = hashlib.sha256(email.strip().lower().encode()).hexdigest()
         address = BaseThrottle().get_ident(request)
-        self._limits = {
-            f"attempts:{action}:{name}:{address}": per_address,
-            f"attempts:{action}:{name}": per_email,
-        }
+        self._limits = {f"attempts:{action}:{name}:{address}": per_address}
+        if per_email is not None:
+            self._limits[f"attempts:{action}:{name}"] = per_email
 
     def check(self) -> None:
         if any(cache.get(key, 0) >= limit for key, limit in self._limits.items()):

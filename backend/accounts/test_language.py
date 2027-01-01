@@ -126,8 +126,9 @@ class LanguageTests(TestCase):
         self.client.logout()
         self.client.cookies["folio_language"] = "en"
         self.client.post("/api/auth/password/forgot/", {"email": "a@example.com"}, content_type="application/json")
-        self.assertEqual(mail.outbox[0].subject, "Новий пароль для Folio")
-        self.assertIn("/reset", mail.outbox[0].body)
+        self.assertEqual(mail.outbox[0].subject, "Підтвердьте пошту для Folio")
+        self.assertEqual(mail.outbox[1].subject, "Новий пароль для Folio")
+        self.assertIn("/reset", mail.outbox[1].body)
 
     def test_ukrainian_words_tag_the_lines_of_an_update(self):
         from journal.views import _markdown_to_sections

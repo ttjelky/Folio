@@ -20,6 +20,19 @@
         if (theme === 'dark') document.querySelector('meta[name="theme-color"]').content = '#161412'
       })()
     </script>
+    <meta
+      name="description"
+      content="A to-do list in reverse. Write a few messy sentences about your day, and Folio turns them into a short article, a list of what you did and a score."
+    />
+    <!-- The server puts the address of the site here (backend/config/urls.py). -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Folio" />
+    <meta property="og:title" content="Folio — A quiet notebook for what you actually did" />
+    <meta property="og:description" content="Write a few messy sentences about your day. Folio turns them into an article, a list of what you did and a score." />
+    <meta property="og:image" content="__FOLIO_URL__/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
     <title>Folio — A quiet notebook for what you actually did</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -28,8 +41,18 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=IBM+Plex+Mono:wght@400;500&family=JetBrains+Mono:wght@400;500;700&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..600&family=Onest:wght@400..700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400..600;1,8..60,400..600&display=swap"
       rel="stylesheet"
       media="print"
-      onload="this.media = 'all'"
+      id="fonts"
     />
+    <script>
+      // A script of its own: the site's policy does not run code in attributes.
+      ;(function (fonts) {
+        function show() {
+          fonts.media = 'all'
+        }
+        if (fonts.sheet) show()
+        else fonts.addEventListener('load', show)
+      })(document.getElementById('fonts'))
+    </script>
   </head>
   <body>
     <div id="root"></div>

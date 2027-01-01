@@ -1,4 +1,8 @@
+import base64
+import hashlib
+import re
 import time
+from functools import lru_cache
 from pathlib import Path
 
 from django.conf import settings
@@ -7,9 +11,13 @@ from django.core.cache import cache
 from django.core.management import call_command
 from django.http import Http404, HttpResponse
 from django.urls import include, path, re_path
+from django.utils.csp import CSP
+from django.utils.html import escape
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+
+from accounts.crashes import crash_view
 
 
 @api_view(["GET"])
@@ -38,16 +46,34 @@ def reminders(request):
     return Response({"status": "ok"})
 
 
+@lru_cache(maxsize=1)
+def built_page() -> tuple[str, dict]:
+    """index.html with the address of this site in it, and the policy that lets its own scripts run."""
+    html = (Path(settings.FRONTEND_DIST) / "index.html").read_text(encoding="utf-8")
+    html = html.replace("__FOLIO_URL__", escape(settings.FRONTEND_URL))
+    hashes = [
+        f"'sha256-{base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()}'"
+        for script in re.findall(r"<script>(.*?)</script>", html, re.DOTALL)
+    ]
+    return html, {**getattr(settings, "SECURE_CSP", {}), "script-src": [CSP.SELF, *hashes]}
+
+
 def interface(request):
     """The page of the interface, whatever its address: the router in the browser reads it."""
-    html = (Path(settings.FRONTEND_DIST) / "index.html").read_bytes()
-    return HttpResponse(html, headers={"Cache-Control": "no-cache"})
+    html, policy = built_page()
+    response = HttpResponse(html, headers={"Cache-Control": "no-cache"})
+    response._csp_config = policy
+    if request.path.startswith("/p/"):
+        # A shared project is for whoever has the link, not for search engines.
+        response["X-Robots-Tag"] = "noindex"
+    return response
 
 
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/health/", health_check, name="health-check"),
     path("api/reminders/", reminders, name="reminders"),
+    path("api/crash/", crash_view, name="crash"),
     path("api/auth/", include("accounts.urls")),
     path("api/", include("journal.urls")),
 ]

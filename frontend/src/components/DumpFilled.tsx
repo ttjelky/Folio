@@ -7,6 +7,7 @@ import { linkTo } from '../lib/links'
 import { resolvePhotoSrc } from '../lib/photos'
 import { dayShort } from '../lib/score'
 import { ActionMenu } from './ActionMenu'
+import { DaySticker } from './DaySticker'
 import { AnimatedNumber } from './AnimatedNumber'
 import { Modal } from './Modal'
 import { getPillarGlyphSrc } from './WorkspaceNav'
@@ -28,6 +29,8 @@ interface DumpFilledProps {
   onAddItem: () => void
   onSync: () => void
   onNavigate: (path: string) => void
+  /** Nobody wrote an article: there is no AI key. */
+  needsKey: boolean
   /** A quiet line under the date. */
   lookBack?: ReactNode
   /** The prompt bar. */
@@ -101,6 +104,7 @@ export function DumpFilled({
   onAddItem,
   onSync,
   onNavigate,
+  needsKey,
   lookBack,
   children,
 }: DumpFilledProps) {
@@ -147,6 +151,12 @@ export function DumpFilled({
                 <a {...linkTo(articlePath, onNavigate)}>{log.day_title || t('Evening Entry')}</a>
               </h2>
               <p className="today-article__excerpt">{log.excerpt}</p>
+              {needsKey && (
+                <p className="today-article__files">
+                  {t('These are your own words. With an AI key Folio writes an article from them.')}{' '}
+                  <a {...linkTo('/app/settings?section=articles', onNavigate)}>{t('Add a key')}</a>
+                </p>
+              )}
               {log.files.length > 0 && (
                 <p className="today-article__files">
                   {many(log.files.length, '{n} photo or file attached', '{n} photos and files attached')}
@@ -170,9 +180,8 @@ export function DumpFilled({
             <h2 className="done-title" id="accomplished-title">
               {t('Accomplished')}
             </h2>
-            <span
-              className="done-score"
-            >
+            <DaySticker log={log} />
+            <span className="done-score">
               <AnimatedNumber value={score} /> {t('pts')}
               {log.comparison && ` · ${dayShort(log.comparison, log.date)}`}
             </span>

@@ -31,7 +31,7 @@ class Command(BaseCommand):
             user.reminded_on = today
             user.save(update_fields=["reminded_on"])
             reached = self._notify(user)
-            if user.reminder_by_email and user.email and settings.EMAIL_AVAILABLE:
+            if user.reminder_by_email and user.email_confirmed and user.email and settings.EMAIL_AVAILABLE:
                 with translation.override(language_of(user)):
                     reached = self._mail(user, today) or reached
             sent += reached

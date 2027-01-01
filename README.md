@@ -101,3 +101,7 @@ Windows, Google Calendar, email and tests are covered in [Development](docs/DEVE
 - [Putting Folio on a server](docs/DEPLOY.md): free on Render and Neon, or one command on a server of your own
 - [Architecture and rules](AGENTS.md)
 - [Product brief](docs/BRIEF.md)
+
+## License
+
+[MIT](LICENSE)

@@ -27,7 +27,11 @@ async function keepApp(response) {
   const files = new Set(filesIn(html))
   const stay = new Set([...files, ...filesIn(known ?? '')])
   await cache.addAll([...files])
-  await cache.put('/', new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }))
+  const headers = { 'Content-Type': 'text/html; charset=utf-8' }
+  // The saved page keeps the rules of the real one.
+  const policy = response.headers.get('Content-Security-Policy')
+  if (policy) headers['Content-Security-Policy'] = policy
+  await cache.put('/', new Response(html, { headers }))
   for (const request of await cache.keys()) {
     const { pathname } = new URL(request.url)
     if (pathname !== '/' && !stay.has(pathname)) await cache.delete(request)

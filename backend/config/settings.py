@@ -9,6 +9,7 @@ from pathlib import Path
 
 import environ
 from django.core.exceptions import ImproperlyConfigured
+from django.utils.csp import CSP
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -22,6 +23,8 @@ env = environ.Env(
     FRONTEND_URL=(str, "http://localhost:5173"),
     EMAIL_FROM=(str, "Folio <folio@localhost>"),
     NUM_PROXIES=(int, 0),
+    SIGN_UPS_PER_ADDRESS=(int, 10),
+    ERRORS_TO=(str, ""),
     FRONTEND_DIST=(str, ""),
     REMINDERS_BY_PING=(bool, False),
     RENDER_EXTERNAL_HOSTNAME=(str, ""),
@@ -65,6 +68,10 @@ if _mail["EMAIL_BACKEND"].endswith("smtp.EmailBackend"):
         "timeout": 15,
     }
 PASSWORD_RESET_TIMEOUT = 60 * 60
+# New accounts from one address in 15 minutes (accounts/attempts.py).
+SIGN_UPS_PER_ADDRESS = env("SIGN_UPS_PER_ADDRESS")
+# Who is told when something breaks (accounts/crashes.py); empty means only the log knows.
+ERRORS_TO = env("ERRORS_TO")
 # Where no command can run on a schedule, an outside timer opens /api/reminders/ instead.
 REMINDERS_BY_PING = env("REMINDERS_BY_PING")
 
@@ -100,6 +107,23 @@ if FRONTEND_DIST:
     # Vite puts a hash of the content into these names.
     WHITENOISE_IMMUTABLE_FILE_TEST = r"^/assets/"
     WHITENOISE_MIMETYPES = {".webmanifest": "application/manifest+json"}
+
+    # What a page may load and run. The scripts inside index.html are added by their hashes
+    # (config/urls.py). Styles are free because the editor writes its own; pictures, because an
+    # article may show one from any address.
+    MIDDLEWARE.insert(1, "django.middleware.csp.ContentSecurityPolicyMiddleware")
+    SECURE_CSP = {
+        "default-src": [CSP.SELF],
+        "script-src": [CSP.SELF],
+        "style-src": [CSP.SELF, CSP.UNSAFE_INLINE, "https://fonts.googleapis.com"],
+        "font-src": [CSP.SELF, "https://fonts.gstatic.com"],
+        "img-src": [CSP.SELF, "data:", "blob:", "https:"],
+        "connect-src": [CSP.SELF],
+        "object-src": [CSP.NONE],
+        "base-uri": [CSP.NONE],
+        "form-action": [CSP.SELF],
+        "frame-ancestors": [CSP.NONE],
+    }
 
 ROOT_URLCONF = "config.urls"
 
@@ -182,11 +206,15 @@ if not DEBUG:
         "version": 1,
         "disable_existing_loggers": False,
         "formatters": {"line": {"format": "{asctime} {levelname} {name}: {message}", "style": "{"}},
-        "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "line"}},
+        "handlers": {
+            "console": {"class": "logging.StreamHandler", "formatter": "line"},
+            "crashes": {"class": "accounts.crashes.MailCrashes", "level": "ERROR"},
+        },
         "root": {"handlers": ["console"], "level": "INFO"},
         "loggers": {
             "django": {"handlers": [], "level": "INFO"},
-            "django.request": {"level": "ERROR"},
+            "django.request": {"level": "ERROR", "handlers": ["crashes"]},
+            "folio.crash": {"handlers": ["crashes"]},
         },
     }
 
