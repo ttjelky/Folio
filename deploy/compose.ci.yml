@@ -1,0 +1,5 @@
+# Only for the checks on GitHub (.github/workflows/ci.yml). Some of its machines use 127.0.0.2:443
+# themselves, so the site cannot have the port on every address there.
+services:
+  caddy:
+    ports: !override ['127.0.0.1:80:80', '127.0.0.1:443:443', '127.0.0.1:443:443/udp']
