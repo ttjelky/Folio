@@ -9,15 +9,17 @@ from typing import Any
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.utils.http import content_disposition_header
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from accounts.texts import tr
-from journal.models import ChangelogPhoto, DayNote, Pillar, Project
+from journal.models import ChangelogPhoto, DayFile, DayNote, Pillar, Project
 from journal.serializers import (
     ArchiveLogSerializer,
+    DayFileSerializer,
     DayNoteSerializer,
     PillarSerializer,
     ProjectSerializer,
@@ -25,10 +27,12 @@ from journal.serializers import (
 )
 from journal.services.archive import ask_archive, find_memory, read_earlier
 from journal.services.backup import MAX_FILE_BYTES, BackupError, build_export, read_backup
+from journal.services.day_files import add_file, files_of
 from journal.services.github import GitHubError, recent_commits
 from journal.services.providers import ProviderError
 from journal.services.scoring import ensure_default_pillars
 from journal.services.search import find_anything
+from journal.services.undo import keep_file
 from journal.services.weeks import describe_week, finished_week, write_week_text
 from journal.services.years import describe_year, finished_year, write_year_text
 from journal.views import _parse_iso_date, describe_log
@@ -93,13 +97,42 @@ def day_note_view(request, pk: int):
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def day_files_view(request):
+    """POST /api/files/ — a photo or a file for a day. It waits there until an entry takes it in."""
+    day = _parse_iso_date(request.data.get("date"))
+    file = add_file(request.user, day, request.FILES.get("file"), request.data.get("is_photo") == "true")
+    return Response(DayFileSerializer(file).data, status=status.HTTP_201_CREATED)
+
+
+@api_view(["GET", "DELETE"])
+@permission_classes([IsAuthenticated])
+def day_file_view(request, file_id):
+    file = get_object_or_404(DayFile, pk=file_id, user=request.user)
+    if request.method == "DELETE":
+        undo_token = keep_file(file)
+        file.delete()
+        return Response({"undo": undo_token})
+    # Only a checked JPEG is shown by the browser; anything else is downloaded and never opened as a page of Folio.
+    response = HttpResponse(
+        bytes(file.data), content_type="image/jpeg" if file.is_photo else "application/octet-stream"
+    )
+    response["Content-Disposition"] = content_disposition_header(not file.is_photo, file.name)
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Cache-Control"] = "private, max-age=86400"
+    return response
+
+
 def _look_back(user, today: date) -> dict[str, Any]:
     """What the Dump page offers to look back at today."""
     monday = finished_week(user)
     left = DayNote.objects.filter(user=user, date__lt=today).order_by("-date").first()
+    files = DayFile.objects.filter(user=user, date__lt=today, daily_log=None).defer("data").order_by("-date").first()
+    waiting = max((kept.date for kept in (left, files) if kept), default=None)
     return {
-        # Quick notes of an earlier day that never became an entry.
-        "notes_date": left.date.isoformat() if left else None,
+        # Quick notes or files of an earlier day that never became an entry.
+        "notes_date": waiting.isoformat() if waiting else None,
         "year": finished_year(user),
         "week_start": monday.isoformat() if monday else None,
         "memory": find_memory(user, today),
@@ -120,6 +153,7 @@ def dump_view(request, iso_date: str):
             "log": describe_log(request.user, day),
             "pillars": PillarSerializer(pillars, many=True).data,
             "notes": DayNoteSerializer(notes, many=True).data,
+            "files": DayFileSerializer(files_of(request.user, day).filter(daily_log=None), many=True).data,
             # Only what the item dialog needs to offer them.
             "projects": list(Project.objects.filter(user=request.user).values("id", "name", "status")),
             "look_back": _look_back(request.user, today) if day == today else None,

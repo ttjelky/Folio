@@ -24,7 +24,7 @@ export function pastedImages(data: DataTransfer): File[] {
 const MAX_SIDE = 1600
 
 /** Shrinks a picked photo so that an article with several of them still fits in one request. */
-export async function readPhoto(file: File): Promise<string> {
+async function drawSmaller(file: File): Promise<HTMLCanvasElement> {
   let bitmap: ImageBitmap
   try {
     bitmap = await createImageBitmap(file)
@@ -42,5 +42,20 @@ export async function readPhoto(file: File): Promise<string> {
   context.fillRect(0, 0, canvas.width, canvas.height)
   context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
   bitmap.close()
-  return canvas.toDataURL('image/jpeg', 0.84)
+  return canvas
+}
+
+export async function readPhoto(file: File): Promise<string> {
+  return (await drawSmaller(file)).toDataURL('image/jpeg', 0.84)
+}
+
+/** The same small JPEG as a file, or null when the browser cannot read this kind of picture. */
+export async function shrinkPhoto(file: File): Promise<File | null> {
+  try {
+    const canvas = await drawSmaller(file)
+    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.84))
+    return blob && new File([blob], `${file.name.replace(/\.[^.]*$/, '') || 'photo'}.jpg`, { type: 'image/jpeg' })
+  } catch {
+    return null
+  }
 }

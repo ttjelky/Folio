@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { toast, toastError } from '../lib/feedback'
 import { many, t } from '../lib/i18n'
 import { imagesOf, pastedImages, readPhoto } from '../lib/photos'
+import { useFileDrop } from '../lib/useFileDrop'
 import { usePhotoViewer } from './usePhotoViewer'
 
 const MAX_PHOTOS = 4
@@ -10,6 +11,24 @@ const MAX_PHOTOS = 4
 /** A photo is either a saved one (its id) or a new one (a data URL). */
 function photoSrc(photo: string): string {
   return photo.startsWith('data:') ? photo : `/api/photos/${photo}/`
+}
+
+/** The cross on a print. */
+export function PrintRemove({ label, disabled, onClick }: { label: string; disabled?: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      className="photo-print__remove"
+      aria-label={label}
+      title={t('Remove')}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <svg viewBox="0 0 12 12" aria-hidden="true">
+        <path d="m3 3 6 6M9 3 3 9" />
+      </svg>
+    </button>
+  )
 }
 
 interface PhotoAreaProps {
@@ -22,10 +41,8 @@ interface PhotoAreaProps {
 
 /** A form that takes photos: from the button, dropped anywhere on it, or pasted into its text. */
 export function PhotoArea({ photos, onChange, className = '', children }: PhotoAreaProps) {
-  const areaRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
   const [reading, setReading] = useState(0)
-  const [over, setOver] = useState(false)
   // Reading takes a moment, and the list may change meanwhile.
   const latest = useRef({ photos, onChange })
   useEffect(() => {
@@ -51,6 +68,8 @@ export function PhotoArea({ photos, onChange, className = '', children }: PhotoA
     }
   }
 
+  const { over, dropProps } = useFileDrop(room > 0, imagesOf, (files) => void add(files))
+
   const button = (
     <button
       type="button"
@@ -73,17 +92,10 @@ export function PhotoArea({ photos, onChange, className = '', children }: PhotoA
       {photos.map((photo, index) => (
         <li key={photo} className="photo-print">
           <img src={photoSrc(photo)} alt={t('Photo {n}', { n: index + 1 })} />
-          <button
-            type="button"
-            className="photo-print__remove"
-            aria-label={t('Remove photo {n}', { n: index + 1 })}
-            title={t('Remove')}
+          <PrintRemove
+            label={t('Remove photo {n}', { n: index + 1 })}
             onClick={() => onChange(photos.filter((other) => other !== photo))}
-          >
-            <svg viewBox="0 0 12 12" aria-hidden="true">
-              <path d="m3 3 6 6M9 3 3 9" />
-            </svg>
-          </button>
+          />
         </li>
       ))}
       {Array.from({ length: reading }, (_, index) => (
@@ -94,25 +106,8 @@ export function PhotoArea({ photos, onChange, className = '', children }: PhotoA
 
   return (
     <div
-      ref={areaRef}
       className={`photo-area ${over ? 'is-over' : ''} ${className}`}
-      onDragOver={(e) => {
-        if (!e.dataTransfer.types.includes('Files')) return
-        e.preventDefault()
-        e.dataTransfer.dropEffect = room > 0 ? 'copy' : 'none'
-        setOver(room > 0)
-      }}
-      onDragLeave={(e) => {
-        if (!areaRef.current?.contains(e.relatedTarget as Node | null)) setOver(false)
-      }}
-      onDrop={(e) => {
-        if (!e.dataTransfer.types.includes('Files')) return
-        // Otherwise the browser leaves the page to show the file.
-        e.preventDefault()
-        setOver(false)
-        const files = imagesOf(e.dataTransfer)
-        if (files.length) void add(files)
-      }}
+      {...dropProps}
       onPaste={(e) => {
         const files = pastedImages(e.clipboardData)
         if (files.length === 0) return

@@ -140,6 +140,10 @@ TEXTS: dict[str, str] = {
     "Notes": "Нотатки",
     "draft": "чернетка",
     "Choose the zip file that Folio gave you.": "Виберіть zip-файл, який дав вам Folio.",
+    "This file is empty or could not be read.": "Файл порожній або не читається.",
+    "This file is too large. A file can have up to 10 MB.": "Файл завеликий. Можна додати до 10 МБ.",
+    "The entry of this file is gone.": "Запису з цим файлом уже немає.",
+    "A file in this copy is too large.": "Один із файлів у копії завеликий.",
     "A photo in this file is too large.": "Одне з фото у файлі завелике.",
     "A photo in this file could not be read.": "Одне з фото у файлі не читається.",
     "This file is too large.": "Файл завеликий.",
@@ -157,6 +161,11 @@ PLURALS: dict[str, tuple[str, str, str]] = {
         "Про це є в {n} дні, востаннє {date}.",
         "Про це є у {n} днях, востаннє {date}.",
         "Про це є у {n} днях, востаннє {date}.",
+    ),
+    "A day can have up to {n} files.": (
+        "До дня можна додати {n} файл.",
+        "До дня можна додати не більше {n} файлів.",
+        "До дня можна додати не більше {n} файлів.",
     ),
     "An update can have up to {n} photos.": (
         "В оновленні може бути {n} фото.",

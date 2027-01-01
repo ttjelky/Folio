@@ -40,6 +40,7 @@ from journal.services.llm import (
     synthesize_project_changelog,
     write_daily_dump,
 )
+from journal.services.day_files import take_in
 from journal.services.photos import read_photos, save_photos
 from journal.services.project_items import mark_told
 from journal.services.providers import ProviderError, resolve_api_key
@@ -385,6 +386,7 @@ def parse_daily_dump_view(request):
             )
             _replace_log_items(request.user, daily_log, synthesized["items"], by_user=False)
             _find_notes(request.user, target_date, request.data.get("note_ids")).delete()
+            take_in(daily_log, request.data.get("file_ids"))
             recalculate_user_logs(request.user)
             daily_log.refresh_from_db()
 
@@ -813,6 +815,11 @@ def append_to_log_view(request, pk: int):
     """
     daily_log = get_object_or_404(DailyLog, pk=pk, user=request.user)
     addition = str(request.data.get("text", "")).strip()
+    if not addition and take_in(daily_log, request.data.get("file_ids")):
+        # Files alone change neither the article nor the score, so nobody has to write anything.
+        daily_log.is_sample = False
+        daily_log.save(update_fields=["is_sample", "updated_at"])
+        return Response({**DailyLogSerializer(daily_log, context={"include_neighbors": True}).data, "notice": ""})
     if not addition:
         return Response({"detail": tr("Write what you want to add first.")}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -853,6 +860,7 @@ def append_to_log_view(request, pk: int):
         daily_log.before_regenerate = daily_log.synced_at = None
         daily_log.save()
         _find_notes(request.user, daily_log.date, request.data.get("note_ids")).delete()
+        take_in(daily_log, request.data.get("file_ids"))
 
         existing = list(daily_log.items.all())
         known_titles = {name.casefold() for item in existing for name in (item.title, item.found_title)}

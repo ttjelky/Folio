@@ -3,6 +3,8 @@ from django.urls import path
 from .more_views import (
     ask_view,
     changelog_photo_view,
+    day_file_view,
+    day_files_view,
     day_note_view,
     day_notes_view,
     dump_view,
@@ -77,6 +79,8 @@ urlpatterns = [
     path("years/<int:year>/", year_view, name="year"),
     path("notes/", day_notes_view, name="day-notes"),
     path("notes/<int:pk>/", day_note_view, name="day-note"),
+    path("files/", day_files_view, name="day-files"),
+    path("files/<uuid:file_id>/", day_file_view, name="day-file"),
     # Calendar
     path("calendar/", calendar_month_view, name="calendar-month"),
     # Projects & Devlogs

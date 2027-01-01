@@ -398,3 +398,70 @@ test('a finger turns the month', async ({ page, isMobile }) => {
   expect(await month()).toBe(now)
   await expect(weeks).toHaveCSS('opacity', '1')
 })
+
+test('files wait on the prompt bar and go into the entry', async ({ page }) => {
+  await start(page)
+  const day = await emptyDay(page)
+  await page.goto(`/app?date=${day}`)
+  const files = page.getByRole('list', { name: 'Photos and files' })
+  await page.locator('.dump-composer-card input[type=file]').setInputFiles([
+    { name: 'plan.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF plan') },
+    { name: 'ideas.txt', mimeType: 'text/plain', buffer: Buffer.from('ideas') },
+  ])
+  await expect(files.getByRole('button')).toHaveCount(2)
+  // They are on the server already.
+  await page.reload()
+  await files.getByRole('button', { name: 'Remove ideas.txt' }).click()
+  await expect(files.getByRole('listitem')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(files.getByRole('listitem')).toHaveCount(2)
+  await files.getByRole('button', { name: 'Remove ideas.txt' }).click()
+
+  const field = page.locator('.dump-composer-card textarea')
+  await field.fill('Fixed the login bug')
+  await field.press('Control+Enter')
+  await expect(page.getByText('1 photo or file attached')).toBeVisible({ timeout: 15000 })
+  await expect(files).toBeHidden()
+
+  // Later ones join the entry without a word.
+  await expect(field).toBeEditable()
+  await page.locator('.dump-composer-card input[type=file]').setInputFiles([
+    { name: 'later.txt', mimeType: 'text/plain', buffer: Buffer.from('later') },
+  ])
+  await expect(files.getByRole('listitem')).toHaveCount(1)
+  await page.locator('.dump-parse-submit-btn').click()
+  await expect(page.getByText('2 photos and files attached')).toBeVisible()
+  await page.getByRole('link', { name: 'Read article' }).click()
+  const download = page.waitForEvent('download')
+  await page.getByRole('link', { name: /later\.txt/ }).click()
+  expect((await download).suggestedFilename()).toBe('later.txt')
+})
+
+test('the navigation itself opens into the search and folds back', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'there is no wide navigation')
+  await start(page)
+  await page.goto('/app/calendar')
+  const nav = page.locator('.ws-top-nav-wrap > .ws-top-nav')
+  await page.getByRole('button', { name: 'Quick search' }).click()
+  const island = page.locator('.nav-island')
+  await expect(nav).toHaveCSS('opacity', '0')
+  await expect.poll(async () => (await island.boundingBox())!.height).toBeGreaterThan(300)
+  await expect.poll(async () => (await island.boundingBox())!.y).toBe((await nav.boundingBox())!.y)
+  // The page that opens has a bar of its own, and the search folds into that one.
+  await page.keyboard.type('settings')
+  await page.keyboard.press('Enter')
+  await expect(island).toBeHidden()
+  await expect(nav).toHaveCSS('opacity', '1')
+})
+
+test('a month turned quickly twice leaves one month', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the wide calendar')
+  await start(page)
+  await page.goto('/app/calendar')
+  await page.getByRole('button', { name: 'Previous month' }).click()
+  await page.waitForTimeout(200)
+  await page.getByRole('button', { name: 'Next month' }).click()
+  await expect(page.locator('[data-leaf]')).toHaveCount(0)
+  await expect(page.locator('.cal-weeks-stack')).toHaveCount(1)
+  await expect(page.locator('.cal-weeks-stack')).toHaveCSS('clip-path', 'none')
+})

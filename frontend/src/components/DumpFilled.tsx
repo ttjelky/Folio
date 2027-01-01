@@ -1,8 +1,8 @@
 import { useState, type ReactNode, type RefObject } from 'react'
 
 import iconStampCheck from '../assets/figma/icon-stamp-check.svg'
-import type { ChecklistItem, DailyLog } from '../lib/folioApi'
-import { t, times } from '../lib/i18n'
+import { fileSrc, type ChecklistItem, type DailyLog } from '../lib/folioApi'
+import { many, t, times } from '../lib/i18n'
 import { linkTo } from '../lib/links'
 import { resolvePhotoSrc } from '../lib/photos'
 import { dayShort } from '../lib/score'
@@ -36,7 +36,9 @@ interface DumpFilledProps {
 
 function getThumbSrc(log: DailyLog): string | null {
   const photo = log.blocks.find((block) => block.type === 'photo')
-  return photo ? resolvePhotoSrc(photo.image_url) : null
+  if (photo) return resolvePhotoSrc(photo.image_url)
+  const added = log.files.find((file) => file.is_photo)
+  return added ? fileSrc(added) : null
 }
 
 /** With more items than this the last row becomes a button that shows all of them. */
@@ -145,6 +147,11 @@ export function DumpFilled({
                 <a {...linkTo(articlePath, onNavigate)}>{log.day_title || t('Evening Entry')}</a>
               </h2>
               <p className="today-article__excerpt">{log.excerpt}</p>
+              {log.files.length > 0 && (
+                <p className="today-article__files">
+                  {many(log.files.length, '{n} photo or file attached', '{n} photos and files attached')}
+                </p>
+              )}
             </div>
             {thumbSrc && <img className="today-article__thumb" src={thumbSrc} alt="" />}
           </div>

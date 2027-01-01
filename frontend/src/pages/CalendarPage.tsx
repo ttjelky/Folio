@@ -29,7 +29,7 @@ import {
 import { goToGoogle } from '../lib/google'
 import { many, num, pts, t, type Text } from '../lib/i18n'
 import { linkTo } from '../lib/links'
-import { useMonthSwipe } from '../lib/monthSwipe'
+import { useMonthLeaf } from '../lib/monthLeaf'
 import { amount, dayLong, dayShort, weekLong } from '../lib/score'
 
 interface CalendarPageProps {
@@ -181,6 +181,7 @@ export default function CalendarPage({ user, onNavigate: leaveFor }: CalendarPag
   const [peek, setPeek] = useState(0)
   const mobileWeeksRef = useRef<HTMLDivElement | null>(null)
   const weeksRef = useRef<HTMLDivElement | null>(null)
+  const leavesRef = useRef<HTMLDivElement | null>(null)
   const focusSelectedRef = useRef(false)
 
   useEffect(() => {
@@ -275,10 +276,12 @@ export default function CalendarPage({ user, onNavigate: leaveFor }: CalendarPag
   const goNextMonth = () => showMonth(shiftIso(monthStart, 31), null)
   const goToday = () => showMonth(todayIso(), todayIso())
 
-  // An error puts the weeks back; so does the month itself when it comes.
-  useMonthSwipe(mobileWeeksRef, {
+  const step = direction === 'next' ? 1 : -1
+  useMonthLeaf(leavesRef, { shown: loadError ?? data, step })
+  useMonthLeaf(mobileWeeksRef, {
     shown: loadError ?? data,
-    onTurn: (step) => turnMobileMonth(step > 0 ? goNextMonth : goPrevMonth),
+    step,
+    onTurn: (to) => turnMobileMonth(to > 0 ? goNextMonth : goPrevMonth),
   })
 
   const openDay = (day: CalendarDayCell) => {
@@ -371,7 +374,9 @@ export default function CalendarPage({ user, onNavigate: leaveFor }: CalendarPag
       <div className="cal-header-bar" data-node-id="21:108">
         <div className="cal-month-switcher" data-node-id="21:109">
           <h1 className="cal-month-title" data-node-id="21:110">
-            {data?.month_name ?? t('Calendar')}
+            <span key={data?.month_name} className={`month-name month-name--${direction}`}>
+              {data?.month_name ?? t('Calendar')}
+            </span>
           </h1>
 
           <div className="cal-month-arrows" data-node-id="21:111">
@@ -444,7 +449,9 @@ export default function CalendarPage({ user, onNavigate: leaveFor }: CalendarPag
       <div className="cal-mobile-header" data-node-id="23:92">
         <div className="cal-mobile-header__left">
           <h1 className="cal-mobile-title">
-            {data?.month_name.replace(/ \d+$/, '') ?? t('Calendar')}
+            <span key={data?.month_name} className={`month-name month-name--${direction}`}>
+              {data?.month_name.replace(/ \d+$/, '') ?? t('Calendar')}
+            </span>
             {data && <span className="cal-mobile-title__year"> {data.month_name.match(/\d+$/)}</span>}
           </h1>
           <div className="cal-mobile-sync">
@@ -507,110 +514,110 @@ export default function CalendarPage({ user, onNavigate: leaveFor }: CalendarPag
                   <div className="cal-weekday-cell cal-weekday-cell--avg">{t('WEEK AVG')}</div>
                 </div>
 
-                <div
-                  key={`${data.year}-${data.month}`}
-                  ref={weeksRef}
-                  className={`cal-weeks-stack month-turn month-turn--${direction} ${
-                    loading ? 'is-refreshing' : ''
-                  }`}
-                  onKeyDown={handleGridKeyDown}
-                >
-                  {data.weeks.map((wk) => (
-                    <div key={wk.week_label} className="cal-week-row" data-node-id="21:181">
-                      {wk.days.map((d) => {
-                        const isSelected = d.date === selectedDate
-                        return (
-                          <button
-                            key={d.date}
-                            type="button"
-                            className={`cal-cell cal-cell--${d.heatmap} ${
-                              !d.in_month ? 'is-outside' : ''
-                            } ${isSelected ? 'is-selected' : ''} ${d.is_today ? 'is-today' : ''}`}
-                            data-date={d.date}
-                            tabIndex={isSelected ? 0 : -1}
-                            aria-pressed={isSelected}
-                            aria-label={dayLabel(d)}
-                            title={
-                              isSelected && !d.is_future
-                                ? d.log
-                                  ? t('Open article')
-                                  : t('Write this day')
-                                : undefined
-                            }
-                            onClick={() => handleDayClick(d)}
-                          >
-                            <div className="cal-cell__top">
-                              <span
-                                className={`cal-cell__num ${
-                                  d.is_today && !isSelected ? 'cal-cell__num--today-pill' : ''
-                                }`}
-                              >
-                                {d.day}
-                              </span>
-                              {d.log ? (
-                                <span className="cal-cell__pts">
-                                  {num(d.log.total_score)}
-                                </span>
-                              ) : (
-                                d.is_today &&
-                                isSelected && <span className="cal-cell__today-tag">{t('TODAY')}</span>
-                              )}
-                            </div>
-
-                            {d.log && (
-                              <span className="cal-cell__title">{d.log.day_title}</span>
-                            )}
-                          </button>
-                        )
-                      })}
-
-                      {/* 8th Column: Week Summary & 7-bar Sparkline (Figma node 21:258) */}
-                      <div
-                        className={`cal-week-summary ${
-                          wk.logged_days > 0 ? 'has-logs' : 'is-empty'
-                        } ${wk === week ? 'is-selected' : ''}`}
-                        data-node-id="21:258"
-                      >
-                        {wk.logged_days > 0 ? (
-                          <>
-                            <span className="cal-week-summary__label">{t('W{n}', { n: String(wk.week_number).padStart(2, '0') })}</span>
-                            <span className="cal-week-summary__avg">
-                              {wk.scored_days > 0 ? (
-                                <>
-                                  {num(wk.avg_pts_per_day)}
-                                  <span className="cal-week-summary__unit"> {t('pts/d')}</span>
-                                </>
-                              ) : (
-                                '—'
-                              )}
-                            </span>
-                            {wk.comparison && (
-                              <span className="cal-week-summary__change">
-                                {amount(wk.comparison)}
-                              </span>
-                            )}
-                            <div
-                              className="cal-sparkline"
-                              aria-hidden="true"
-                              data-node-id="21:265"
+                <div ref={leavesRef} className="cal-leaves">
+                  <div
+                    key={`${data.year}-${data.month}`}
+                    ref={weeksRef}
+                    className={`cal-weeks-stack ${loading ? 'is-refreshing' : ''}`}
+                    onKeyDown={handleGridKeyDown}
+                  >
+                    {data.weeks.map((wk) => (
+                      <div key={wk.week_label} className="cal-week-row" data-node-id="21:181">
+                        {wk.days.map((d) => {
+                          const isSelected = d.date === selectedDate
+                          return (
+                            <button
+                              key={d.date}
+                              type="button"
+                              className={`cal-cell cal-cell--${d.heatmap} ${
+                                !d.in_month ? 'is-outside' : ''
+                              } ${isSelected ? 'is-selected' : ''} ${d.is_today ? 'is-today' : ''}`}
+                              data-date={d.date}
+                              tabIndex={isSelected ? 0 : -1}
+                              aria-pressed={isSelected}
+                              aria-label={dayLabel(d)}
+                              title={
+                                isSelected && !d.is_future
+                                  ? d.log
+                                    ? t('Open article')
+                                    : t('Write this day')
+                                  : undefined
+                              }
+                              onClick={() => handleDayClick(d)}
                             >
-                              {wk.sparkline.map((bar) => (
+                              <div className="cal-cell__top">
                                 <span
-                                  key={bar.date}
-                                  className={`cal-sparkline__bar ${
-                                    bar.has_log ? 'is-filled' : 'is-muted'
+                                  className={`cal-cell__num ${
+                                    d.is_today && !isSelected ? 'cal-cell__num--today-pill' : ''
                                   }`}
-                                  style={{ height: `${bar.height_px}px` }}
-                                />
-                              ))}
-                            </div>
-                          </>
-                        ) : (
-                          <span className="cal-week-summary__empty-label">{t('W{n}', { n: String(wk.week_number).padStart(2, '0') })}</span>
-                        )}
+                                >
+                                  {d.day}
+                                </span>
+                                {d.log ? (
+                                  <span className="cal-cell__pts">
+                                    {num(d.log.total_score)}
+                                  </span>
+                                ) : (
+                                  d.is_today &&
+                                  isSelected && <span className="cal-cell__today-tag">{t('TODAY')}</span>
+                                )}
+                              </div>
+
+                              {d.log && (
+                                <span className="cal-cell__title">{d.log.day_title}</span>
+                              )}
+                            </button>
+                          )
+                        })}
+
+                        {/* 8th Column: Week Summary & 7-bar Sparkline (Figma node 21:258) */}
+                        <div
+                          className={`cal-week-summary ${
+                            wk.logged_days > 0 ? 'has-logs' : 'is-empty'
+                          } ${wk === week ? 'is-selected' : ''}`}
+                          data-node-id="21:258"
+                        >
+                          {wk.logged_days > 0 ? (
+                            <>
+                              <span className="cal-week-summary__label">{t('W{n}', { n: String(wk.week_number).padStart(2, '0') })}</span>
+                              <span className="cal-week-summary__avg">
+                                {wk.scored_days > 0 ? (
+                                  <>
+                                    {num(wk.avg_pts_per_day)}
+                                    <span className="cal-week-summary__unit"> {t('pts/d')}</span>
+                                  </>
+                                ) : (
+                                  '—'
+                                )}
+                              </span>
+                              {wk.comparison && (
+                                <span className="cal-week-summary__change">
+                                  {amount(wk.comparison)}
+                                </span>
+                              )}
+                              <div
+                                className="cal-sparkline"
+                                aria-hidden="true"
+                                data-node-id="21:265"
+                              >
+                                {wk.sparkline.map((bar) => (
+                                  <span
+                                    key={bar.date}
+                                    className={`cal-sparkline__bar ${
+                                      bar.has_log ? 'is-filled' : 'is-muted'
+                                    }`}
+                                    style={{ height: `${bar.height_px}px` }}
+                                  />
+                                ))}
+                              </div>
+                            </>
+                          ) : (
+                            <span className="cal-week-summary__empty-label">{t('W{n}', { n: String(wk.week_number).padStart(2, '0') })}</span>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
               </section>
 
@@ -708,7 +715,7 @@ export default function CalendarPage({ user, onNavigate: leaveFor }: CalendarPag
               <div ref={mobileWeeksRef} className="cal-mobile-scroll">
                 <div
                   key={`m-${data.year}-${data.month}`}
-                  className={`cal-mobile-weeks month-turn month-turn--${direction}`}
+                  className="cal-mobile-weeks"
                 >
                   {data.weeks.map((wk) => (
                     <div key={wk.week_label} className="cal-mobile-week">

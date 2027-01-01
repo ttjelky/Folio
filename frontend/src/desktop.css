@@ -68,7 +68,8 @@
 
   .today-list label {
     margin-inline: -10px;
-    padding-inline: 10px;
+    /* The menu of the row stands at the end of it. */
+    padding-inline: 10px 46px;
     border-radius: 10px;
     background: none;
   }

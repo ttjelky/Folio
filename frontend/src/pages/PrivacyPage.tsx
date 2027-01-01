@@ -11,7 +11,7 @@ const PARTS: { title: Text; lines: Text[] }[] = [
     title: 'What Folio keeps',
     lines: [
       'Your email, your name if you give it, and your password in a form that cannot be read back.',
-      'What you write and add: notes, entries, tasks, projects and photos.',
+      'What you write and add: notes, entries, tasks, projects, photos and files.',
       'Your settings, and the AI key, GitHub token and Google access you connect. These three are stored encrypted.',
     ],
   },
@@ -27,6 +27,7 @@ const PARTS: { title: Text; lines: Text[] }[] = [
     title: 'Who else receives something',
     lines: [
       'The AI service you choose (Google Gemini, OpenAI or Anthropic) receives your notes when it writes for you, and your questions with the entries they are about. Without a key nothing is sent there.',
+      'Photos and files you attach are never sent to the AI.',
       'When you dictate, the speech service of your browser turns your voice into text: Google in Chrome, Microsoft in Edge, Apple in Safari. Folio gets only the text and never the sound. If you have an AI key, the dictated words go to your AI service at once to get their punctuation.',
       'The site runs on Render, and the database is kept by Neon, both in Frankfurt, Germany. Emails go out through a mail service, and notifications through the service of your browser, without any text of yours.',
       'A project page is seen by anyone who has its link, but only after you open it yourself.',

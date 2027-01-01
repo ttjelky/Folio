@@ -9,7 +9,7 @@ from rest_framework import serializers
 
 from accounts.middleware import is_valid_timezone
 from accounts.texts import LANGUAGES, short_date, tr
-from journal.models import ChecklistItem, DailyLog, DayNote, Pillar, Project, ProjectChangelog
+from journal.models import ChecklistItem, DailyLog, DayFile, DayNote, Pillar, Project, ProjectChangelog
 from journal.services.github import read_repo
 from journal.services.providers import LABELS
 from journal.services.project_items import waiting_items
@@ -90,8 +90,15 @@ class ChecklistItemSerializer(serializers.ModelSerializer):
         return round(obj.points, 1)
 
 
+class DayFileSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = DayFile
+        fields = ["id", "name", "is_photo", "size"]
+
+
 class DailyLogSerializer(serializers.ModelSerializer):
     items = ChecklistItemSerializer(many=True, read_only=True)
+    files = serializers.SerializerMethodField()
     word_count = serializers.ReadOnlyField()
     read_time_mins = serializers.ReadOnlyField()
     total_duration_mins = serializers.SerializerMethodField()
@@ -136,6 +143,7 @@ class DailyLogSerializer(serializers.ModelSerializer):
             "calendar_event_preview",
             "pillars_used",
             "items",
+            "files",
             "prev_entry",
             "next_entry",
             "created_at",
@@ -154,6 +162,12 @@ class DailyLogSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+
+    def get_files(self, obj: DailyLog) -> list[dict]:
+        # Only for a whole entry: the months of the calendar would ask once for every day.
+        if not self.context.get("include_neighbors"):
+            return []
+        return DayFileSerializer(obj.files.defer("data"), many=True).data
 
     def get_total_duration_mins(self, obj: DailyLog) -> int:
         return sum((it.duration_mins or 0) for it in obj.items.all() if it.is_completed)
@@ -236,7 +250,7 @@ class DailyLogSerializer(serializers.ModelSerializer):
         }
 
 
-HEAVY_FIELDS = {"raw_brain_dump", "article_markdown", "article_blocks", "blocks", "prev_entry", "next_entry"}
+HEAVY_FIELDS = {"files", "raw_brain_dump", "article_markdown", "article_blocks", "blocks", "prev_entry", "next_entry"}
 
 
 class ArchiveLogSerializer(DailyLogSerializer):

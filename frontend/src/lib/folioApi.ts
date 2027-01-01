@@ -63,6 +63,14 @@ export interface NeighborEntry {
   day_title: string
 }
 
+/** A photo or a file of a day. A photo is always a JPEG. */
+export interface DayFile {
+  id: string
+  name: string
+  is_photo: boolean
+  size: number
+}
+
 export interface DailyLog {
   id: number
   date: string
@@ -93,6 +101,7 @@ export interface DailyLog {
   calendar_event_preview: string
   pillars_used: Array<{ id: number; name: string; weight: number; theme: PillarTheme }>
   items: ChecklistItem[]
+  files: DayFile[]
   prev_entry: NeighborEntry | null
   next_entry: NeighborEntry | null
   created_at: string
@@ -102,7 +111,7 @@ export interface DailyLog {
 /** A row of the Log: the texts themselves stay on the server. */
 export type ArchiveLog = Omit<
   DailyLog,
-  'raw_brain_dump' | 'article_markdown' | 'article_blocks' | 'blocks' | 'prev_entry' | 'next_entry'
+  'files' | 'raw_brain_dump' | 'article_markdown' | 'article_blocks' | 'blocks' | 'prev_entry' | 'next_entry'
 > & { found?: Found | null }
 
 export interface ArchivePage {
@@ -294,7 +303,7 @@ export interface YearReview {
 }
 
 export interface LookBack {
-  /** An earlier day with quick notes that never became an entry. */
+  /** An earlier day with quick notes or files that never became an entry. */
   notes_date: string | null
   /** A year that has just ended. */
   year: number | null
@@ -310,6 +319,8 @@ export interface DumpDay {
   log: DailyLog | null
   pillars: Pillar[]
   notes: DayNote[]
+  /** Photos and files that no entry has taken in yet. */
+  files: DayFile[]
   projects: ProjectChoice[]
   /** Only for today. */
   look_back: LookBack | null
@@ -535,6 +546,8 @@ export async function parseBrainDump(input: {
   overwrite?: boolean
   /** Quick notes that are in the text now and can go. */
   note_ids?: number[]
+  /** Photos and files that belong to the entry from now on. */
+  file_ids?: string[]
 }, stop?: Stop, onDraft?: (draft: Draft) => void): Promise<{ log: DailyLog; notice: string }> {
   return apiRequest('/api/logs/parse/', {
     method: 'POST',
@@ -618,7 +631,7 @@ export async function stopRequest(id: string): Promise<boolean> {
 }
 
 /** Brings back a day, project or update that was deleted within the last minutes. */
-export async function undoDelete(token: string): Promise<{ kind: 'day' | 'project' | 'update'; id: number }> {
+export async function undoDelete(token: string): Promise<{ kind: 'day' | 'project' | 'update' | 'file'; id: number }> {
   return apiRequest('/api/undo/', { method: 'POST', body: { token } })
 }
 
@@ -663,16 +676,33 @@ export async function deleteDayNote(id: number): Promise<void> {
   return apiRequest(`/api/notes/${id}/`, { method: 'DELETE' })
 }
 
-/** Adds a late note to a logged day; existing checklist items keep their edits. */
+export const fileSrc = (file: DayFile) => `/api/files/${file.id}/`
+
+/** Keeps a photo or a file for a day; an entry takes it in by its id. */
+export async function addDayFile(date: string, file: File, isPhoto: boolean): Promise<DayFile> {
+  const body = new FormData()
+  body.append('date', date)
+  body.append('is_photo', String(isPhoto))
+  body.append('file', file)
+  return apiRequest('/api/files/', { method: 'POST', body })
+}
+
+/** `undo` is for `undoDelete`. */
+export async function deleteDayFile(id: string): Promise<{ undo: string }> {
+  return apiRequest(`/api/files/${id}/`, { method: 'DELETE' })
+}
+
+/** Adds a late note to a logged day; existing checklist items keep their edits. Files may come without words. */
 export async function appendToDailyLog(
   id: number,
   text: string,
   noteIds: number[] = [],
+  fileIds: string[] = [],
   stop?: Stop,
 ): Promise<DailyLog & { notice: string }> {
   return apiRequest(`/api/logs/${id}/append/`, {
     method: 'POST',
-    body: { text, note_ids: noteIds, request_id: stop?.id },
+    body: { text, note_ids: noteIds, file_ids: fileIds, request_id: stop?.id },
     signal: stop?.signal,
   })
 }

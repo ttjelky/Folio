@@ -41,13 +41,6 @@ export function WorkspaceNav({ active, onNavigate, className = '' }: WorkspaceNa
 
           <span className="ws-top-nav__divider" aria-hidden="true" />
 
-          <NavLinks
-            active={active}
-            linkClass="ws-top-nav__link"
-            className="ws-top-nav__links"
-            onNavigate={onNavigate}
-          />
-
           <button
             type="button"
             className="ws-top-nav__jump"
@@ -61,6 +54,13 @@ export function WorkspaceNav({ active, onNavigate, className = '' }: WorkspaceNa
               <path d="M11.4 11.4 15 15" />
             </svg>
           </button>
+
+          <NavLinks
+            active={active}
+            linkClass="ws-top-nav__link"
+            className="ws-top-nav__links"
+            onNavigate={onNavigate}
+          />
         </nav>
       </header>
 

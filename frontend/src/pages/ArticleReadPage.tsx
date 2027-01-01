@@ -6,6 +6,7 @@ import iconCheck16 from '../assets/figma/icon-check-16.svg'
 import iconPen from '../assets/figma/icon-pen.svg'
 import { ActionMenu } from '../components/ActionMenu'
 import { ArticleBlocks } from '../components/ArticleBlocks'
+import { FileGrid } from '../components/DayFiles'
 import { DayTitle } from '../components/DayTitle'
 import { LoadError, PageSkeleton } from '../components/PageState'
 import type { WorkspaceTab } from '../components/NavLinks'
@@ -326,6 +327,7 @@ export default function ArticleReadPage({
             <div className="reader-blocks-flow">
               <ArticleBlocks blocks={log.blocks} title={log.day_title || t('Evening Entry')} />
             </div>
+            <FileGrid files={log.files} title={log.day_title || t('Evening Entry')} />
 
             {/* Accomplished Summary Card */}
             <section

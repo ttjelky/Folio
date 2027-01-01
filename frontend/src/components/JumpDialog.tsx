@@ -6,12 +6,14 @@ import { findAnything } from '../lib/folioApi'
 import { t, type Text } from '../lib/i18n'
 import { JUMP } from '../lib/jump'
 import { opensElsewhere } from '../lib/links'
+import { findNav } from '../lib/navIsland'
 import { readDate } from '../lib/readDate'
 import { SETTINGS_SECTIONS } from '../lib/settingsSections'
 import { isMod, isPlain, MOD, useShortcut } from '../lib/shortcuts'
 import { isDark, setTheme } from '../lib/theme'
 import { Highlight } from './Highlight'
 import { Modal } from './Modal'
+import { NavSearch } from './NavSearch'
 
 interface Row {
   id: string
@@ -82,6 +84,8 @@ export function JumpDialog({ onNavigate, onSearchLog, keysAreText }: JumpDialogP
   const [shown, setShown] = useState<'closed' | 'jump' | 'keys'>('closed')
   /** What the card shows while it folds away. */
   const [view, setView] = useState<'jump' | 'keys'>('jump')
+  /** The navigation opens into the search; where there is none, as on a phone, it is a card. */
+  const [inNav, setInNav] = useState(false)
   const [query, setQuery] = useState('')
   const [found, setFound] = useState<Found>(NOTHING)
   const [activeId, setActiveId] = useState('')
@@ -94,6 +98,7 @@ export function JumpDialog({ onNavigate, onSearchLog, keysAreText }: JumpDialogP
     if (what === 'jump' && !isOpen) {
       setQuery('')
       setActiveId('')
+      setInNav(findNav() !== null)
     }
     setView(what)
     setShown(what)
@@ -114,6 +119,7 @@ export function JumpDialog({ onNavigate, onSearchLog, keysAreText }: JumpDialogP
     const onJump = () => {
       setQuery('')
       setActiveId('')
+      setInNav(findNav() !== null)
       setView('jump')
       setShown('jump')
     }
@@ -140,7 +146,8 @@ export function JumpDialog({ onNavigate, onSearchLog, keysAreText }: JumpDialogP
   }, [shown, words])
 
   const isFresh = found.words === words
-  const rows = isOpen ? collectRows() : []
+  // The rows are still seen while the navigation folds back.
+  const rows = isOpen || inNav ? collectRows() : []
   const active = rows.find((row) => row.id === activeId) ?? rows[0]
 
   const openBest = useEffectEvent(() => {
@@ -244,94 +251,102 @@ export function JumpDialog({ onNavigate, onSearchLog, keysAreText }: JumpDialogP
     }
   }
 
-  const isKeys = view === 'keys'
-  return (
-    <Modal
-      open={isOpen}
-      view={view}
-      className={isKeys ? '' : 'jump-dialog'}
-      title={isKeys ? t('Keyboard shortcuts') : t('Quick search')}
-      titleHidden={!isKeys}
-      onClose={close}
-      actions={
-        isKeys && (
-          <button type="button" className="onb-continue-btn" data-autofocus onClick={close}>
-            {t('Done')}
-          </button>
-        )
-      }
-    >
-      {isKeys ? (
-        KEYS.map((part) => (
-          <section key={part.title}>
-            <h3 className="year-review__title">{t(part.title)}</h3>
-            <dl className="keys-list">
-              {part.keys.map(([keys, does]) => (
-                <div key={does}>
-                  <dt>{t(does)}</dt>
-                  <dd>
-                    {keys.map((key) => (
-                      <kbd key={key}>{key}</kbd>
-                    ))}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-        ))
-      ) : (
-        <>
-          <div className="jump-field">
-            <img className="icon" src={iconSearch} alt="" />
-            <input
-              type="text"
-              role="combobox"
-              aria-expanded="true"
-              aria-controls="jump-rows"
-              aria-activedescendant={active && `jump-${active.id}`}
-              aria-label={t('A day, a project, a page or an action')}
-              placeholder={t('A day, a project, a page or an action')}
-              autoComplete="off"
-              spellCheck={false}
-              data-autofocus
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value)
-                setActiveId('')
-                isWaiting.current = false
-                listRef.current?.scrollTo({ top: 0 })
+  const isKeys = view === 'keys' || inNav
+  const search = (
+    <>
+      <div className="jump-field">
+        <img className="icon" src={iconSearch} alt="" />
+        <input
+          type="text"
+          role="combobox"
+          aria-expanded="true"
+          aria-controls="jump-rows"
+          aria-activedescendant={active && `jump-${active.id}`}
+          aria-label={t('A day, a project, a page or an action')}
+          placeholder={t('A day, a project, a page or an action')}
+          autoComplete="off"
+          spellCheck={false}
+          data-autofocus
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value)
+            setActiveId('')
+            isWaiting.current = false
+            listRef.current?.scrollTo({ top: 0 })
+          }}
+          onKeyDown={handleKeyDown}
+        />
+      </div>
+      <div ref={listRef} id="jump-rows" className="jump-rows" role="listbox" aria-label={t('Quick search')}>
+        {rows.map((row, i) => (
+          <div key={row.id} role="presentation">
+            {row.group !== rows[i - 1]?.group && <p className="jump-group">{t(row.group)}</p>}
+            <a
+              id={`jump-${row.id}`}
+              data-row={row.id}
+              role="option"
+              aria-selected={row === active}
+              tabIndex={-1}
+              className={`jump-row ${row === active ? 'is-active' : ''}`}
+              href={row.path}
+              onPointerMove={() => setActiveId(row.id)}
+              onClick={(e: MouseEvent) => {
+                if (row.path && opensElsewhere(e)) return
+                e.preventDefault()
+                choose(row, false)
               }}
-              onKeyDown={handleKeyDown}
-            />
+            >
+              <span className="jump-row__label">{row.label}</span>
+              {row.aside && <span className="jump-row__aside">{row.aside}</span>}
+              {row.more && <span className="jump-row__more">{row.more}</span>}
+            </a>
           </div>
-          <div ref={listRef} id="jump-rows" className="jump-rows" role="listbox" aria-label={t('Quick search')}>
-            {rows.map((row, i) => (
-              <div key={row.id} role="presentation">
-                {row.group !== rows[i - 1]?.group && <p className="jump-group">{t(row.group)}</p>}
-                <a
-                  id={`jump-${row.id}`}
-                  data-row={row.id}
-                  role="option"
-                  aria-selected={row === active}
-                  tabIndex={-1}
-                  className={`jump-row ${row === active ? 'is-active' : ''}`}
-                  href={row.path}
-                  onPointerMove={() => setActiveId(row.id)}
-                  onClick={(e: MouseEvent) => {
-                    if (row.path && opensElsewhere(e)) return
-                    e.preventDefault()
-                    choose(row, false)
-                  }}
-                >
-                  <span className="jump-row__label">{row.label}</span>
-                  {row.aside && <span className="jump-row__aside">{row.aside}</span>}
-                  {row.more && <span className="jump-row__more">{row.more}</span>}
-                </a>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-    </Modal>
+        ))}
+      </div>
+    </>
+  )
+  return (
+    <>
+      <NavSearch open={shown === 'jump' && inNav} label={t('Quick search')} onClose={close}>
+        {inNav && search}
+      </NavSearch>
+      <Modal
+        open={isOpen && (shown === 'keys' || !inNav)}
+        view={view}
+        className={isKeys ? '' : 'jump-dialog'}
+        title={isKeys ? t('Keyboard shortcuts') : t('Quick search')}
+        titleHidden={!isKeys}
+        onClose={close}
+        actions={
+          isKeys && (
+            <button type="button" className="onb-continue-btn" data-autofocus onClick={close}>
+              {t('Done')}
+            </button>
+          )
+        }
+      >
+        {isKeys ? (
+          KEYS.map((part) => (
+            <section key={part.title}>
+              <h3 className="year-review__title">{t(part.title)}</h3>
+              <dl className="keys-list">
+                {part.keys.map(([keys, does]) => (
+                  <div key={does}>
+                    <dt>{t(does)}</dt>
+                    <dd>
+                      {keys.map((key) => (
+                        <kbd key={key}>{key}</kbd>
+                      ))}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          ))
+        ) : (
+          search
+        )}
+      </Modal>
+    </>
   )
 }

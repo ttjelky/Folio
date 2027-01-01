@@ -402,3 +402,24 @@ class DayNote(models.Model):
     class Meta:
         ordering = ["created_at", "id"]
         indexes = [models.Index(fields=["user", "date"])]
+
+
+class DayFile(models.Model):
+    """
+    A photo or a file added on the Dump page. It waits for its day like a quick note, until an entry takes it in;
+    from then on it belongs to the entry. Neither the AI nor the score knows about it.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="day_files")
+    date = models.DateField(default=timezone.localdate)
+    daily_log = models.ForeignKey(DailyLog, on_delete=models.CASCADE, null=True, blank=True, related_name="files")
+    name = models.CharField(max_length=160)
+    is_photo = models.BooleanField(default=False, help_text="A JPEG that the browser has already made smaller.")
+    size = models.PositiveIntegerField()
+    data = models.BinaryField()
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        indexes = [models.Index(fields=["user", "date"])]

@@ -13,16 +13,18 @@ import { flushSync } from 'react-dom'
 
 import iconAdd from '../assets/figma/icon-add.svg'
 import iconParseSubmit from '../assets/figma/icon-parse-submit.svg'
-import iconPillars from '../assets/figma/icon-pillars.svg'
 import iconVoice from '../assets/figma/icon-voice.svg'
-import type { DayNote, Pillar } from '../lib/folioApi'
+import type { ChecklistItem, DayFile, DayNote, Pillar } from '../lib/folioApi'
 import { many, t } from '../lib/i18n'
 import { useKeyboardDock } from '../lib/keyboardDock'
 import { takeOff, type Takeoff } from '../lib/noteSheet'
 import { SpokenLayer } from '../lib/spokenLayer'
 import { useDictation } from '../lib/useDictation'
+import { useFileDrop } from '../lib/useFileDrop'
+import { pastedImages } from '../lib/photos'
+import { FilePrints } from './DayFiles'
 import { DayNotes } from './DayNotes'
-import { PillarChip } from './WorkspaceNav'
+import { PillarMenu } from './PillarMenu'
 
 interface DumpComposerProps {
   id: string
@@ -36,10 +38,18 @@ interface DumpComposerProps {
   busy: boolean
   /** Stops the AI; the text comes back into the field. */
   onStop: () => void
-  addLabel: string
-  addDisabled?: boolean
-  onAdd: () => void
+  /** Photos and files that wait to be sent, and how many are still on their way to the server. */
+  files: DayFile[]
+  sendingFiles: number
+  /** The day has room for more of them. */
+  hasRoomForFiles: boolean
+  onAddFiles: (files: File[]) => void
+  onRemoveFile: (file: DayFile) => Promise<void>
+  /** Adds them to an entry that is there already, without words and the AI. */
+  onSendFiles?: () => void
   pillars: Pillar[]
+  /** What is done on this day already. */
+  items: ChecklistItem[]
   onNavigate: (path: string) => void
   /** Long notes turn the bar into a big sheet, and the page makes room for it. */
   onBigChange: (big: boolean) => void
@@ -70,10 +80,14 @@ export function DumpComposer({
   submitLabel,
   busy,
   onStop,
-  addLabel,
-  addDisabled = false,
-  onAdd,
+  files,
+  sendingFiles,
+  hasRoomForFiles,
+  onAddFiles,
+  onRemoveFile,
+  onSendFiles,
   pillars,
+  items,
   onNavigate,
   onBigChange,
   shrinksWhenSent = false,
@@ -101,33 +115,26 @@ export function DumpComposer({
     setLong((now) => lines > (now ? most - 1 : most))
   }, [])
 
-  useSmoothHeight(cardRef, `${notes.length} ${value}`, big, docked)
+  useSmoothHeight(cardRef, `${notes.length} ${files.length + sendingFiles} ${value}`, big, docked)
 
   useLayoutEffect(() => {
     onBigChange(big)
   }, [big, onBigChange])
   useEffect(() => () => onBigChange(false), [onBigChange])
 
-  const [showPillars, setShowPillars] = useState(false)
-  const pillarsRef = useRef<HTMLDivElement | null>(null)
-
-  useEffect(() => {
-    if (!showPillars) return
-    const close = (e: Event) => {
-      const outside = e instanceof MouseEvent && !pillarsRef.current?.contains(e.target as Node)
-      if (outside || (e instanceof window.KeyboardEvent && e.key === 'Escape')) setShowPillars(false)
-    }
-    document.addEventListener('pointerdown', close)
-    document.addEventListener('keydown', close)
-    return () => {
-      document.removeEventListener('pointerdown', close)
-      document.removeEventListener('keydown', close)
-    }
-  }, [showPillars])
-  const mainLabel = onlyKeeps ? t('Keep it as a note for the evening') : submitLabel
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const canAddFiles = hasRoomForFiles && !busy
+  const { over, dropProps } = useFileDrop(canAddFiles, (data) => [...data.files], onAddFiles)
   const wordCount = value.trim() ? value.trim().split(/\s+/).length : 0
+  /** Nothing has to be written about files, so by day they join the entry too. */
+  const onlyFiles = Boolean(onSendFiles) && files.length > 0 && wordCount === 0 && (onlyKeeps || notes.length === 0)
+  const mainLabel = onlyKeeps && !onlyFiles ? t('Keep it as a note for the evening') : submitLabel
+  const cannotSend =
+    keeping || sendingFiles > 0 || (wordCount === 0 && !onlyFiles && (onlyKeeps || notes.length === 0))
 
   const send = () => {
+    if (sendingFiles > 0) return
+    if (onlyFiles) return onSendFiles?.()
     if (onlyKeeps) return keep()
     dictation.finish()
     if (docked) {
@@ -167,10 +174,17 @@ export function DumpComposer({
       <DayNotes notes={notes} busy={busy} brief={big} onRemove={onRemoveNote} onEdit={onEditNote} takeoffRef={takeoffRef} />
       <form
         ref={cardRef}
-        className={`dump-composer-card ${busy ? 'is-busy' : ''} ${big ? 'is-big' : ''} ${docked ? 'is-docked' : ''}`}
+        className={`dump-composer-card ${busy ? 'is-busy' : ''} ${big ? 'is-big' : ''} ${docked ? 'is-docked' : ''} ${over ? 'is-over' : ''}`}
         aria-busy={busy}
         data-node-id="4:28"
         onSubmit={handleSubmit}
+        {...dropProps}
+        onPaste={(e) => {
+          const pictures = pastedImages(e.clipboardData)
+          if (pictures.length === 0 || !canAddFiles) return
+          e.preventDefault()
+          onAddFiles(pictures)
+        }}
         onMouseDown={(e) => {
           // A press on a button must not close the keyboard: the button would move away from under it.
           if (docked && !(e.target instanceof HTMLTextAreaElement)) e.preventDefault()
@@ -196,17 +210,19 @@ export function DumpComposer({
           onKeyDown={handleKeyDown}
           big={big}
           onLines={handleLines}
-        />
+        >
+          <FilePrints files={files} sending={sendingFiles} disabled={busy} onRemove={onRemoveFile} />
+        </PromptField>
 
         <div className="dump-composer-toolbar" data-node-id="4:32">
           <div className="dump-composer-left" data-node-id="4:33">
             <button
               type="button"
               className="dump-icon-btn"
-              title={addLabel}
-              aria-label={addLabel}
-              disabled={addDisabled}
-              onClick={onAdd}
+              title={t('Add photos or files, or drop them here')}
+              aria-label={t('Add photos or files')}
+              disabled={!canAddFiles}
+              onClick={() => fileInputRef.current?.click()}
               data-node-id="4:34"
             >
               <span className="asset-box asset-box--18" aria-hidden="true">
@@ -214,40 +230,19 @@ export function DumpComposer({
               </span>
             </button>
 
-            <div className="dump-pillars-popover-wrap" ref={pillarsRef}>
-              <button
-                type="button"
-                className="dump-pillars-selector"
-                aria-expanded={showPillars}
-                onClick={() => setShowPillars((prev) => !prev)}
-                data-node-id="4:36"
-              >
-                <span className="asset-box asset-box--16" aria-hidden="true">
-                  <img className="icon" src={iconPillars} alt="" />
-                </span>
-                <span>
-                  {many(pillars.length, '{n} Pillar', '{n} Pillars')}
-                  <span className="dump-pillars-selector__more">{t(' active')}</span>
-                </span>
-              </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              hidden
+              onChange={(e) => {
+                const picked = [...(e.target.files ?? [])]
+                e.target.value = ''
+                if (picked.length) onAddFiles(picked)
+              }}
+            />
 
-              {showPillars && (
-                <div className="dump-pillars-dropdown" role="region" aria-label={t('Active Focus Pillars')}>
-                  <div className="dump-pillars-dropdown__list">
-                    {pillars.map((p) => (
-                      <PillarChip key={p.id} name={p.name} weight={p.weight} theme={p.theme} size="sm" />
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    className="dump-pillars-dropdown__edit"
-                    onClick={() => onNavigate('/app/settings')}
-                  >
-                    {t('Edit weights in Settings →')}
-                  </button>
-                </div>
-              )}
-            </div>
+            <PillarMenu pillars={pillars} items={items} onNavigate={onNavigate} />
 
             {children && (
               <span className="dump-toolbar-divider" aria-hidden="true" data-node-id="57:92" />
@@ -314,7 +309,7 @@ export function DumpComposer({
             <button
               type="submit"
               className="dump-parse-submit-btn"
-              disabled={keeping || (wordCount === 0 && (onlyKeeps || notes.length === 0))}
+              disabled={cannotSend}
               aria-label={mainLabel}
               title={`${mainLabel} (Ctrl/Cmd + Enter)`}
               data-node-id="4:46"
@@ -422,6 +417,8 @@ interface PromptFieldProps {
   spokenRef: RefObject<SpokenLayer | null>
   /** Words are being dictated: the cursor glides after them, and the field scrolls along. */
   speaking: boolean
+  /** What is attached to the notes, under them. */
+  children?: ReactNode
 }
 
 /**
@@ -442,6 +439,7 @@ function PromptField({
   fieldRef,
   spokenRef,
   speaking,
+  children,
 }: PromptFieldProps) {
   const layerRef = useRef<HTMLDivElement | null>(null)
   const caretAt = useRef({ line: 0, height: 0 })
@@ -554,6 +552,7 @@ function PromptField({
         <span ref={caretRef} className="dump-composer-caret" aria-hidden="true" data-node-id="4:30" />
         <div ref={mirrorRef} className="caret-mirror" aria-hidden="true" />
       </div>
+      {children}
     </div>
   )
 }

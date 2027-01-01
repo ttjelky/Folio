@@ -9,6 +9,7 @@ import { ActionMenu } from '../components/ActionMenu'
 import { AnimatedNumber } from '../components/AnimatedNumber'
 import { DumpComposer } from '../components/DumpComposer'
 import { DayTitle } from '../components/DayTitle'
+import { FileGrid, FilePrints } from '../components/DayFiles'
 import { DumpFilled } from '../components/DumpFilled'
 import { LiveArticle, LiveSheet } from '../components/LiveArticle'
 import { RegenerateDialog } from '../components/RegenerateDialog'
@@ -30,9 +31,11 @@ import { confirmDeleteEntry, describeSource, useRestored } from '../lib/entries'
 import { askConfirm, setLeaveGuard, toast, toastError } from '../lib/feedback'
 import {
   addChecklistItem,
+  addDayFile,
   ApiError,
   appendToDailyLog,
   deleteChecklistItem,
+  deleteDayFile,
   deleteDayNote,
   fetchDumpDay,
   keepDayNote,
@@ -40,12 +43,14 @@ import {
   regenerateDailyLog,
   restoreDailyLog,
   syncLogToCalendar,
+  undoDelete,
   updateChecklistItem,
   updateDailyLog,
   updateDayNote,
   type ArticleBlock,
   type ChecklistItem,
   type DailyLog,
+  type DayFile,
   type DayNote,
   type DayType,
   type Draft,
@@ -55,10 +60,10 @@ import {
   type ProjectChoice,
 } from '../lib/folioApi'
 import { goToGoogle } from '../lib/google'
-import { getLanguage, many, minutes, num, pts, t } from '../lib/i18n'
+import { many, minutes, num, pts, t } from '../lib/i18n'
 import { linkTo } from '../lib/links'
 import { isOffline, keepForLater, OUTBOX_SENT, sendWaiting, waitingText } from '../lib/outbox'
-import { resolvePhotoSrc } from '../lib/photos'
+import { resolvePhotoSrc, shrinkPhoto } from '../lib/photos'
 import { dayLong } from '../lib/score'
 import { Stopped, stoppable, useStopKey, type Stoppable } from '../lib/stoppable'
 import { useRetry } from '../lib/useRetry'
@@ -76,17 +81,8 @@ interface DumpPageProps {
   onNavigate: (path: string) => void
 }
 
-const SAMPLE_PROMPTS = {
-  en: [
-    'Shipped the DRF serializer tests for DailyLog in 90m, solved 35 NMT math problems without checking solutions, and ran 5km before the rain started.',
-    'Built the Calendar heatmap grid and weekly sparklines, read two chapters of linear algebra, and did a 30m mobility session.',
-  ],
-  uk: [
-    'За 90 хв закрив тести для застосунку, розв’язав 35 задач з математики НМТ і пробіг 5 км перед дощем.',
-    'Дописала розділ курсової, дві години готувалася до іспиту. Увечері довга прогулянка з подругою.',
-    'Провів дві зустрічі з клієнтами, надіслав звіт і приготував вечерю на всю родину.',
-  ],
-}
+/** The server says no to more; this keeps the button from asking. */
+const MAX_DAY_FILES = 8
 
 function getGreeting(): string {
   const hour = currentHour()
@@ -214,6 +210,9 @@ function DumpDayPage({
   const { openYear, yearDialog } = useYearDialog(onNavigate)
   /** Quick lines of this day that no entry has taken in yet. */
   const [notes, setNotes] = useState<DayNote[]>(opened.day?.notes ?? [])
+  /** Photos and files of this day that no entry has taken in yet, and how many are being sent. */
+  const [files, setFiles] = useState<DayFile[]>(opened.day?.files ?? [])
+  const [sendingFiles, setSendingFiles] = useState(0)
   const [keeping, setKeeping] = useState(false)
   const isToday = activeDate === writingDay()
   /** By day everything written about today is only kept; the evening makes an entry of it. */
@@ -247,6 +246,7 @@ function DumpDayPage({
     const show = (day: DumpDay) => {
       setPillars(day.pillars)
       setNotes(day.notes)
+      setFiles(day.files)
       setProjects(day.projects)
       setLookBack(day.look_back)
       setLog(day.log)
@@ -299,8 +299,8 @@ function DumpDayPage({
   // Kept up to date with every change made here, for the next time this page opens.
   const isLoaded = !loadingInitial && !loadError && !loadedOffline
   useEffect(() => {
-    if (isLoaded) rememberDay(user.id, activeDate, { log, pillars, notes, projects, look_back: lookBack })
-  }, [isLoaded, user.id, activeDate, log, pillars, notes, projects, lookBack])
+    if (isLoaded) rememberDay(user.id, activeDate, { log, pillars, notes, files, projects, look_back: lookBack })
+  }, [isLoaded, user.id, activeDate, log, pillars, notes, files, projects, lookBack])
 
   // Unsent additions survive a reload too.
   useEffect(() => {
@@ -331,7 +331,7 @@ function DumpDayPage({
   }, [hasUnsavedNotes])
 
   const isBusy =
-    Boolean(typed.trim()) || hasUnsavedNotes || playing || keeping || regenerating || syncing || itemDialogOpen
+    Boolean(typed.trim()) || hasUnsavedNotes || playing || keeping || sendingFiles > 0 || regenerating || syncing || itemDialogOpen
   useEffect(() => {
     busyRef.current = isBusy
     return () => {
@@ -402,9 +402,55 @@ function DumpDayPage({
     toast(t('Note removed.'), 'info', { label: t('Undo'), onClick: () => void putBack() })
   }
 
+  const handleAddFiles = async (picked: File[]) => {
+    const room = MAX_DAY_FILES - (log?.files.length ?? 0) - files.length - sendingFiles
+    if (picked.length > room) toast(many(MAX_DAY_FILES, 'A day holds one file.', 'A day holds up to {n} photos and files.'), 'info')
+    const taken = picked.slice(0, Math.max(room, 0))
+    setSendingFiles((n) => n + taken.length)
+    // One after another: they stay in their order, and the server is small.
+    for (const file of taken) {
+      try {
+        // A picture the browser cannot read, such as HEIC, is still a file.
+        const photo = file.type.startsWith('image/') ? await shrinkPhoto(file) : null
+        const added = await addDayFile(activeDate, photo ?? file, photo !== null)
+        setFiles((prev) => [...prev, added])
+      } catch (err) {
+        toastError(err, t('Unable to add this file.'))
+      } finally {
+        setSendingFiles((n) => n - 1)
+      }
+    }
+  }
+
+  /** From the prompt bar, or from the entry that has taken it in. */
+  const handleRemoveFile = async (file: DayFile) => {
+    const from = log?.files.some((other) => other.id === file.id) ? log.id : null
+    const change = (next: (list: DayFile[]) => DayFile[]) =>
+      from === null ? setFiles(next) : setLog((now) => (now?.id === from ? { ...now, files: next(now.files) } : now))
+    let token: string
+    try {
+      token = (await deleteDayFile(file.id)).undo
+    } catch (err) {
+      toastError(err, t('Unable to remove this file.'))
+      return
+    }
+    change((list) => list.filter((other) => other.id !== file.id))
+    const putBack = async () => {
+      try {
+        await undoDelete(token)
+        change((list) => [...list, file])
+      } catch (err) {
+        toastError(err, t('Unable to bring it back.'))
+      }
+    }
+    toast(t('File removed.'), 'info', { label: t('Undo'), onClick: () => void putBack() })
+  }
+
   /** What goes to the AI: the kept notes in their order, then what is in the field. */
   const withNotes = (text: string) => [...notes.map((note) => note.text), text].filter(Boolean).join('\n')
   const noteIds = notes.map((note) => note.id)
+  const fileIds = files.map((file) => file.id)
+  const dropSentFiles = () => setFiles((prev) => prev.filter((file) => !fileIds.includes(file.id)))
 
   // Sent notes change this day. What is being written now moves on to the field for additions.
   const showsOldDay = !playing && (mode === 'write' || (mode === 'filled' && !additionText.trim()))
@@ -530,6 +576,7 @@ function DumpDayPage({
         day_type: log?.day_type ?? 'normal',
         overwrite,
         note_ids: noteIds,
+        file_ids: fileIds,
       }
       const asked = stoppable((stop) =>
         parseBrainDump(input, stop, showDraft)
@@ -547,6 +594,7 @@ function DumpDayPage({
           setLog(parsed.log)
           setDraftText(parsed.log.raw_brain_dump)
           setNotes([])
+          dropSentFiles()
           setLive(null)
           setMode('filled')
           setArticleTab('article')
@@ -585,7 +633,7 @@ function DumpDayPage({
     const newItems = (updated: DailyLog) => updated.items.filter((item) => !known.has(item.id))
     try {
       const asked = stoppable((stop) =>
-        appendToDailyLog(log.id, words, noteIds, stop).then((updated) => {
+        appendToDailyLog(log.id, words, noteIds, fileIds, stop).then((updated) => {
           // They are in the entry from now on, even if the user has left the page.
           saveDraft(user.id, activeDate, '')
           return updated
@@ -599,6 +647,7 @@ function DumpDayPage({
           setDraftText(answer.raw_brain_dump)
           setAdditionText('')
           setNotes([])
+          dropSentFiles()
           const points = newItems(answer).map((item) => item.points)
           return { from: answer.total_score - points.reduce((sum, value) => sum + value, 0), points }
         },
@@ -614,9 +663,19 @@ function DumpDayPage({
     }
   }
 
-  const handleInsertSamplePrompt = () => {
-    const examples = SAMPLE_PROMPTS[getLanguage()]
-    changeDraft(examples[Math.floor(Math.random() * examples.length)])
+  /** Files join the entry as they are: nothing is rewritten and the score stays. */
+  const handleSendFiles = async () => {
+    if (!log || files.length === 0 || keeping || parsing) return
+    setKeeping(true)
+    try {
+      setLog(await appendToDailyLog(log.id, '', [], fileIds))
+      dropSentFiles()
+      toast(t('Added to your entry.'))
+    } catch (err) {
+      toastError(err, t('Unable to add to this entry.'))
+    } finally {
+      setKeeping(false)
+    }
   }
 
   const handleDayTypeChange = async (nextType: DayType) => {
@@ -950,10 +1009,13 @@ function DumpDayPage({
               submitLabel={t('Turn into an article')}
               busy={parsing}
               onStop={stopAsking}
-              addLabel={t('Insert an example')}
-              addDisabled={Boolean(draftText.trim())}
-              onAdd={handleInsertSamplePrompt}
+              files={files}
+              sendingFiles={sendingFiles}
+              hasRoomForFiles={files.length + sendingFiles < MAX_DAY_FILES}
+              onAddFiles={(picked) => void handleAddFiles(picked)}
+              onRemoveFile={handleRemoveFile}
               pillars={pillars}
+              items={[]}
               onNavigate={onNavigate}
               onBigChange={setWritingBig}
               notes={notes}
@@ -1027,9 +1089,14 @@ function DumpDayPage({
               submitLabel={t('Add to this entry')}
               busy={parsing}
               onStop={stopAsking}
-              addLabel={t('Add an accomplished item')}
-              onAdd={() => openItemDialog(null)}
+              files={files}
+              sendingFiles={sendingFiles}
+              hasRoomForFiles={log.files.length + files.length + sendingFiles < MAX_DAY_FILES}
+              onAddFiles={(picked) => void handleAddFiles(picked)}
+              onRemoveFile={handleRemoveFile}
+              onSendFiles={() => void handleSendFiles()}
               pillars={pillars}
+              items={log.items}
               onNavigate={onNavigate}
               onBigChange={setWritingBig}
               notes={notes}
@@ -1134,6 +1201,7 @@ function DumpDayPage({
                   >
                     {log.blocks.map((block, idx) => renderArticleBlock(block, idx))}
                     {viewer}
+                    <FileGrid files={log.files} title={log.day_title || t('Evening Entry')} />
                   </div>
                 ) : (
                   <div key="raw" className="parsed-raw-editor panel-swap">
@@ -1147,6 +1215,7 @@ function DumpDayPage({
                       value={draftText}
                       onValue={setDraftText}
                     />
+                    <FilePrints files={log.files} onRemove={handleRemoveFile} />
                     <div className="parsed-raw-actions">
                       <button
                         type="button"

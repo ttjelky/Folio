@@ -6,6 +6,7 @@ import io
 import json
 import zipfile
 from datetime import date
+from pathlib import PurePosixPath
 from typing import Any
 
 from django.core.exceptions import ValidationError
@@ -17,6 +18,7 @@ from journal.models import (
     ChangelogPhoto,
     ChecklistItem,
     DailyLog,
+    DayFile,
     DayNote,
     Pillar,
     Project,
@@ -24,6 +26,8 @@ from journal.models import (
     WeekReview,
     YearReview,
 )
+from journal.services.day_files import JPEG_START, MAX_FILE_BYTES as MAX_DAY_FILE_BYTES
+from journal.services.day_files import MAX_FILES, clean_name
 from journal.services.photos import MAX_BYTES as MAX_PHOTO_BYTES
 from journal.services.photos import MAX_PHOTOS
 from journal.services.scoring import markdown_to_blocks, recalculate_user_logs, without_photos
@@ -42,7 +46,7 @@ class BackupError(Exception):
 # ------------------------------------------------------------------ taking it out
 
 
-def _day_markdown(log: DailyLog) -> str:
+def _day_markdown(log: DailyLog, files: list[dict[str, Any]]) -> str:
     done = [
         f"- [{'x' if i.is_completed else ' '}] {i.title} · {i.pillar.name if i.pillar else tr('General')}"
         f" · {tr('{n} pts', n=number(i.points))}"
@@ -55,6 +59,7 @@ def _day_markdown(log: DailyLog) -> str:
         log.article_markdown,
         f"## {tr('Accomplished')}\n\n" + "\n".join(done) if done else "",
         f"## {tr('Notes')}\n\n{log.raw_brain_dump}" if log.raw_brain_dump.strip() not in (log.article_markdown.strip(), without_photos(log.article_markdown)) else "",
+        "\n".join(f"{'!' if f['is_photo'] else ''}[{f['name']}](files/{f['file']})" for f in files),
     ]
     return "\n\n".join(part.strip() for part in parts if part.strip()) + "\n"
 
@@ -85,13 +90,23 @@ def build_export(user) -> bytes:
         "days": [],
         "projects": [],
         "notes": list(DayNote.objects.filter(user=user).values("date", "text")),
+        # Those that no entry has taken in yet; the others are with their days.
+        "files": [],
         "weeks": list(WeekReview.objects.filter(user=user).values("week_start", "text", "facts")),
         "years": list(YearReview.objects.filter(user=user).values("year", "text", "facts")),
     }
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        files: dict[date, list[dict[str, Any]]] = {}
+        for file in DayFile.objects.filter(user=user).iterator(chunk_size=5):
+            row = {"file": f"{file.id}{PurePosixPath(file.name).suffix}", "name": file.name, "is_photo": file.is_photo}
+            if file.daily_log_id:
+                files.setdefault(file.date, []).append(row)
+            else:
+                data["files"].append({**row, "date": file.date})
+            archive.writestr(f"days/files/{row['file']}", bytes(file.data))
         for log in logs:
-            archive.writestr(f"days/{log.date.isoformat()}.md", _day_markdown(log))
+            archive.writestr(f"days/{log.date.isoformat()}.md", _day_markdown(log, files.get(log.date, [])))
             data["days"].append(
                 {
                     "date": log.date,
@@ -106,6 +121,7 @@ def build_export(user) -> bytes:
                     "notes": log.raw_brain_dump,
                     "article": log.article_markdown,
                     "blocks": log.article_blocks,
+                    "files": files.get(log.date, []),
                     "items": [
                         {
                             "title": i.title,
@@ -278,7 +294,27 @@ def _photo(archive: zipfile.ZipFile, name: str) -> bytes:
     return data
 
 
-def _add_days(user, rows: list[dict[str, Any]], pillars, projects, updates, added: dict[str, int]) -> None:
+def _add_files(user, day: date, log: DailyLog | None, rows: Any, archive: zipfile.ZipFile) -> None:
+    room = MAX_FILES - DayFile.objects.filter(user=user, date=day).count()
+    for row in (rows or [])[: max(room, 0)]:
+        info = archive.getinfo(f"days/files/{row['file']}")
+        if info.file_size > MAX_DAY_FILE_BYTES:
+            raise BackupError(tr("A file in this copy is too large."))
+        content = archive.read(info)
+        DayFile.objects.create(
+            user=user,
+            date=day,
+            daily_log=log,
+            name=clean_name(_text(row.get("name"))),
+            is_photo=bool(row.get("is_photo")) and content.startswith(JPEG_START),
+            size=len(content),
+            data=content,
+        )
+
+
+def _add_days(
+    user, rows: list[dict[str, Any]], pillars, projects, updates, archive: zipfile.ZipFile, added: dict[str, int]
+) -> None:
     taken = set(DailyLog.objects.filter(user=user).values_list("date", flat=True))
     for row in rows:
         day = _day(row["date"])
@@ -325,10 +361,18 @@ def _add_days(user, rows: list[dict[str, Any]], pillars, projects, updates, adde
                 )
             )
         ChecklistItem.objects.bulk_create(items)
+        _add_files(user, day, log, row.get("files"), archive)
         added["days"] += 1
 
 
-def _add_small_things(user, data: dict[str, Any]) -> None:
+def _add_small_things(user, data: dict[str, Any], archive: zipfile.ZipFile) -> None:
+    # Files have no words to compare, so a day that has some waiting already keeps only its own.
+    waiting: dict[date, list[dict[str, Any]]] = {}
+    for file in data.get("files") or []:
+        waiting.setdefault(_day(file["date"]), []).append(file)
+    for day, files in waiting.items():
+        if not DayFile.objects.filter(user=user, date=day, daily_log=None).exists():
+            _add_files(user, day, None, files, archive)
     known = set(DayNote.objects.filter(user=user).values_list("date", "text"))
     for note in data.get("notes") or []:
         day, text = _day(note["date"]), _text(note["text"]).strip()
@@ -359,8 +403,8 @@ def read_backup(user, file) -> dict[str, int]:
             data = json.loads(archive.read(info))
             pillars = _add_pillars(user, data["pillars"])
             projects, updates = _add_projects(user, data["projects"], archive, added)
-            _add_days(user, data["days"], pillars, projects, updates, added)
-            _add_small_things(user, data)
+            _add_days(user, data["days"], pillars, projects, updates, archive, added)
+            _add_small_things(user, data, archive)
             recalculate_user_logs(user)
     except (
         zipfile.BadZipFile, KeyError, TypeError, ValueError, AttributeError, IndexError, RuntimeError,

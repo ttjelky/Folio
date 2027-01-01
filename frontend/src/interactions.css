@@ -11,6 +11,8 @@
 :root {
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-slide: cubic-bezier(0.3, 0.9, 0.3, 1);
+  /* A spring that goes a little past the end, for things that land. */
+  --ease-pop: linear(0, 0.22 7%, 0.62 16%, 0.93 26%, 1.05 36%, 1.06 43%, 1.02 57%, 0.995 72%, 1);
 }
 
 /* ---------- Press and focus ---------- */
@@ -120,7 +122,8 @@ button.parsed-action-pill:disabled {
   color-scheme: dark;
 }
 
-.folio-dialog[data-tone='dark'] :is(.folio-dialog__body, .folio-dialog__status) {
+.folio-dialog[data-tone='dark'] :is(.folio-dialog__body, .folio-dialog__status),
+.nav-island__body {
   --ink-primary: #ffffff;
   --ink-secondary: #cdc8c0;
   --bg-canvas: rgba(255, 255, 255, 0.09);
@@ -181,7 +184,7 @@ button.parsed-action-pill:disabled {
 }
 
 /* Folding back: already closed, so the page behind takes clicks. See lib/island.ts. */
-.folio-dialog:popover-open {
+:is(.folio-dialog, .nav-island):popover-open {
   display: block;
   pointer-events: none;
 }
@@ -570,22 +573,6 @@ html:has(.update-island),
   font-size: 14px;
   line-height: 1.4;
   pointer-events: auto;
-}
-
-.toast__dot {
-  flex-shrink: 0;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: light-dark(#c9f0dd, #1d8a5a);
-}
-
-.toast--info .toast__dot {
-  background: light-dark(#c7e2ff, #2b6cb0);
-}
-
-.toast--error .toast__dot {
-  background: light-dark(#ff9a8f, #c93a2b);
 }
 
 .toast__text {
@@ -1511,17 +1498,59 @@ button.onb-option:active:not(:disabled) {
   }
 }
 
-@keyframes turn-next {
+/* It is let out of the button that opened it, from its nearest corner. */
+@keyframes menu-out-of-button {
   from {
     opacity: 0;
-    translate: 18px 0;
+    scale: 0.82;
+    translate: 0 var(--from-y, -8px);
+  }
+
+  30% {
+    opacity: 1;
   }
 }
 
-@keyframes turn-prev {
+@keyframes sign-pop {
+  from {
+    scale: 0.3;
+    opacity: 0;
+  }
+}
+
+/* A print falls on the paper and lies there a little crooked. */
+@keyframes print-drop {
   from {
     opacity: 0;
-    translate: -18px 0;
+    scale: 1.22;
+    rotate: 7deg;
+    translate: 10px -16px;
+  }
+
+  35% {
+    opacity: 1;
+  }
+}
+
+@keyframes month-name-next {
+  from {
+    opacity: 0;
+    translate: 0 0.5em;
+    filter: blur(3px);
+  }
+}
+
+@keyframes month-name-prev {
+  from {
+    opacity: 0;
+    translate: 0 -0.5em;
+    filter: blur(3px);
+  }
+}
+
+@keyframes pillar-bar-out {
+  from {
+    width: 40px;
   }
 }
 
@@ -1597,14 +1626,6 @@ button.onb-option:active:not(:disabled) {
     animation: settle 0.28s var(--ease-out);
   }
 
-  .month-turn--next {
-    animation: turn-next 0.3s var(--ease-out);
-  }
-
-  .month-turn--prev {
-    animation: turn-prev 0.3s var(--ease-out);
-  }
-
   .toast {
     animation: toast-in 0.32s var(--ease-out);
   }
@@ -1619,6 +1640,98 @@ button.onb-option:active:not(:disabled) {
 
   .folio-switch__thumb {
     transition: translate 0.24s var(--ease-slide);
+  }
+
+  .pillar-menu {
+    transform-origin: 40px var(--origin-y, 0%);
+    animation: menu-out-of-button 0.42s var(--ease-pop);
+  }
+
+  .pillar-menu__row {
+    animation: settle 0.3s calc(var(--i) * 35ms + 40ms) var(--ease-out) backwards;
+  }
+
+  .pillar-menu__row::before {
+    animation: pillar-bar-out 0.7s calc(var(--i) * 45ms + 60ms) var(--ease-pop) backwards;
+  }
+
+  .pillar-menu__sign {
+    animation: sign-pop 0.5s calc(var(--i) * 45ms + 90ms) var(--ease-pop) backwards;
+  }
+
+  .photo-print {
+    animation: print-drop 0.5s var(--ease-pop) backwards;
+    transition: opacity 0.18s ease, scale 0.18s var(--ease-out), translate 0.18s var(--ease-out);
+  }
+
+  .photo-print:nth-child(2) {
+    animation-delay: 50ms;
+  }
+
+  .photo-print:nth-child(n + 3) {
+    animation-delay: 100ms;
+  }
+
+  .photo-print.is-reading {
+    animation: skeleton-breathe 1.2s ease-in-out infinite;
+  }
+
+  .month-name--next {
+    animation: month-name-next 0.5s 0.08s var(--ease-out) backwards;
+  }
+
+  .month-name--prev {
+    animation: month-name-prev 0.5s 0.08s var(--ease-out) backwards;
+  }
+
+  /* The rows come one after another while the navigation opens; later ones just change. */
+  .nav-island.is-opening .jump-rows > * {
+    animation: settle 0.45s var(--ease-out) backwards;
+  }
+
+  .nav-island.is-opening .jump-rows > :nth-child(1) {
+    animation-delay: 118ms;
+  }
+
+  .nav-island.is-opening .jump-rows > :nth-child(2) {
+    animation-delay: 146ms;
+  }
+
+  .nav-island.is-opening .jump-rows > :nth-child(3) {
+    animation-delay: 174ms;
+  }
+
+  .nav-island.is-opening .jump-rows > :nth-child(4) {
+    animation-delay: 202ms;
+  }
+
+  .nav-island.is-opening .jump-rows > :nth-child(5) {
+    animation-delay: 230ms;
+  }
+
+  .nav-island.is-opening .jump-rows > :nth-child(6) {
+    animation-delay: 258ms;
+  }
+
+  .nav-island.is-opening .jump-rows > :nth-child(7) {
+    animation-delay: 286ms;
+  }
+
+  .nav-island.is-opening .jump-rows > :nth-child(8) {
+    animation-delay: 314ms;
+  }
+
+  .nav-island.is-opening .jump-rows > :nth-child(9) {
+    animation-delay: 342ms;
+  }
+
+  .nav-island.is-opening .jump-rows > :nth-child(10) {
+    animation-delay: 370ms;
+  }
+
+
+  .dump-pillars-selector__arrow {
+    transition: rotate 0.2s var(--ease-out);
   }
 
   .action-menu__list {

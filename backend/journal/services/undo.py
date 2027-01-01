@@ -1,5 +1,5 @@
 """
-Undo for a deleted day, project or update. What was deleted is gone from the database at once; for a few
+Undo for a deleted day, project, update or file. What was deleted is gone from the database at once; for a few
 minutes its rows wait in Django's cache, in the memory of the server, under a token only the browser knows.
 """
 
@@ -19,6 +19,7 @@ from journal.models import (
     ChangelogPhoto,
     ChecklistItem,
     DailyLog,
+    DayFile,
     Pillar,
     Project,
     ProjectChangelog,
@@ -48,7 +49,7 @@ def _links(items) -> list[tuple[int, int | None, int | None]]:
 
 
 def keep_day(log: DailyLog) -> str:
-    return _keep(log.user, "day", _pack([log], log.items.all()), date=log.date.isoformat())
+    return _keep(log.user, "day", _pack([log], log.items.all(), log.files.all()), date=log.date.isoformat())
 
 
 def keep_project(project: Project) -> str:
@@ -60,6 +61,10 @@ def keep_project(project: Project) -> str:
 def keep_update(update: ProjectChangelog) -> str:
     rows = _pack([update], update.photos.all())
     return _keep(update.project.user, "update", rows, links=_links(update.done_items), project=update.project_id)
+
+
+def keep_file(file: DayFile) -> str:
+    return _keep(file.user, "file", _pack([file]), log=file.daily_log_id)
 
 
 def forget_event(user, token: str) -> None:
@@ -78,6 +83,8 @@ def _check_place(user, kept: dict[str, Any]) -> None:
         raise UndoError(tr("This day already has another entry, so the deleted one cannot come back."))
     if kept["kind"] == "update" and not Project.objects.filter(user=user, pk=kept["project"]).exists():
         raise UndoError(tr("The project of this update is gone."))
+    if kept["kind"] == "file" and kept["log"] and not DailyLog.objects.filter(user=user, pk=kept["log"]).exists():
+        raise UndoError(tr("The entry of this file is gone."))
 
 
 def _drop_dead_links(user, rows: list[dict[str, Any]]) -> None:

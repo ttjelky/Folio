@@ -80,7 +80,6 @@ function Toast({ item }: { item: ToastMessage }) {
       onFocus={() => setPaused(true)}
       onBlur={() => setPaused(false)}
     >
-      <span className="toast__dot" aria-hidden="true" />
       <p className="toast__text">{item.text}</p>
       {item.actions.map((action) => (
         <button
