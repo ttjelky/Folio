@@ -35,10 +35,13 @@ const pause = (page: Page) =>
 test('spoken words appear while they are said, at the cursor', async ({ page }) => {
   await fakeSpeech(page)
   await start(page)
+  await page.clock.install()
   await page.goto(`/app?date=${await emptyDay(page)}`)
   const field = page.getByLabel('Evening brain-dump')
   await page.getByRole('button', { name: 'Dictate' }).click()
   await expect(field).toHaveAttribute('placeholder', /listening/)
+  // A slow machine must not make a pause between the words: that would put a full stop there.
+  await page.clock.pauseAt(Date.now() + 1000)
 
   await hear(page, ['shipped'])
   await expect(field).toHaveValue('Shipped')
@@ -63,6 +66,8 @@ test('spoken words appear while they are said, at the cursor', async ({ page }) 
   await field.press('End')
   await field.pressSequentially('.')
   await hear(page, ['ran five km', true], ['then I rested'])
+  // Words wait until the typing is over, which is sooner than a pause.
+  await page.clock.runFor(750)
   await expect(field).toHaveValue('Shipped the login page and ran five km then. I rested')
 
   // The cursor in the middle: the words go there.
@@ -70,6 +75,7 @@ test('spoken words appear while they are said, at the cursor', async ({ page }) 
   await hear(page, ['ran five km', true], ['then I rested', true], ['new'])
   await expect(field).toHaveValue('Shipped the new login page and ran five km then. I rested')
 
+  await page.clock.resume()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('button', { name: 'Dictate' })).toBeVisible()
   await expect(page.locator('.spoken-layer')).toBeHidden()
