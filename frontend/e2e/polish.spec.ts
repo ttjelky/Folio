@@ -248,8 +248,14 @@ test('shortcuts and links work as in other pages', async ({ page, context, isMob
   await expect(page.locator('#log-archive-search')).toBeFocused()
   await expect(page.locator('#log-archive-search')).toHaveValue('')
 
-  for (const link of [page.locator('[data-tab=calendar]:visible'), page.locator('.archive-entry-title a').first()]) {
+  for (const [link, address] of [
+    [page.locator('[data-tab=calendar]:visible'), /\/app\/calendar$/],
+    [page.locator('.archive-entry-title a').first(), new RegExp(`/app/articles/${first.id}$`)],
+  ] as const) {
     const [tab] = await Promise.all([context.waitForEvent('page'), link.click({ modifiers: ['ControlOrMeta'] })])
+    // Opened to the end before it is closed, so that the next one does not come in the middle of it.
+    await expect(tab).toHaveURL(address)
+    await tab.waitForLoadState()
     await tab.close()
     await expect(page).toHaveURL(/\/app\/log$/)
   }
