@@ -252,11 +252,12 @@ test('shortcuts and links work as in other pages', async ({ page, context, isMob
     [page.locator('[data-tab=calendar]:visible'), /\/app\/calendar$/],
     [page.locator('.archive-entry-title a').first(), new RegExp(`/app/articles/${first.id}$`)],
   ] as const) {
-    const [tab] = await Promise.all([context.waitForEvent('page'), link.click({ modifiers: ['ControlOrMeta'] })])
-    // Opened to the end before it is closed, so that the next one does not come in the middle of it.
-    await expect(tab).toHaveURL(address)
-    await tab.waitForLoadState()
-    await tab.close()
+    // The request of the new tab, and not its 'page' event: Playwright sometimes never sends that one,
+    // though the tab is open and has loaded.
+    await Promise.all([
+      context.waitForEvent('request', (request) => request.isNavigationRequest() && address.test(request.url())),
+      link.click({ modifiers: ['ControlOrMeta'] }),
+    ])
     await expect(page).toHaveURL(/\/app\/log$/)
   }
 })
