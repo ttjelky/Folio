@@ -7591,3 +7591,14 @@ a.parsed-action-pill {
   margin: -6px auto -6px 0;
   rotate: -6deg;
 }
+
+/* The points stay inside the card: they go to a second line when the sticker leaves them no room. */
+.today-card__head {
+  flex-wrap: wrap;
+  gap: 2px 6px;
+}
+
+.today-card__head .day-sticker {
+  height: 22px;
+  margin-block: -1px;
+}
