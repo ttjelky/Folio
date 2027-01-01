@@ -29,7 +29,7 @@ const MIN_RADIUS = 12
 const CLICK_LIFETIME_MS = 1500
 
 /** What a moving card looks like at one moment, so that the next movement starts from there. */
-interface Motion extends JellyState {
+export interface Motion extends JellyState {
   /** How visible the content is. */
   content: number
 }
@@ -38,6 +38,8 @@ let lastClick: { element: HTMLElement; at: number; motion: Motion | null } | nul
 
 /** Cards on their way back, by the button they return to. */
 const folding = new WeakMap<HTMLElement, Island>()
+/** Open menus (lib/menuIsland.ts) by their button: a dialog opened from one grows on from its shape. */
+export const menus = new WeakMap<HTMLElement, { handOver(): Motion }>()
 /** Which card hides the button. */
 const hiddenBy = new WeakMap<HTMLElement, Island>()
 
@@ -182,7 +184,7 @@ function snap(value: number): number {
   return Math.round(value * density) / density
 }
 
-function shapeOf(element: HTMLElement): Shape {
+export function shapeOf(element: HTMLElement): Shape {
   const rect = element.getBoundingClientRect()
   const style = getComputedStyle(element)
   const fill = seenFill(element)
@@ -311,10 +313,12 @@ export class Island {
     const age = click ? performance.now() - click.at : Infinity
     this.button =
       click && age < CLICK_LIFETIME_MS && isVisible(click.element) ? click.element : null
+    const menu = this.button && menus.get(this.button)
+    const menuMotion = menu ? menu.handOver() : null
     // Read before the page becomes inert and the button loses its hover colours.
     const from = this.button && shapeOf(this.button)
     // Clicked again while folding back: the card grows on from where it is.
-    const caught = age < 200 ? click?.motion : null
+    const caught = menuMotion ?? (age < 200 ? click?.motion : null)
 
     this.cardWidth = ''
     dialog.style.width = ''

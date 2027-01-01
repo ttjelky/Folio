@@ -429,71 +429,47 @@
     text-transform: uppercase;
   }
 
-  .log-feed-list {
-    gap: 0;
-  }
-
+  /* The day and its points on one line, the title under them. */
   .archive-row-card {
-    position: relative;
-    flex-direction: column;
-    align-items: stretch;
-    flex-wrap: nowrap;
-    gap: 4px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
     padding: 16px 0;
-    border: 0;
     border-radius: 0;
+  }
+
+  .archive-row-card:is(:hover, :focus-within, :has(.menu-card)) {
     background: none;
   }
 
-  .archive-row-card + .archive-row-card {
-    border-top: 1px solid var(--border-subtle);
+  .log-feed-list .archive-row-card + .archive-row-card::before {
+    inset-inline: 0;
+    opacity: 1 !important;
   }
 
-  .archive-score-box,
-  .archive-score-box--above,
-  .archive-score-box--neutral {
-    width: auto;
-    padding: 0;
-    border: 0;
-    background: none;
-    justify-content: flex-start;
+  .archive-entry-date,
+  .archive-entry-score {
+    flex-direction: row;
     align-items: baseline;
     gap: 8px;
   }
 
-  .archive-score-box :is(.archive-score-box__date, .archive-score-box__pace, .archive-score-box__pts) {
-    font-family: inherit;
+  .archive-entry-date b,
+  .archive-entry-score b {
     font-size: 13px;
   }
 
-  .archive-score-box__date {
-    text-transform: capitalize;
-  }
-
-  .archive-score-box .archive-score-box__pts {
-    order: 1;
-    margin-left: auto;
-    font-weight: 600;
+  .archive-entry-score {
+    flex-direction: row-reverse;
   }
 
   .archive-entry-body {
-    flex-basis: auto;
+    grid-row: 2;
+    grid-column: 1 / -1;
     padding-right: 40px;
   }
 
-  .archive-entry-eyebrow,
-  .archive-entry-meta,
-  .archive-row-card .sample-tag,
-  .archive-read-btn {
+  .archive-row-card .sample-tag {
     display: none;
-  }
-
-  .archive-entry-excerpt {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    overflow: hidden;
   }
 
   .archive-row-card > .action-menu {
@@ -594,6 +570,12 @@
 
   .proj-card__meta {
     margin: 0;
+  }
+
+  /* One row: the photos, a menu with everything else, and the button that publishes. */
+  .proj-composer__bar,
+  .proj-composer__extras {
+    flex-wrap: nowrap;
   }
 
   .proj-card__corner {

@@ -1,8 +1,8 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { Fragment, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 
 import { FeedbackHost } from './components/FeedbackHost'
 import { JumpDialog } from './components/JumpDialog'
-import { LoadError, PageSkeleton } from './components/PageState'
+import { PageSkeleton } from './components/PageState'
 import { fetchSession, logoutAccount, type FolioUser } from './lib/authApi'
 import { loadLastUser, saveLastUser } from './lib/draftStore'
 import { setUserTimezone, writingDay } from './lib/dates'
@@ -11,29 +11,41 @@ import { getLeaveGuard, toastError } from './lib/feedback'
 import { fetchDumpDayEarly } from './lib/folioApi'
 import { reportGoogleResult } from './lib/google'
 import { setLanguage, t, useLanguage, type Text } from './lib/i18n'
+import { lazyPage } from './lib/lazyPage'
 import { keepLogView } from './lib/logView'
 import { sendWaiting } from './lib/outbox'
 import { forgetPush } from './lib/push'
-import ArticleReadPage from './pages/ArticleReadPage'
-import AuthPage from './pages/AuthPage'
-import CalendarPage from './pages/CalendarPage'
-import DumpPage from './pages/DumpPage'
-import LandingPage from './pages/LandingPage'
-import LogPage from './pages/LogPage'
-import OnboardingPage from './pages/OnboardingPage'
-import PrivacyPage from './pages/PrivacyPage'
-import ProjectsPage from './pages/ProjectsPage'
-import PublicProjectPage from './pages/PublicProjectPage'
-import SettingsPage from './pages/SettingsPage'
 
-/** Only the editor needs its large library, so it comes a moment after the other pages. */
-const loadEditor = () => import('./pages/ManualEditorPage')
-const ManualEditorPage = lazy(() =>
-  // Offline, or Folio was updated since this tab was opened.
-  loadEditor().catch(() => ({
-    default: () => <LoadError message={t('Please try again.')} onRetry={() => window.location.reload()} />,
-  })),
-)
+// Every page is a file of its own, so that opening one does not wait for the code of the others.
+// vite.config.ts names them in index.html by these file names.
+const article = lazyPage(() => import('./pages/ArticleReadPage'))
+const auth = lazyPage(() => import('./pages/AuthPage'))
+const calendar = lazyPage(() => import('./pages/CalendarPage'))
+const dump = lazyPage(() => import('./pages/DumpPage'))
+const landing = lazyPage(() => import('./pages/LandingPage'))
+const log = lazyPage(() => import('./pages/LogPage'))
+const onboarding = lazyPage(() => import('./pages/OnboardingPage'))
+const privacy = lazyPage(() => import('./pages/PrivacyPage'))
+const projects = lazyPage(() => import('./pages/ProjectsPage'))
+const settings = lazyPage(() => import('./pages/SettingsPage'))
+const publicProject = lazyPage(() => import('./pages/PublicProjectPage'))
+const editor = lazyPage(() => import('./pages/ManualEditorPage'))
+
+const ArticleReadPage = article.Page
+const AuthPage = auth.Page
+const CalendarPage = calendar.Page
+const DumpPage = dump.Page
+const LandingPage = landing.Page
+const LogPage = log.Page
+const OnboardingPage = onboarding.Page
+const PrivacyPage = privacy.Page
+const ProjectsPage = projects.Page
+const SettingsPage = settings.Page
+const PublicProjectPage = publicProject.Page
+const ManualEditorPage = editor.Page
+
+/** What someone who is signed in opens next; the editor is large and comes last. */
+const NEXT_PAGES = [dump, calendar, log, projects, article, settings, editor]
 
 const BACK_TABS = { Calendar: 'calendar', Log: 'log', Dump: 'dump' } as const
 
@@ -98,14 +110,27 @@ function Pages() {
     label: 'Calendar',
     path: '/app/calendar',
   })
-  const [user, setUserState] = useState<FolioUser | null>(null)
+  // Whoever was here last sees their page at once. The server is asked meanwhile, and when it says
+  // that nobody is signed in, the form takes its place; until then it gives no data either.
+  const [user, setUserState] = useState<FolioUser | null>(() => {
+    const last = loadLastUser()
+    if (last) {
+      setUserTimezone(last.timezone_name)
+      setLanguage(last.language)
+    }
+    return last
+  })
+  // Whether the setup is over only the server knows for sure: it may have been finished elsewhere.
+  const [sessionLoaded, setSessionLoaded] = useState(user !== null && user.onboarding_completed !== false)
+  const userIdRef = useRef(user?.id)
   const setUser = useCallback((next: FolioUser | null) => {
+    if (next?.id !== userIdRef.current) forgetDays()
+    userIdRef.current = next?.id
     setUserTimezone(next?.timezone_name)
     setLanguage(next?.language)
     setUserState(next)
     saveLastUser(next)
   }, [])
-  const [sessionLoaded, setSessionLoaded] = useState(false)
 
   /** `beforeLeaving` runs only when the open page lets go. */
   const navigate = useCallback(
@@ -171,12 +196,8 @@ function Pages() {
   // Asked again when the connection is back: only then can the notes written offline leave.
   useEffect(() => {
     const controller = new AbortController()
-    const lastUser = loadLastUser()
     const { pathname, search } = readLocation()
-    if (lastUser && pathname === '/app' && !search) {
-      setUserTimezone(lastUser.timezone_name)
-      fetchDumpDayEarly(writingDay())
-    }
+    if (userIdRef.current !== undefined && pathname === '/app' && !search) fetchDumpDayEarly(writingDay())
     const check = () =>
       fetchSession(controller.signal)
         .then((data) => {
@@ -230,12 +251,21 @@ function Pages() {
     void navigate('/')
   }, [navigate, setUser])
 
-  // Then the editor opens at once, also without a connection.
+  // Then every page opens at once, also without a connection.
   const isSignedIn = user !== null
   useEffect(() => {
     if (!isSignedIn) return
-    const timer = window.setTimeout(() => void loadEditor().catch(() => undefined), 4000)
-    return () => window.clearTimeout(timer)
+    let gone = false
+    const timer = window.setTimeout(async () => {
+      for (const next of NEXT_PAGES) {
+        if (gone) return
+        await next.load().catch(() => undefined)
+      }
+    }, 1500)
+    return () => {
+      gone = true
+      window.clearTimeout(timer)
+    }
   }, [isSignedIn])
 
   // A search from elsewhere opens the Log anew, also when it is the open page.
@@ -257,7 +287,7 @@ function Pages() {
           </div>
         }
       >
-        {page}
+        <Fragment key={user?.id}>{page}</Fragment>
       </Suspense>
       {canJump && (
         <JumpDialog
@@ -274,8 +304,8 @@ function Pages() {
     const queryParams = new URLSearchParams(search)
     const dateParam = queryParams.get('date') || undefined
 
-    const publicProject = pathname.match(/^\/p\/([\w-]+)$/)
-    if (publicProject) return <PublicProjectPage token={publicProject[1]} />
+    const shared = pathname.match(/^\/p\/([\w-]+)$/)
+    if (shared) return <PublicProjectPage token={shared[1]} />
 
     if (pathname === '/privacy') return <PrivacyPage />
 

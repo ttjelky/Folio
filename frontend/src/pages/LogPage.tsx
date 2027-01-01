@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 
-import iconArrowUpRight from '../assets/figma/icon-arrow-up-right.svg'
 import iconSearch from '../assets/figma/icon-search.svg'
 import { ActionMenu } from '../components/ActionMenu'
 import { AutoTextarea } from '../components/AutoTextarea'
@@ -9,11 +8,11 @@ import { LoadError, PageSkeleton } from '../components/PageState'
 import { ScoreChart } from '../components/ScoreChart'
 import { Segmented } from '../components/Segmented'
 import { useWeekDialog } from '../components/WeekDialog'
-import { getPillarGlyphSrc, PillarChip, WorkspaceNav } from '../components/WorkspaceNav'
+import { getPillarGlyphSrc, WorkspaceNav } from '../components/WorkspaceNav'
 import { useYearDialog } from '../components/YearDialog'
 import type { FolioUser } from '../lib/authApi'
 import { formatDate, formatShortDate, todayIso } from '../lib/dates'
-import { changesSoFar } from '../lib/dayMemory'
+import { changesSoFar, recall, remember } from '../lib/dayMemory'
 import { confirmDeleteEntry, useRestored } from '../lib/entries'
 import { toast, toastError } from '../lib/feedback'
 import {
@@ -30,7 +29,7 @@ import {
 } from '../lib/folioApi'
 import { linkTo, opensElsewhere } from '../lib/links'
 import { keepLogView, recallLogView, type LogView } from '../lib/logView'
-import { entryNumber, many, minutes, num, pts, t, type Text } from '../lib/i18n'
+import { many, num, pts, t, type Text } from '../lib/i18n'
 import { dayShort, weekShort } from '../lib/score'
 import { isPlain, useShortcut } from '../lib/shortcuts'
 
@@ -58,19 +57,19 @@ function formatSinceDate(firstIso: string | null): string {
   })
 }
 
-function formatRowEyebrow(iso: string, entry: number): string {
-  return `${formatDate(iso, { weekday: 'long' }).toUpperCase()} · ${t('ENTRY #{n}', { n: entryNumber(entry) })}`
-}
-
 function formatMonthGroupKey(iso: string): string {
   return formatDate(iso, { month: 'long', year: 'numeric' }).toUpperCase()
 }
 
 export default function LogPage({ onUserUpdated, onNavigate: leaveFor }: LogPageProps) {
   const [before] = useState(recallLogView)
-  const [pillars, setPillars] = useState<Pillar[]>([])
+  const [pillars, setPillars] = useState<Pillar[]>(() => recall('pillars') ?? [])
   /** The same days as before, unless something was changed in between. */
-  const known = before.archive && before.changes === changesSoFar() ? before.archive : null
+  const [known] = useState(() => {
+    if (before.archive && before.changes === changesSoFar()) return before.archive
+    const isUsual = !before.query && before.pillar === 'all' && before.range === '30d' && !before.through
+    return (isUsual && recall('log')) || null
+  })
   const [archive, setArchive] = useState<LogsArchiveResponse | null>(known)
   const [searchQuery, setSearchQuery] = useState(before.query)
   const [debouncedQuery, setDebouncedQuery] = useState(before.query.endsWith('?') ? '' : before.query)
@@ -196,8 +195,12 @@ export default function LogPage({ onUserUpdated, onNavigate: leaveFor }: LogPage
 
   useEffect(() => {
     const controller = new AbortController()
+    const askedAfter = changesSoFar()
     fetchPillars(controller.signal)
-      .then(setPillars)
+      .then((found) => {
+        setPillars(found)
+        remember('pillars', found, askedAfter)
+      })
       .catch(() => {
         // Only the filter buttons are missing then; the archive request reports a real outage.
       })
@@ -214,6 +217,8 @@ export default function LogPage({ onUserUpdated, onNavigate: leaveFor }: LogPage
     if (!isKnown) setLoading(true)
     const filter = `${selectedPillar} ${debouncedQuery}`
     if (reached.current.filter !== filter) reached.current = { filter, through: '' }
+    const askedAfter = changesSoFar()
+    const isUsual = !debouncedQuery && selectedPillar === 'all' && range === '30d' && !reached.current.through
     fetchLogsArchive(
       { q: debouncedQuery, pillar: selectedPillar, range, through: reached.current.through },
       controller.signal,
@@ -221,6 +226,7 @@ export default function LogPage({ onUserUpdated, onNavigate: leaveFor }: LogPage
       .then((res) => {
         setArchive(res)
         setLoadError(null)
+        if (isUsual) remember('log', res, askedAfter)
       })
       .catch((err) => {
         if (!controller.signal.aborted) {
@@ -233,7 +239,7 @@ export default function LogPage({ onUserUpdated, onNavigate: leaveFor }: LogPage
         }
       })
     return () => controller.abort()
-  }, [debouncedQuery, selectedPillar, range, reloadCount])
+  }, [debouncedQuery, selectedPillar, range, reloadCount, known, before])
 
   const nextBefore = archive?.next_before ?? null
 
@@ -652,33 +658,12 @@ export default function LogPage({ onUserUpdated, onNavigate: leaveFor }: LogPage
                       }}
                       data-node-id="31:179"
                     >
-                      <div
-                        className={`archive-score-box ${
-                          isStronger ? 'archive-score-box--above' : 'archive-score-box--neutral'
-                        }`}
-                        data-node-id="31:180"
-                      >
-                        <span className="archive-score-box__date">
-                          {formatShortDate(entry.date).toUpperCase()}
-                        </span>
-                        <span className="archive-score-box__pts">
-                          {pts(entry.total_score)}
-                        </span>
-                        <span className="archive-score-box__pace">
-                          {entry.comparison
-                            ? dayShort(entry.comparison, entry.date)
-                            : entry.day_type === 'normal'
-                              ? entry.total_score > 0
-                                ? t('First day')
-                                : t('No points')
-                              : entry.pace.short_label}
-                        </span>
+                      <div className="archive-entry-date">
+                        <b>{formatShortDate(entry.date)}</b>
+                        <span className="phone-hide">{formatDate(entry.date, { weekday: 'long' })}</span>
                       </div>
 
                       <div className="archive-entry-body" data-node-id="31:184">
-                        <span className="archive-entry-eyebrow">
-                          {formatRowEyebrow(entry.date, entry.entry_number)}
-                        </span>
                         <h3 className="archive-entry-title">
                           <a {...linkTo(`/app/articles/${entry.id}`, onNavigate)}>
                             <Highlight text={entry.day_title || t('Evening Entry')} words={debouncedQuery} />
@@ -691,41 +676,31 @@ export default function LogPage({ onUserUpdated, onNavigate: leaveFor }: LogPage
                           )}
                           <Highlight text={entry.found?.text ?? entry.excerpt} words={debouncedQuery} />
                         </p>
-
-                        <div className="archive-entry-meta" data-node-id="31:188">
-                          {entry.pillars_used.map((p) => (
-                            <PillarChip
-                              key={p.id}
-                              name={p.name}
-                              weight={p.weight}
-                              theme={p.theme}
-                              size="sm"
-                            />
-                          ))}
-                          <span className="archive-entry-counts">
-                            · {many(entry.items.length, '{n} item', '{n} items')}
-                            {entry.total_duration_mins > 0
-                              ? ` · ${minutes(entry.total_duration_mins)}`
-                              : ''}
-                          </span>
-                        </div>
                       </div>
 
-                      <span className="archive-read-btn" aria-hidden="true" data-node-id="31:202">
-                        <span>{t('Read article')}</span>
-                        <span className="asset-box asset-box--14">
-                          <img className="icon" src={iconArrowUpRight} alt="" />
+                      <div className="archive-entry-score">
+                        {entry.total_score > 0 && <b>{pts(entry.total_score)}</b>}
+                        <span className={isStronger ? 'is-above' : undefined}>
+                          {entry.comparison
+                            ? dayShort(entry.comparison, entry.date)
+                            : entry.day_type === 'normal'
+                              ? entry.total_score > 0
+                                ? t('First day')
+                                : t('No points')
+                              : entry.pace.short_label}
                         </span>
-                      </span>
+                      </div>
                       <ActionMenu
                         label={t('Actions for {name}', { name: entry.day_title || t('this entry') })}
                         actions={[
                           {
                             label: t('Edit article'),
+                            icon: 'pen',
                             onSelect: () => onNavigate(`/app/editor/${entry.id}`),
                           },
                           {
                             label: t('Delete entry'),
+                            icon: 'bin',
                             danger: true,
                             onSelect: () => void handleDelete(entry),
                           },

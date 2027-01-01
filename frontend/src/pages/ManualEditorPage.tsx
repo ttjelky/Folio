@@ -577,7 +577,8 @@ export default function ManualEditorPage({
             </span>
             <span>{logId ? t('Article') : t('Dump')}</span>
           </a>
-          <span className={`ed-status ${dirty ? 'is-dirty' : ''}`} role="status">
+          {/* Seen on the button beside the menu: Publish, Save or Done. */}
+          <span className="ed-status visually-hidden" role="status">
             {status}
           </span>
         </div>
@@ -595,10 +596,10 @@ export default function ManualEditorPage({
           <ActionMenu
             label={t('More actions for this entry')}
             actions={[
-              { label: t('Save and keep writing'), keys: `${MOD} S`, onSelect: () => void persist(false) },
-              ...(dirty ? [{ label: t('Discard changes'), onSelect: () => void handleDiscard() }] : []),
+              { label: t('Save and keep writing'), icon: 'save', keys: `${MOD} S`, onSelect: () => void persist(false) },
+              ...(dirty ? [{ label: t('Discard changes'), icon: 'undo' as const, onSelect: () => void handleDiscard() }] : []),
               ...(savedLog
-                ? [{ label: t('Delete entry'), danger: true, onSelect: () => void handleDelete() }]
+                ? [{ label: t('Delete entry'), icon: 'bin' as const, danger: true, onSelect: () => void handleDelete() }]
                 : []),
             ]}
           />

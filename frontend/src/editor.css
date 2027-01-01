@@ -12,45 +12,12 @@
 
 /* ---------- The bar of the page ---------- */
 
-.ed-page .reader-topbar__left {
-  padding-right: 18px;
-}
-
-.ed-page .reader-topbar__right {
-  gap: 4px;
-}
-
-.ed-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  white-space: nowrap;
-  color: var(--ink-secondary);
-}
-
-.ed-status::before {
-  content: '';
-  flex-shrink: 0;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent-growth-ink);
-  transition: background-color 0.2s ease;
-}
-
-.ed-status.is-dirty::before {
-  background: light-dark(#e0a100, #f0c64a);
-}
-
 .ed-save-btn {
-  min-width: 84px;
-  padding: 0 18px;
+  min-width: 92px;
   border: 0;
   border-radius: var(--radius-pill);
   background: var(--ink-primary);
   font-weight: 600;
-  font-size: 13.5px;
   color: var(--on-ink);
 }
 
@@ -803,19 +770,6 @@
     position: static;
     max-height: none;
     padding-inline: 16px;
-  }
-}
-
-/* The words "saved" and "unsaved" do not fit beside the nav; the colour of the dot still tells. */
-@media (max-width: 1240px) {
-  .ed-page .reader-topbar {
-    padding-inline: 16px;
-  }
-
-  .ed-status {
-    width: 7px;
-    overflow: hidden;
-    gap: 20px;
   }
 }
 

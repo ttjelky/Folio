@@ -507,13 +507,13 @@ function Gutter({
           onSelect: () => turnBlockInto(editor, at.index, other),
         }))),
     ...(at.index > 0
-      ? [{ label: t('Move up'), mark: '↑', keys: 'Alt ↑', isApart: kind !== 'photo', onSelect: () => void moveBlock(editor, at.index, at.index - 1) }]
+      ? [{ label: t('Move up'), icon: 'up' as const, keys: 'Alt ↑', isApart: kind !== 'photo', onSelect: () => void moveBlock(editor, at.index, at.index - 1) }]
       : []),
     ...(at.index < last
-      ? [{ label: t('Move down'), mark: '↓', keys: 'Alt ↓', isApart: kind !== 'photo' && at.index === 0, onSelect: () => void moveBlock(editor, at.index, at.index + 2) }]
+      ? [{ label: t('Move down'), icon: 'down' as const, keys: 'Alt ↓', isApart: kind !== 'photo' && at.index === 0, onSelect: () => void moveBlock(editor, at.index, at.index + 2) }]
       : []),
-    { label: t('Duplicate'), mark: '⧉', onSelect: () => duplicateBlock(editor, at.index) },
-    { label: t('Remove'), mark: '×', danger: true, onSelect: () => removeBlock(editor, at.index) },
+    { label: t('Duplicate'), icon: 'copy', onSelect: () => duplicateBlock(editor, at.index) },
+    { label: t('Remove'), icon: 'bin', danger: true, onSelect: () => removeBlock(editor, at.index) },
   ]
   return (
     <div className="ed-gutter" style={{ top: at.top }}>

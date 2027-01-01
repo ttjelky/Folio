@@ -13,6 +13,8 @@ COPY backend/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY backend ./
 COPY --from=interface /app/dist /app/interface
+# Compiled once here and not at every start, which a sleeping server makes often.
+RUN python -m compileall -q .
 # The values only let Django start here; none of them stays in the image.
 RUN SECRET_KEY=build FIELD_ENCRYPTION_KEYS=build python manage.py collectstatic --noinput
 RUN useradd --system folio

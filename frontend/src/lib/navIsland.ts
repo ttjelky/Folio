@@ -1,8 +1,8 @@
 import { Clock, ease, ignore, lerp, smooth, Spring, type Pace } from './inkMotion'
 
-/** The bar swells a little past its size and settles; it folds back without a bounce. */
-const SWELL = { across: { ms: 430, damping: 0.72 }, down: { ms: 520, damping: 0.78 } }
-const FOLD: Pace = { ms: 380, damping: 0.92 }
+/** Quick, as people come here to find something. The bar swells a little past its size and settles; it folds back without a bounce. */
+const SWELL = { across: { ms: 210, damping: 0.78 }, down: { ms: 250, damping: 0.82 } }
+const FOLD: Pace = { ms: 220, damping: 0.95 }
 const FIELD_WIDTH = 640
 const EDGE = 16
 
@@ -54,7 +54,7 @@ export class NavIsland {
     dialog.classList.add('is-open', 'is-opening')
     this.width.to(width, SWELL.across)
     this.height.to(height, SWELL.down)
-    this.open_.to(100, { ms: 420, damping: 1 })
+    this.open_.to(100, { ms: 200, damping: 1 })
     this.play()
     body.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true })
   }
@@ -72,7 +72,7 @@ export class NavIsland {
     dialog.showPopover()
     if (focused instanceof HTMLElement && focused !== document.activeElement) focused.focus({ preventScroll: true })
     dialog.classList.remove('is-open', 'is-opening')
-    this.open_.to(0, { ms: 300, damping: 1 })
+    this.open_.to(0, { ms: 180, damping: 1 })
     this.foldInto()
     this.play()
   }

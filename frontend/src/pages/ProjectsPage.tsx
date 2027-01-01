@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 
-import { ActionMenu } from '../components/ActionMenu'
+import { ActionMenu, type MenuAction } from '../components/ActionMenu'
 import { AutoTextarea } from '../components/AutoTextarea'
 import { Modal } from '../components/Modal'
 import { LoadError, PageSkeleton } from '../components/PageState'
@@ -13,6 +13,7 @@ import { WorkspaceNav } from '../components/WorkspaceNav'
 import type { FolioUser } from '../lib/authApi'
 import { copyUpdate } from '../lib/copyText'
 import { dayOf, formatDate } from '../lib/dates'
+import { changesSoFar, recall, remember } from '../lib/dayMemory'
 import { useDragSort } from '../lib/dragSort'
 import { loadProjectDraft, saveProjectDraft } from '../lib/draftStore'
 import { undoAction, useRestored } from '../lib/entries'
@@ -112,7 +113,7 @@ function projectFromAddress(): number | null {
 }
 
 export default function ProjectsPage({ userId, place, onUserUpdated, onNavigate }: ProjectsPageProps) {
-  const [projects, setProjects] = useState<Project[]>([])
+  const [projects, setProjects] = useState<Project[]>(() => recall('projects')?.projects ?? [])
   const [selectedProjectId, setSelectedProjectId] = useState(projectFromAddress)
   const [openedAt, setOpenedAt] = useState(place)
   if (openedAt !== place) {
@@ -120,7 +121,7 @@ export default function ProjectsPage({ userId, place, onUserUpdated, onNavigate 
     const wanted = projectFromAddress()
     if (wanted) setSelectedProjectId(wanted)
   }
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => !recall('projects'))
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadCount, setReloadCount] = useState(0)
   const [seeding, setSeeding] = useState(false)
@@ -161,16 +162,22 @@ export default function ProjectsPage({ userId, place, onUserUpdated, onNavigate 
 
   useEffect(() => {
     const controller = new AbortController()
-    setLoading(true)
+    // What was here before is only looked at again.
+    const isKnown = recall('projects') !== undefined
+    const askedAfter = changesSoFar()
+    setLoading(!isKnown)
     setLoadError(null)
     fetchProjects(controller.signal)
       .then((res) => {
+        // Something was changed meanwhile, and the page shows it already.
+        if (isKnown && askedAfter !== changesSoFar()) return
+        remember('projects', res, askedAfter)
         setProjects(res.projects)
         const first = res.projects[0]?.id ?? null
         setSelectedProjectId((wanted) => (res.projects.some((p) => p.id === wanted) ? wanted : first))
       })
       .catch((err) => {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && !isKnown) {
           setLoadError(err instanceof Error ? err.message : t('Please try again.'))
         }
       })
@@ -275,7 +282,7 @@ export default function ProjectsPage({ userId, place, onUserUpdated, onNavigate 
   useDragSort(listRef, !loading && !loadError, handleSort)
 
   /** The same without dragging, for the keyboard and screen readers. */
-  const moveActions = (index: number) => {
+  const moveActions = (index: number): MenuAction[] => {
     const inRow = window.matchMedia('(max-width: 860px)').matches
     const move = (to: number) => () => {
       const ids = projects.map((p) => p.id)
@@ -283,9 +290,9 @@ export default function ProjectsPage({ userId, place, onUserUpdated, onNavigate 
       handleSort(ids)
     }
     return [
-      ...(index > 0 ? [{ label: inRow ? t('Move left') : t('Move up'), onSelect: move(index - 1) }] : []),
+      ...(index > 0 ? [{ label: inRow ? t('Move left') : t('Move up'), icon: inRow ? ('left' as const) : ('up' as const), onSelect: move(index - 1) }] : []),
       ...(index < projects.length - 1
-        ? [{ label: inRow ? t('Move right') : t('Move down'), onSelect: move(index + 1) }]
+        ? [{ label: inRow ? t('Move right') : t('Move down'), icon: inRow ? ('right' as const) : ('down' as const), onSelect: move(index + 1) }]
         : []),
     ]
   }
@@ -594,6 +601,32 @@ export default function ProjectsPage({ userId, place, onUserUpdated, onNavigate 
       ? !rawDumpNotes.trim()
       : !manualTitle.trim() && !manualMarkdown.trim()
 
+  /** In a menu the icon stands in the place of the plus. */
+  const withoutPlus = (label: string) => label.replace(/^\+ /, '')
+  /** On a phone the form has one row of buttons, so the rest of them stands in a menu. */
+  const moreForUpdate: MenuAction[] = [
+    ...(activeProject?.github_repo
+      ? [
+          { label: withoutPlus(t('+ Last commit')), icon: 'commit' as const, onSelect: () => void handleAddLastCommit() },
+          { label: t('Choose a commit'), icon: 'list' as const, onSelect: openCommitDialog },
+        ]
+      : []),
+    ...(unusedItems.length > 0
+      ? [
+          {
+            label: withoutPlus(
+              many(unusedItems.length, '+ {n} done item from your days', '+ {n} done items from your days'),
+            ),
+            icon: 'save' as const,
+            onSelect: () => addLines(unusedItems.map((item) => item.title)),
+          },
+        ]
+      : []),
+    ...(composerIsEmpty
+      ? []
+      : [{ label: t('Save draft'), icon: 'draft' as const, onSelect: () => void handlePublishChangelog(true) }]),
+  ]
+
   return (
     <div className="ws-page ws-page--projects" data-node-id="30:56">
       <WorkspaceNav active="projects" onNavigate={onNavigate} />
@@ -664,9 +697,10 @@ export default function ProjectsPage({ userId, place, onUserUpdated, onNavigate 
                       label={t('Actions for {name}', { name: proj.name })}
                       onDark={isSelected}
                       actions={[
-                        { label: t('Edit project'), onSelect: () => openProjectDialog(proj) },
+                        { label: t('Edit project'), icon: 'pen', onSelect: () => openProjectDialog(proj) },
                         {
                           label: proj.share_token ? t('Public link') : t('Share project'),
+                          icon: proj.share_token ? 'link' : 'share',
                           onSelect: () => {
                             setSharedProject(proj)
                             setShareOpen(true)
@@ -675,10 +709,12 @@ export default function ProjectsPage({ userId, place, onUserUpdated, onNavigate 
                         proj.status === 'active'
                           ? {
                               label: t('Pause project'),
+                              icon: 'pause',
                               onSelect: () => void handleSetStatus(proj, 'paused'),
                             }
                           : {
                               label: t('Make active'),
+                              icon: 'play',
                               onSelect: () => void handleSetStatus(proj, 'active'),
                             },
                         ...(proj.status === 'archived'
@@ -686,12 +722,14 @@ export default function ProjectsPage({ userId, place, onUserUpdated, onNavigate 
                           : [
                               {
                                 label: t('Archive project'),
+                                icon: 'archive' as const,
                                 onSelect: () => void handleSetStatus(proj, 'archived'),
                               },
                             ]),
                         ...moveActions(index),
                         {
                           label: t('Delete project'),
+                          icon: 'bin',
                           danger: true,
                           onSelect: () => void handleDeleteProject(proj),
                         },
@@ -879,7 +917,7 @@ export default function ProjectsPage({ userId, place, onUserUpdated, onNavigate 
                               {unusedItems.length > 0 && (
                                 <button
                                   type="button"
-                                  className="proj-composer__items-btn"
+                                  className="proj-composer__items-btn phone-hide"
                                   onClick={() => addLines(unusedItems.map((item) => item.title))}
                                 >
                                   {many(
@@ -893,7 +931,7 @@ export default function ProjectsPage({ userId, place, onUserUpdated, onNavigate 
                                 <>
                                   <button
                                     type="button"
-                                    className="proj-composer__items-btn"
+                                    className="proj-composer__items-btn phone-hide"
                                     disabled={loadingCommits}
                                     onClick={() => void handleAddLastCommit()}
                                   >
@@ -901,7 +939,7 @@ export default function ProjectsPage({ userId, place, onUserUpdated, onNavigate 
                                   </button>
                                   <button
                                     type="button"
-                                    className="proj-composer__items-btn proj-composer__items-btn--icon"
+                                    className="proj-composer__items-btn proj-composer__items-btn--icon phone-hide"
                                     aria-label={t('Choose a commit')}
                                     title={t('Choose a commit')}
                                     aria-haspopup="dialog"
@@ -915,12 +953,24 @@ export default function ProjectsPage({ userId, place, onUserUpdated, onNavigate 
                                   </button>
                                 </>
                               )}
+                              {moreForUpdate.length > 0 && (
+                                <div className="desktop-hide">
+                                  <ActionMenu
+                                    label={t('More for this update')}
+                                    actions={moreForUpdate}
+                                    triggerProps={{
+                                      className: 'proj-composer__items-btn proj-composer__items-btn--icon',
+                                      disabled: submittingUpdate,
+                                    }}
+                                  />
+                                </div>
+                              )}
                             </div>
 
                             <div className="proj-composer__send" data-node-id="30:156">
                               <button
                                 type="button"
-                                className="proj-composer__draft-btn"
+                                className="proj-composer__draft-btn phone-hide"
                                 disabled={submittingUpdate || composerIsEmpty}
                                 onClick={() => void handlePublishChangelog(true)}
                               >
@@ -976,19 +1026,21 @@ export default function ProjectsPage({ userId, place, onUserUpdated, onNavigate 
                             <ActionMenu
                               label={t('Actions for {name}', { name: cl.version_or_tag })}
                               actions={[
-                                { label: t('Edit update'), onSelect: () => openUpdateDialog(cl) },
-                                { label: t('Copy'), onSelect: () => void copyUpdate(cl) },
-                                { label: t('Copy as Markdown'), onSelect: () => void copyUpdate(cl, true) },
+                                { label: t('Edit update'), icon: 'pen', onSelect: () => openUpdateDialog(cl) },
+                                { label: t('Copy'), icon: 'copy', onSelect: () => void copyUpdate(cl) },
+                                { label: t('Copy as Markdown'), icon: 'markdown', onSelect: () => void copyUpdate(cl, true) },
                                 ...(cl.is_draft
                                   ? []
                                   : [
                                       {
                                         label: t('Move to drafts'),
+                                        icon: 'draft' as const,
                                         onSelect: () => void handleSetDraft(cl, true),
                                       },
                                     ]),
                                 {
                                   label: t('Delete update'),
+                                  icon: 'bin' as const,
                                   danger: true,
                                   onSelect: () => void handleDeleteUpdate(cl),
                                 },

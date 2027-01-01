@@ -5,19 +5,52 @@
 const CACHE = 'folio-app'
 const SERVER_PATHS = /^\/(api|admin|media|static)(\/|$)/
 
-/** Saves the page and what it names, and forgets the files of the version before. */
+/** A free server sleeps; the saved app does not wait longer than this for it to wake up. */
+const PATIENCE_MS = 500
+
+const filesIn = (html) => html.match(/\/assets\/[\w.-]+/g) ?? []
+const savedPage = () => caches.match('/', { ignoreVary: true })
+
+/** A hosting may answer with a page of its own while the server wakes up. */
+const isFolio = (html) => html.includes('<div id="root">')
+
+/**
+ * Saves the page and what it names. The files of the version before stay until the next one: an open
+ * page may still be that version and load its other pages later.
+ */
 async function keepApp(response) {
   const html = await response.text()
+  if (!isFolio(html)) return
   const cache = await caches.open(CACHE)
-  const files = new Set(html.match(/\/assets\/[\w.-]+/g) ?? [])
-  const known = await cache.match('/', { ignoreVary: true })
-  if (known && (await known.text()) === html) return
+  const known = await (await cache.match('/', { ignoreVary: true }))?.text()
+  if (known === html) return
+  const files = new Set(filesIn(html))
+  const stay = new Set([...files, ...filesIn(known ?? '')])
   await cache.addAll([...files])
   await cache.put('/', new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }))
   for (const request of await cache.keys()) {
     const { pathname } = new URL(request.url)
-    if (pathname !== '/' && !files.has(pathname)) await cache.delete(request)
+    if (pathname !== '/' && !stay.has(pathname)) await cache.delete(request)
   }
+}
+
+/** The page from the server, or the saved one when there is no answer, or none for a while. */
+async function openPage(event) {
+  const isPage = (response) => response.ok && response.headers.get('Content-Type')?.includes('text/html')
+  const answer = fetch(event.request)
+  // A later answer is still kept, for the next time.
+  event.waitUntil(
+    answer.then((response) => (isPage(response) ? keepApp(response.clone()) : undefined)).catch(() => undefined),
+  )
+  // An address with a dot is a file, never a page of Folio.
+  const isFile = new URL(event.request.url).pathname.includes('.')
+  const saved = isFile ? undefined : await savedPage()
+  if (!saved) return answer.catch(() => Response.error())
+  const wait = new Promise((resolve) => setTimeout(resolve, PATIENCE_MS))
+  const first = await Promise.race([answer.catch(() => undefined), wait])
+  if (!first) return saved
+  if (isPage(first) && !isFolio(await first.clone().text())) return saved
+  return first
 }
 
 self.addEventListener('install', (event) => {
@@ -35,16 +68,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET' || url.origin !== location.origin || SERVER_PATHS.test(url.pathname)) return
 
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request).then(
-        (response) => {
-          const isPage = response.ok && response.headers.get('Content-Type')?.includes('text/html')
-          if (isPage) event.waitUntil(keepApp(response.clone()).catch(() => undefined))
-          return response
-        },
-        async () => (await caches.match('/', { ignoreVary: true })) ?? Response.error(),
-      ),
-    )
+    event.respondWith(openPage(event))
     return
   }
 

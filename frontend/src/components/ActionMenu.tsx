@@ -1,9 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from 'react'
+import { useRef, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from 'react'
+
+import { Icon, type IconName } from './editor/icons'
+import { MenuCard, useMenuCard } from './MenuCard'
 
 export interface MenuAction {
   label: string
   danger?: boolean
-  /** What is before the words, for example the sign of a block. */
+  icon?: IconName
+  /** A sign of letters in the place of the icon, for the kinds of a block. */
   mark?: string
   /** The keys that do the same. */
   keys?: string
@@ -25,48 +29,12 @@ interface ActionMenuProps {
   onOpenChange?: (open: boolean) => void
 }
 
-/** The "⋯" button for secondary actions of a card or a row. */
+/** The "⋯" button for secondary actions of a card or a row; the list grows out of it. */
 export function ActionMenu({ label, actions, onDark = false, trigger, triggerProps, onOpenChange }: ActionMenuProps) {
-  const [open, setOpenState] = useState(false)
-  const setOpen = useCallback(
-    (next: boolean) => {
-      setOpenState(next)
-      onOpenChange?.(next)
-    },
-    [onOpenChange],
-  )
+  const menu = useMenuCard(onOpenChange)
+  const { open, setOpen } = menu
   const rootRef = useRef<HTMLDivElement | null>(null)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
-  const listRef = useRef<HTMLDivElement | null>(null)
-
-  // The list sits in the top layer, so a card that scrolls or clips cannot cut it off.
-  useLayoutEffect(() => {
-    const list = listRef.current
-    const trigger = triggerRef.current
-    if (!open || !list || !trigger) return
-    list.showPopover()
-    const at = trigger.getBoundingClientRect()
-    const fitsBelow = at.bottom + 6 + list.offsetHeight < window.innerHeight - 8
-    list.style.top = `${fitsBelow ? at.bottom + 6 : at.top - 6 - list.offsetHeight}px`
-    list.style.left = `${Math.max(8, at.right - list.offsetWidth)}px`
-    list.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true })
-  }, [open])
-
-  useEffect(() => {
-    if (!open) return
-    const closeOnScroll = () => setOpen(false)
-    const closeOutside = (e: PointerEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false)
-    }
-    document.addEventListener('pointerdown', closeOutside)
-    window.addEventListener('scroll', closeOnScroll, true)
-    window.addEventListener('resize', closeOnScroll)
-    return () => {
-      document.removeEventListener('pointerdown', closeOutside)
-      window.removeEventListener('scroll', closeOnScroll, true)
-      window.removeEventListener('resize', closeOnScroll)
-    }
-  }, [open, setOpen])
 
   const handleKeyDown = (e: KeyboardEvent) => {
     if (!open) return
@@ -113,8 +81,15 @@ export function ActionMenu({ label, actions, onDark = false, trigger, triggerPro
           </svg>
         )}
       </button>
-      {open && (
-        <div ref={listRef} popover="manual" className="action-menu__list" role="menu" aria-label={label}>
+      {menu.shown && (
+        <MenuCard
+          state={menu}
+          buttonRef={triggerRef}
+          className="action-menu__list"
+          role={open ? 'menu' : undefined}
+          aria-label={open ? label : undefined}
+          aria-hidden={!open || undefined}
+        >
           {actions.map((action) => (
             <button
               key={action.label}
@@ -128,6 +103,11 @@ export function ActionMenu({ label, actions, onDark = false, trigger, triggerPro
                 action.onSelect()
               }}
             >
+              {action.icon && (
+                <span className="action-menu__mark" aria-hidden="true">
+                  <Icon name={action.icon} />
+                </span>
+              )}
               {action.mark !== undefined && (
                 <span className="action-menu__mark" aria-hidden="true">
                   {action.mark}
@@ -141,7 +121,7 @@ export function ActionMenu({ label, actions, onDark = false, trigger, triggerPro
               )}
             </button>
           ))}
-        </div>
+        </MenuCard>
       )}
     </div>
   )

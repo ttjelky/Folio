@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, type CSSProperties } from 'react'
 
 import iconPillars from '../assets/figma/icon-pillars.svg'
 import type { ChecklistItem, Pillar } from '../lib/folioApi'
 import { many, pts, t, times } from '../lib/i18n'
 import { linkTo } from '../lib/links'
+import { MenuCard, useMenuCard } from './MenuCard'
 import { getPillarGlyphSrc } from './WorkspaceNav'
 
 interface PillarMenuProps {
@@ -18,59 +19,28 @@ const lengthOf = (weight: number) => `${46 + ((Math.min(Math.max(weight, 1), 2.5
 
 /** The pillars of the user in the prompt bar: the heaviest first, and a longer bar counts for more. */
 export function PillarMenu({ pillars, items, onNavigate }: PillarMenuProps) {
-  const [open, setOpen] = useState(false)
-  const rootRef = useRef<HTMLDivElement | null>(null)
+  const menu = useMenuCard()
+  const { open, setOpen } = menu
   const buttonRef = useRef<HTMLButtonElement | null>(null)
-  const cardRef = useRef<HTMLDivElement | null>(null)
-
-  // In the top layer, so that neither the prompt bar nor the cards under it cut it off.
-  useLayoutEffect(() => {
-    const card = cardRef.current
-    const button = buttonRef.current
-    if (!open || !card || !button) return
-    card.showPopover()
-    const at = button.getBoundingClientRect()
-    const below = window.innerHeight - at.bottom - 16
-    const isBelow = below >= card.offsetHeight || below >= at.top - 16
-    card.dataset.side = isBelow ? 'below' : 'above'
-    card.style.maxHeight = `${Math.max(isBelow ? below : at.top - 16, 160)}px`
-    card.style.top = `${isBelow ? at.bottom + 8 : at.top - 8 - card.offsetHeight}px`
-    card.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - card.offsetWidth - 8))}px`
-  }, [open])
 
   useEffect(() => {
     if (!open) return
-    const close = () => setOpen(false)
-    const onPress = (e: PointerEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) close()
-    }
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       e.preventDefault()
-      close()
+      setOpen(false)
       buttonRef.current?.focus()
     }
-    const onScroll = (e: Event) => {
-      if (!cardRef.current?.contains(e.target as Node)) close()
-    }
-    document.addEventListener('pointerdown', onPress)
     document.addEventListener('keydown', onKey)
-    window.addEventListener('scroll', onScroll, true)
-    window.addEventListener('resize', close)
-    return () => {
-      document.removeEventListener('pointerdown', onPress)
-      document.removeEventListener('keydown', onKey)
-      window.removeEventListener('scroll', onScroll, true)
-      window.removeEventListener('resize', close)
-    }
-  }, [open])
+    return () => document.removeEventListener('keydown', onKey)
+  }, [open, setOpen])
 
   const sorted = [...pillars].sort((a, b) => b.weight - a.weight)
   const earned = (pillar: Pillar) =>
     items.reduce((sum, item) => (item.pillar_id === pillar.id ? sum + item.points : sum), 0)
 
   return (
-    <div className="dump-pillars-popover-wrap" ref={rootRef}>
+    <div className="dump-pillars-popover-wrap">
       <button
         ref={buttonRef}
         type="button"
@@ -88,15 +58,23 @@ export function PillarMenu({ pillars, items, onNavigate }: PillarMenuProps) {
         </svg>
       </button>
 
-      {open && (
-        <div
-          ref={cardRef}
-          popover="manual"
+      {menu.shown && (
+        <MenuCard
+          state={menu}
+          buttonRef={buttonRef}
+          side="left"
           className="pillar-menu"
           role="region"
           aria-label={t('Active Focus Pillars')}
+          aria-hidden={!open || undefined}
         >
-          <p className="pillar-menu__lead">{t('The longer the bar, the more its points count')}</p>
+          <button type="button" className="pillar-menu__head" title={t('Close')} onClick={() => setOpen(false)}>
+            <img className="icon" src={iconPillars} alt="" />
+            <span>{many(pillars.length, '{n} Pillar', '{n} Pillars')}</span>
+            <svg viewBox="0 0 10 10" aria-hidden="true">
+              <path d="m2.2 6.6 2.8-2.8 2.8 2.8" />
+            </svg>
+          </button>
           <ul className="pillar-menu__list">
             {sorted.map((pillar, i) => {
               const points = earned(pillar)
@@ -126,7 +104,7 @@ export function PillarMenu({ pillars, items, onNavigate }: PillarMenuProps) {
           <a className="pillar-menu__edit" {...linkTo('/app/settings?section=pillars', onNavigate)}>
             {t('Set up pillars')}
           </a>
-        </div>
+        </MenuCard>
       )}
     </div>
   )

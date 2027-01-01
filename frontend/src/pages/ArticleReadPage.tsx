@@ -14,11 +14,13 @@ import { PillarChip, WorkspaceNav } from '../components/WorkspaceNav'
 import type { FolioUser } from '../lib/authApi'
 import { copyArticle } from '../lib/copyText'
 import { formatDate, formatShortDate, todayIso } from '../lib/dates'
+import { changesSoFar, recall, remember } from '../lib/dayMemory'
 import { confirmDeleteEntry, describeSource } from '../lib/entries'
 import { toastError } from '../lib/feedback'
 import { fetchLogDetail, syncLogToCalendar, updateDailyLog, type DailyLog } from '../lib/folioApi'
 import { entryNumber, many, minutes, num, pts, t } from '../lib/i18n'
 import { linkTo } from '../lib/links'
+import { isOffline } from '../lib/outbox'
 import { isPlain, useShortcut } from '../lib/shortcuts'
 import { amount, changeTone, dayLong, dayShort } from '../lib/score'
 
@@ -55,22 +57,29 @@ export default function ArticleReadPage({
   tab = 'calendar',
   onNavigate,
 }: ArticleReadPageProps) {
-  const [log, setLog] = useState<DailyLog | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [log, setLog] = useState<DailyLog | null>(() => recall(`article-${logId}`) ?? null)
+  const [loading, setLoading] = useState(!log)
   const [error, setError] = useState<string | null>(null)
   const [activeTocId, setActiveTocId] = useState<string>('')
   const [reloadCount, setReloadCount] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
-    setLoading(true)
+    // An article read before is only looked at again.
+    const isKnown = recall(`article-${logId}`) !== undefined
+    const askedAfter = changesSoFar()
+    setLoading(!isKnown)
     setError(null)
     fetchLogDetail(logId, controller.signal)
       .then((data) => {
+        // Something was changed meanwhile, and the page shows it already.
+        if (isKnown && askedAfter !== changesSoFar()) return
         setLog(data)
+        remember(`article-${logId}`, data, askedAfter)
       })
       .catch((err) => {
-        if (!controller.signal.aborted) {
+        // Without a connection the known text stays; an entry that is gone does not.
+        if (!controller.signal.aborted && !(isKnown && isOffline(err))) {
           setError(err instanceof Error ? err.message : t('Entry not found.'))
         }
       })
@@ -230,13 +239,14 @@ export default function ArticleReadPage({
             <ActionMenu
               label={t('More actions for this entry')}
               actions={[
-                { label: t('Copy'), onSelect: () => void copyArticle(log) },
-                { label: t('Copy as Markdown'), onSelect: () => void copyArticle(log, true) },
+                { label: t('Copy'), icon: 'copy', onSelect: () => void copyArticle(log) },
+                { label: t('Copy as Markdown'), icon: 'markdown', onSelect: () => void copyArticle(log, true) },
                 {
                   label: t('Open in Dump'),
+                  icon: 'open',
                   onSelect: () => onNavigate(`/app?date=${log.date}`),
                 },
-                { label: t('Delete entry'), danger: true, onSelect: () => void handleDelete() },
+                { label: t('Delete entry'), icon: 'bin', danger: true, onSelect: () => void handleDelete() },
               ]}
             />
           </div>

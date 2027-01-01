@@ -756,16 +756,49 @@ textarea {
   color: var(--on-ink);
 }
 
-.action-menu__list {
+/* A card that grows out of its button: lib/menuIsland.ts places it, lib/jelly.ts draws its skin. */
+.menu-card {
   position: fixed;
   inset: auto;
   margin: 0;
-  min-width: 168px;
-  padding: 5px;
+  padding: 0;
+  overflow: visible;
   border: 1px solid var(--border-subtle);
-  border-radius: 16px;
+  border-radius: 20px;
   background: var(--bg-surface);
-  box-shadow: var(--shadow-card);
+  box-shadow: 0 1px 3px light-dark(rgba(28, 25, 23, 0.04), rgba(0, 0, 0, 0.3)),
+    0 6px 20px light-dark(rgba(28, 25, 23, 0.07), rgba(0, 0, 0, 0.45));
+  color: var(--ink-primary);
+
+  &.is-morphing {
+    border-color: transparent;
+    background: none;
+    box-shadow: none;
+  }
+
+  &[inert] {
+    pointer-events: none;
+  }
+}
+
+.menu-card__body {
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+@supports (corner-shape: squircle) {
+  .menu-card {
+    corner-shape: squircle;
+    border-radius: 34px;
+  }
+}
+
+.action-menu__list {
+  min-width: 180px;
+
+  & > .menu-card__body {
+    padding: 6px;
+  }
 }
 
 .action-menu__item {
@@ -773,7 +806,7 @@ textarea {
   width: 100%;
   padding: 8px 12px;
   border: 0;
-  border-radius: 11px;
+  border-radius: 14px;
   background: transparent;
   text-align: left;
   font-size: 13.5px;
@@ -788,6 +821,11 @@ textarea {
   outline: none;
 }
 
+/* One row at a time: the pointer wins over the focus. */
+.action-menu__list:has(.action-menu__item:hover) .action-menu__item:focus:not(:hover) {
+  background: none;
+}
+
 .action-menu__item:has(.action-menu__mark, .action-menu__keys) {
   display: flex;
   align-items: center;
@@ -795,9 +833,23 @@ textarea {
 }
 
 .action-menu__mark {
+  flex-shrink: 0;
   width: 18px;
   text-align: center;
   color: var(--ink-muted);
+
+  & svg {
+    display: block;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+}
+
+.action-menu__item.is-danger > .action-menu__mark {
+  color: inherit;
 }
 
 .action-menu__keys {
@@ -1499,18 +1551,6 @@ button.onb-option:active:not(:disabled) {
 }
 
 /* It is let out of the button that opened it, from its nearest corner. */
-@keyframes menu-out-of-button {
-  from {
-    opacity: 0;
-    scale: 0.82;
-    translate: 0 var(--from-y, -8px);
-  }
-
-  30% {
-    opacity: 1;
-  }
-}
-
 @keyframes sign-pop {
   from {
     scale: 0.3;
@@ -1532,19 +1572,11 @@ button.onb-option:active:not(:disabled) {
   }
 }
 
-@keyframes month-name-next {
+@keyframes month-name {
   from {
     opacity: 0;
-    translate: 0 0.5em;
-    filter: blur(3px);
-  }
-}
-
-@keyframes month-name-prev {
-  from {
-    opacity: 0;
-    translate: 0 -0.5em;
-    filter: blur(3px);
+    translate: var(--from-x) 0;
+    filter: blur(10px);
   }
 }
 
@@ -1642,21 +1674,16 @@ button.onb-option:active:not(:disabled) {
     transition: translate 0.24s var(--ease-slide);
   }
 
-  .pillar-menu {
-    transform-origin: 40px var(--origin-y, 0%);
-    animation: menu-out-of-button 0.42s var(--ease-pop);
-  }
-
   .pillar-menu__row {
-    animation: settle 0.3s calc(var(--i) * 35ms + 40ms) var(--ease-out) backwards;
+    animation: settle 0.24s calc(var(--i) * 25ms + 30ms) var(--ease-out) backwards;
   }
 
   .pillar-menu__row::before {
-    animation: pillar-bar-out 0.7s calc(var(--i) * 45ms + 60ms) var(--ease-pop) backwards;
+    animation: pillar-bar-out 0.5s calc(var(--i) * 30ms + 50ms) var(--ease-pop) backwards;
   }
 
   .pillar-menu__sign {
-    animation: sign-pop 0.5s calc(var(--i) * 45ms + 90ms) var(--ease-pop) backwards;
+    animation: sign-pop 0.4s calc(var(--i) * 30ms + 60ms) var(--ease-pop) backwards;
   }
 
   .photo-print {
@@ -1676,66 +1703,22 @@ button.onb-option:active:not(:disabled) {
     animation: skeleton-breathe 1.2s ease-in-out infinite;
   }
 
-  .month-name--next {
-    animation: month-name-next 0.5s 0.08s var(--ease-out) backwards;
+  .month-name {
+    --from-x: 0.7em;
+
+    animation: month-name 0.24s var(--ease-out) backwards;
   }
 
   .month-name--prev {
-    animation: month-name-prev 0.5s 0.08s var(--ease-out) backwards;
+    --from-x: -0.7em;
   }
 
-  /* The rows come one after another while the navigation opens; later ones just change. */
   .nav-island.is-opening .jump-rows > * {
-    animation: settle 0.45s var(--ease-out) backwards;
+    animation: settle 0.18s 0.03s var(--ease-out) backwards;
   }
-
-  .nav-island.is-opening .jump-rows > :nth-child(1) {
-    animation-delay: 118ms;
-  }
-
-  .nav-island.is-opening .jump-rows > :nth-child(2) {
-    animation-delay: 146ms;
-  }
-
-  .nav-island.is-opening .jump-rows > :nth-child(3) {
-    animation-delay: 174ms;
-  }
-
-  .nav-island.is-opening .jump-rows > :nth-child(4) {
-    animation-delay: 202ms;
-  }
-
-  .nav-island.is-opening .jump-rows > :nth-child(5) {
-    animation-delay: 230ms;
-  }
-
-  .nav-island.is-opening .jump-rows > :nth-child(6) {
-    animation-delay: 258ms;
-  }
-
-  .nav-island.is-opening .jump-rows > :nth-child(7) {
-    animation-delay: 286ms;
-  }
-
-  .nav-island.is-opening .jump-rows > :nth-child(8) {
-    animation-delay: 314ms;
-  }
-
-  .nav-island.is-opening .jump-rows > :nth-child(9) {
-    animation-delay: 342ms;
-  }
-
-  .nav-island.is-opening .jump-rows > :nth-child(10) {
-    animation-delay: 370ms;
-  }
-
 
   .dump-pillars-selector__arrow {
     transition: rotate 0.2s var(--ease-out);
-  }
-
-  .action-menu__list {
-    animation: settle 0.16s var(--ease-out);
   }
 
   .folio-check:checked {

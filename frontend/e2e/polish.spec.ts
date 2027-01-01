@@ -272,6 +272,7 @@ test('a question goes on from the answer', async ({ page }) => {
   await expect(page.locator('.log-answer')).toHaveCount(2)
   await expect(page.locator('.log-exchange__question')).toHaveText('And how far')
   await expect(page.getByLabel('Ask further')).toHaveValue('')
+  await expect(page.locator('.log-answer.is-waiting')).toHaveCount(0)
   // The conversation is still there after reading one of its days.
   await page.locator('.archive-entry-title a').first().click()
   await page.locator('.reader-back-btn').click()
@@ -331,7 +332,7 @@ test('an article has links, whole photos, a title to change and a copy', async (
     return page.evaluate(async () => {
       const [item] = await navigator.clipboard.read()
       const read = async (type: string) => (item.types.includes(type) ? (await item.getType(type)).text() : '')
-      return { html: await read('text/html'), plain: await read('text/plain') }
+      return { html: await read('text/html'), plain: (await read('text/plain')).replaceAll('\r\n', '\n') }
     })
   }
   const formatted = await copy('Copy')
@@ -359,7 +360,7 @@ test('a project update is copied, and the project is in the address', async ({ p
   await menu.click()
   await page.getByRole('menuitem', { name: 'Copy as Markdown' }).click()
   await expect(page.getByText('Copied.')).toBeVisible()
-  const text = await page.evaluate(() => navigator.clipboard.readText())
+  const text = await page.evaluate(() => navigator.clipboard.readText().then((text) => text.replaceAll('\r\n', '\n')))
   expect(text).toContain(`# ${update.version_or_tag} · ${update.title}`)
   expect(text).toMatch(/\n- \*\*Added:\*\* /i)
 })
@@ -461,7 +462,94 @@ test('a month turned quickly twice leaves one month', async ({ page, isMobile })
   await page.getByRole('button', { name: 'Previous month' }).click()
   await page.waitForTimeout(200)
   await page.getByRole('button', { name: 'Next month' }).click()
-  await expect(page.locator('[data-leaf]')).toHaveCount(0)
+  await expect(page.locator('[data-leaving]')).toHaveCount(0)
   await expect(page.locator('.cal-weeks-stack')).toHaveCount(1)
   await expect(page.locator('.cal-weeks-stack')).toHaveCSS('clip-path', 'none')
+})
+
+test('a menu grows out of its button, and a dialog goes on from it', async ({ page }) => {
+  await start(page)
+  await page.goto('/app/projects')
+  const button = page.getByRole('button', { name: 'Actions for Folio' })
+  await page.locator('.proj-card', { hasText: 'Folio' }).click()
+  await button.click()
+  const menu = page.getByRole('menu')
+  await expect(menu).toBeVisible()
+  await expect(button).toHaveCSS('opacity', '0')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.menu-card')).toHaveCount(0)
+  await expect(button).toHaveCSS('opacity', '1')
+  await expect(button).toBeFocused()
+
+  await button.click()
+  await page.getByRole('menuitem', { name: 'Share project' }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(page.locator('.menu-card')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(button).toHaveCSS('opacity', '1')
+})
+
+test('the pillars open out of their button', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the button is not in the bar of a phone')
+  await start(page)
+  await page.goto('/app')
+  const button = page.locator('.dump-pillars-popover-wrap > .dump-pillars-selector')
+  await button.click()
+  const card = page.getByRole('region', { name: 'Active Focus Pillars' })
+  await expect(card.getByRole('listitem')).toHaveCount(3)
+  const [from, to] = [(await button.boundingBox())!, (await card.boundingBox())!]
+  expect(Math.abs(from.x - to.x)).toBeLessThan(2)
+  expect(Math.abs(from.y - to.y)).toBeLessThan(2)
+  await card.getByTitle('Close').click()
+  await expect(page.locator('.menu-card')).toHaveCount(0)
+  await expect(button).toHaveCSS('opacity', '1')
+})
+
+test('a month turns at once, and its arrows stay in their place', async ({ page }) => {
+  await start(page)
+  await page.goto('/app/calendar')
+  await expect(page.locator('.cal-cell--high, .cal-mobile-day.cal-cell--high').locator('visible=true').first()).toBeVisible()
+  // From here on the server never answers.
+  await page.route('**/api/calendar/**', () => {})
+  const title = page.locator('h1 .month-name').locator('visible=true')
+  const back = page.getByRole('button', { name: 'Previous month' })
+  const place = await back.boundingBox()
+  for (let turned = 1; turned <= 12; turned++) {
+    const before = await title.textContent()
+    await back.click()
+    await expect(title).not.toHaveText(before!, { timeout: 400 })
+    expect(await back.boundingBox()).toEqual(place)
+  }
+  await expect(page.locator('[data-leaving]')).toHaveCount(0)
+  await expect(page.locator('[data-date]').locator('visible=true').nth(27)).toBeVisible()
+})
+
+test('whoever was here last sees their page before the server answers', async ({ page }) => {
+  await start(page)
+  await page.goto('/app/log')
+  const rows = page.locator('.archive-entry-title')
+  await expect(rows.first()).toBeVisible()
+  await page.route('**/api/auth/me/', () => {})
+  await page.reload()
+  await expect(rows.first()).toBeVisible()
+  // Pages that were open before come back without the server.
+  await page.locator('nav a:visible', { hasText: 'Projects' }).first().click()
+  await expect(page.locator('.proj-devlog-col')).toBeVisible()
+  await page.route('**/api/logs/**', () => {})
+  await page.route('**/api/projects/**', () => {})
+  await page.locator('nav a:visible', { hasText: 'Log' }).first().click()
+  await expect(rows.first()).toBeVisible()
+  await page.locator('nav a:visible', { hasText: 'Projects' }).first().click()
+  await expect(page.locator('.proj-devlog-col')).toBeVisible()
+})
+
+test('a session that has ended leads to the form', async ({ page, context }) => {
+  await start(page)
+  await page.goto('/app/calendar')
+  await expect(page.locator('[data-date]').locator('visible=true').first()).toBeVisible()
+  await context.clearCookies({ name: 'sessionid' })
+  await page.reload()
+  await expect(page.getByLabel('Password', { exact: true })).toBeVisible()
+  await expect(page.locator('[data-date]')).toHaveCount(0)
 })

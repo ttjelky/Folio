@@ -29,7 +29,9 @@ import {
 import { goToGoogle } from '../lib/google'
 import { many, num, pts, t, type Text } from '../lib/i18n'
 import { linkTo } from '../lib/links'
-import { useMonthLeaf } from '../lib/monthLeaf'
+import { blankMonth, monthTitle, startOfMonth } from '../lib/blankMonth'
+import { changesSoFar, recallMonth, rememberMonth } from '../lib/dayMemory'
+import { useMonthGlide } from '../lib/monthGlide'
 import { amount, dayLong, dayShort, weekLong } from '../lib/score'
 
 interface CalendarPageProps {
@@ -156,13 +158,28 @@ function dayFromAddress(): string | null {
   return /^2[01]\d\d-(0[1-9]|1[0-2])-\d\d$/.test(day) ? day : null
 }
 
+/** The day to show of a month: the one chosen before, today, or the latest with an entry. */
+function dayToShow(month: CalendarMonthResponse, chosen: string | null): string | null {
+  const cells = month.weeks.flatMap((w) => w.days)
+  if (chosen && cells.some((c) => c.date === chosen)) return chosen
+  const own = cells.filter((c) => c.in_month)
+  const today = own.find((c) => c.date === month.today)
+  const latest = own.findLast((c) => c.log !== null)
+  return (today?.log ? today : (latest ?? today ?? own[0]))?.date ?? null
+}
+
+interface DayContext {
+  cell: CalendarDayCell | null
+  week: CalendarWeekRow | null
+}
+
 export default function CalendarPage({ user, onNavigate: leaveFor }: CalendarPageProps) {
   const [opened] = useState(dayFromAddress)
   const [year, setYear] = useState(() => Number((opened ?? todayIso()).slice(0, 4)))
   const [month, setMonth] = useState(() => Number((opened ?? todayIso()).slice(5, 7)))
   const [direction, setDirection] = useState<'next' | 'prev'>('next')
-  const [data, setData] = useState<CalendarMonthResponse | null>(null)
-  const [selectedDate, setSelectedDate] = useState<string | null>(opened)
+  const [data, setData] = useState<CalendarMonthResponse | null>(() => recallMonth(user.id, year, month) ?? null)
+  const [selectedDate, setSelectedDate] = useState<string | null>(() => (data ? dayToShow(data, opened) : opened))
   const [loading, setLoading] = useState(true)
   const [allOpen, setAllOpen] = useState(false)
   /** Coming back from an article must show the same month and day again. */
@@ -181,45 +198,46 @@ export default function CalendarPage({ user, onNavigate: leaveFor }: CalendarPag
   const [peek, setPeek] = useState(0)
   const mobileWeeksRef = useRef<HTMLDivElement | null>(null)
   const weeksRef = useRef<HTMLDivElement | null>(null)
-  const leavesRef = useRef<HTMLDivElement | null>(null)
+  const monthsRef = useRef<HTMLDivElement | null>(null)
   const focusSelectedRef = useRef(false)
 
+  const turned = useRef(false)
   useEffect(() => {
     const controller = new AbortController()
+    const { signal } = controller
     setLoading(true)
-    fetchCalendarMonth(year, month, controller.signal)
-      .then((res) => {
+    const load = async (y: number, m: number) => {
+      const before = changesSoFar()
+      const res = await fetchCalendarMonth(y, m, signal)
+      if (before === changesSoFar()) rememberMonth(user.id, res)
+      return res
+    }
+    const start = async () => {
+      try {
+        const res = await load(year, month)
         setData(res)
         setLoadError(null)
-        const allCells = res.weeks.flatMap((w) => w.days)
-        const todayCell = allCells.find((c) => c.date === res.today && c.in_month)
-        const latestLogged = [...allCells]
-          .reverse()
-          .find((c) => c.in_month && c.log !== null)
-        const firstInMonth = allCells.find((c) => c.in_month)
-        setSelectedDate((prev) => {
-          if (prev && allCells.some((c) => c.date === prev)) return prev
-          return (
-            (todayCell?.log ? todayCell.date : null) ??
-            latestLogged?.date ??
-            todayCell?.date ??
-            firstInMonth?.date ??
-            null
-          )
-        })
-      })
-      .catch((err) => {
-        if (!controller.signal.aborted) {
-          setLoadError(err instanceof Error ? err.message : t('Please try again.'))
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) {
-          setLoading(false)
-        }
-      })
-    return () => controller.abort()
-  }, [year, month, reloadCount])
+        setSelectedDate((prev) => dayToShow(res, prev))
+      } catch (err) {
+        if (!signal.aborted) setLoadError(err instanceof Error ? err.message : t('Please try again.'))
+        return
+      } finally {
+        if (!signal.aborted) setLoading(false)
+      }
+      // The months on both sides, one after another: they are the likeliest to be turned to.
+      const first = startOfMonth(year, month)
+      for (const day of [shiftIso(first, -1), shiftIso(first, 31)]) {
+        const [y, m] = [Number(day.slice(0, 4)), Number(day.slice(5, 7))]
+        if (!recallMonth(user.id, y, m)) await load(y, m)
+      }
+    }
+    // Months passed by on the way to another one are not asked for.
+    const timer = window.setTimeout(() => void start().catch(() => {}), turned.current ? 120 : 0)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [year, month, reloadCount, user.id])
 
   // Arrow keys move the selection; the focus has to follow it, also into another month.
   useEffect(() => {
@@ -248,17 +266,15 @@ export default function CalendarPage({ user, onNavigate: leaveFor }: CalendarPag
     scroller.scrollBy({ top: shift, behavior: calm ? 'auto' : 'smooth' })
   }, [sheet, peek, selectedDate])
 
-  const selectedContext = useMemo((): {
-    cell: CalendarDayCell | null
-    week: CalendarWeekRow | null
-  } => {
-    if (!data || !selectedDate) return { cell: null, week: null }
-    for (const wk of data.weeks) {
-      const found = wk.days.find((d) => d.date === selectedDate)
-      if (found) return { cell: found, week: wk }
-    }
-    return { cell: null, week: null }
+  const found = useMemo((): DayContext => {
+    const week = data?.weeks.find((w) => w.days.some((d) => d.date === selectedDate))
+    if (!week || data?.isBlank) return { cell: null, week: null }
+    return { cell: week.days.find((d) => d.date === selectedDate) ?? null, week }
   }, [data, selectedDate])
+  // The panel keeps its last day until the month that was turned to is here.
+  const [lastFound, setLastFound] = useState(found)
+  if (found.cell && found !== lastFound) setLastFound(found)
+  const selectedContext = data?.isBlank && !selectedDate ? lastFound : found
 
   const showMonth = (iso: string, select: string | null) => {
     const nextYear = Number(iso.slice(0, 4))
@@ -267,19 +283,27 @@ export default function CalendarPage({ user, onNavigate: leaveFor }: CalendarPag
       setDirection(nextYear * 12 + nextMonth > year * 12 + month ? 'next' : 'prev')
       setYear(nextYear)
       setMonth(nextMonth)
+      // At once, from memory or with the dates alone; the server's answer fills it in.
+      const known = recallMonth(user.id, nextYear, nextMonth)
+      setData(known ?? blankMonth(nextYear, nextMonth))
+      setLoadError(null)
+      turned.current = true
+      if (known && !select) return setSelectedDate(dayToShow(known, null))
     }
     setSelectedDate(select)
   }
 
-  const monthStart = `${year}-${String(month).padStart(2, '0')}-01`
+  const monthStart = startOfMonth(year, month)
+  const title = monthTitle(year, month)
   const goPrevMonth = () => showMonth(shiftIso(monthStart, -1), null)
   const goNextMonth = () => showMonth(shiftIso(monthStart, 31), null)
   const goToday = () => showMonth(todayIso(), todayIso())
 
   const step = direction === 'next' ? 1 : -1
-  useMonthLeaf(leavesRef, { shown: loadError ?? data, step })
-  useMonthLeaf(mobileWeeksRef, {
+  useMonthGlide(monthsRef, { shown: loadError ?? data, ready: Boolean(data) && !loadError, step })
+  useMonthGlide(mobileWeeksRef, {
     shown: loadError ?? data,
+    ready: Boolean(data) && !loadError,
     step,
     onTurn: (to) => turnMobileMonth(to > 0 ? goNextMonth : goPrevMonth),
   })
@@ -374,9 +398,13 @@ export default function CalendarPage({ user, onNavigate: leaveFor }: CalendarPag
       <div className="cal-header-bar" data-node-id="21:108">
         <div className="cal-month-switcher" data-node-id="21:109">
           <h1 className="cal-month-title" data-node-id="21:110">
-            <span key={data?.month_name} className={`month-name month-name--${direction}`}>
-              {data?.month_name ?? t('Calendar')}
+            <span key={title} className={`month-name month-name--${direction}`}>
+              {title}
             </span>
+            {/* As wide as the longest month, so that the arrows never move. */}
+            {Array.from({ length: 12 }, (_, i) => (
+              <span key={i} className="cal-month-title__room" data-month={monthTitle(year, i + 1)} aria-hidden="true" />
+            ))}
           </h1>
 
           <div className="cal-month-arrows" data-node-id="21:111">
@@ -449,10 +477,10 @@ export default function CalendarPage({ user, onNavigate: leaveFor }: CalendarPag
       <div className="cal-mobile-header" data-node-id="23:92">
         <div className="cal-mobile-header__left">
           <h1 className="cal-mobile-title">
-            <span key={data?.month_name} className={`month-name month-name--${direction}`}>
-              {data?.month_name.replace(/ \d+$/, '') ?? t('Calendar')}
+            <span key={title} className={`month-name month-name--${direction}`}>
+              {title.replace(/ \d+$/, '')}
             </span>
-            {data && <span className="cal-mobile-title__year"> {data.month_name.match(/\d+$/)}</span>}
+            <span className="cal-mobile-title__year"> {year}</span>
           </h1>
           <div className="cal-mobile-sync">
             <span>
@@ -514,11 +542,11 @@ export default function CalendarPage({ user, onNavigate: leaveFor }: CalendarPag
                   <div className="cal-weekday-cell cal-weekday-cell--avg">{t('WEEK AVG')}</div>
                 </div>
 
-                <div ref={leavesRef} className="cal-leaves">
+                <div ref={monthsRef} className="cal-months">
                   <div
                     key={`${data.year}-${data.month}`}
                     ref={weeksRef}
-                    className={`cal-weeks-stack ${loading ? 'is-refreshing' : ''}`}
+                    className="cal-weeks-stack"
                     onKeyDown={handleGridKeyDown}
                   >
                     {data.weeks.map((wk) => (

@@ -91,11 +91,13 @@ test('notes written offline are sent once, when the connection is back', async (
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.includes('outbox')))).toEqual([])
 })
 
-test('done items and a photo go into a project update that can be shared', async ({ page, browser }) => {
+test('done items and a photo go into a project update that can be shared', async ({ page, browser, isMobile }) => {
   await start(page)
   await page.goto('/app/projects')
   await page.locator('.proj-card', { hasText: 'Folio' }).click()
-  await page.getByRole('button', { name: /done items? from your days/ }).click()
+  // A phone has one row of buttons, and a menu with the rest of them.
+  if (isMobile) await page.getByRole('button', { name: 'More for this update' }).click()
+  await page.getByRole(isMobile ? 'menuitem' : 'button', { name: /done items? from your days/ }).click()
   await expect(page.locator('#proj-ai-dump-input')).toHaveValue(/^- /)
   await page.locator('.proj-composer-card input[type=file]').setInputFiles('public/icon-192.png')
   await expect(page.locator('.proj-composer-card .photo-print img')).toHaveCount(1)
@@ -650,7 +652,7 @@ test('publishing plays in the sheet, and a failure gives the notes back', async 
   await expect(notes).toHaveValue('')
 })
 
-test('a long update is folded, and commits come one at a time', async ({ page }) => {
+test('a long update is folded, and commits come one at a time', async ({ page, isMobile }) => {
   await start(page)
   const long = Array.from({ length: 16 }, (_, n) => `- ADDED: Change number ${n + 1}`).join('\n')
   await page.evaluate(async (content) => {
@@ -690,9 +692,13 @@ test('a long update is folded, and commits come one at a time', async ({ page })
   await expect(card.locator('[style]:not([style=""])')).toHaveCount(0)
 
   const notes = page.locator('#proj-ai-dump-input')
-  await page.getByRole('button', { name: '+ Last commit' }).click()
+  const more = page.getByRole('button', { name: 'More for this update' })
+  const role = isMobile ? 'menuitem' : 'button'
+  if (isMobile) await more.click()
+  await page.getByRole(role, { name: 'Last commit' }).click()
   await expect(notes).toHaveValue('- Newest change\nWhy it was made')
-  await page.getByRole('button', { name: 'Choose a commit' }).click()
+  if (isMobile) await more.click()
+  await page.getByRole(role, { name: 'Choose a commit' }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByRole('button', { name: /Newest change/ })).toBeDisabled()
   await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeInViewport()

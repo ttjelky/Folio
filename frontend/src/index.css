@@ -1444,39 +1444,61 @@ dialog::backdrop {
 
 /* The pillars as in Settings, only small: the length of a bar is its weight. */
 .pillar-menu {
-  position: fixed;
-  inset: auto;
-  margin: 0;
-  width: min(330px, calc(100vw - 16px));
-  padding: 14px 10px 8px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 24px;
-  background: var(--bg-surface);
-  box-shadow: 0 2px 6px light-dark(rgba(28, 25, 23, 0.05), rgba(0, 0, 0, 0.3)),
-    0 16px 40px light-dark(rgba(28, 25, 23, 0.12), rgba(0, 0, 0, 0.45));
-  color: var(--ink-primary);
-  overflow-y: auto;
-  scrollbar-width: thin;
+  width: min(320px, calc(100vw - 16px));
 
-  &[data-side='above'] {
-    --origin-y: 100%;
-    --from-y: 8px;
+  & > .menu-card__body {
+    display: flex;
+    flex-direction: column;
+    padding: 8px;
+  }
+
+  /* What was the button stays next to the corner the card grows from. */
+  &[data-side='above'] > .menu-card__body {
+    flex-direction: column-reverse;
   }
 }
 
-.pillar-menu__lead {
-  margin: 0;
-  padding: 0 8px 10px;
-  font-size: 12.5px;
-  line-height: 1.4;
-  color: var(--ink-muted);
+.pillar-menu__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  height: 38px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink-primary);
+  transition: background-color 0.15s ease;
+
+  &:hover {
+    background: var(--bg-subtle);
+  }
+
+  & img {
+    width: 16px;
+    height: 16px;
+  }
+
+  & svg {
+    width: 10px;
+    height: 10px;
+    margin-left: auto;
+    fill: none;
+    stroke: var(--ink-muted);
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
 }
 
 .pillar-menu__list {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  margin: 0;
+  margin: 4px 0;
   padding: 0;
   list-style: none;
 }
@@ -1545,7 +1567,6 @@ dialog::backdrop {
 
 .pillar-menu__edit {
   display: block;
-  margin-top: 8px;
   padding: 9px 8px;
   border-radius: 14px;
   font-size: 13.5px;
@@ -2277,6 +2298,24 @@ dialog::backdrop {
   color: var(--ink-primary);
 }
 
+.cal-month-title {
+  display: grid;
+  white-space: nowrap;
+
+  & > * {
+    grid-area: 1 / 1;
+    justify-self: start;
+  }
+}
+
+.cal-month-title__room {
+  visibility: hidden;
+
+  &::before {
+    content: attr(data-month);
+  }
+}
+
 .cal-month-arrows {
   display: flex;
   align-items: center;
@@ -2388,7 +2427,7 @@ dialog::backdrop {
   text-align: center;
 }
 
-.cal-leaves {
+.cal-months {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -2405,13 +2444,8 @@ dialog::backdrop {
   flex: 1 1 0;
 }
 
-/* A month turned over like the leaf of a notebook: lib/monthLeaf.ts. */
-.cal-leaves,
-.cal-mobile-scroll {
-  --leaf-paper: var(--bg-canvas);
-}
-
-:is(.cal-weeks-stack, .cal-mobile-weeks)[data-leaf] {
+/* The month that drifts away: lib/monthGlide.ts. */
+:is(.cal-weeks-stack, .cal-mobile-weeks)[data-leaving] {
   position: absolute;
   top: 0;
   left: 0;
@@ -2419,82 +2453,13 @@ dialog::backdrop {
   pointer-events: none;
 }
 
-.cal-weeks-stack[data-leaf] {
+.cal-weeks-stack[data-leaving] {
   height: 100%;
 }
 
-.is-blank * {
-  color: transparent !important;
-}
-
-.is-blank :is(.cal-cell, .cal-mobile-day) {
-  background: var(--bg-surface);
-}
-
-.month-leaf {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 3;
-  width: 100%;
-  height: 100%;
-  /* The leaf goes over the left edge of the page, and never over the names of the days. */
-  clip-path: inset(0 -60px 0 0);
-  pointer-events: none;
-}
-
-.month-leaf > svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-
-.month-leaf__imprint {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  min-height: 100%;
-  transform-origin: 0 0;
-  opacity: 0.16;
-  filter: grayscale(0.5);
-}
-
-/* The name of the month rolls the way its leaf goes. */
+/* The name comes from the same side as its month. */
 .month-name {
   display: inline-block;
-}
-
-.month-leaf__shade stop {
-  stop-color: light-dark(rgba(28, 25, 23, 0.17), rgba(0, 0, 0, 0.5));
-  stop-opacity: var(--lift, 0);
-}
-
-.month-leaf__shade stop + stop {
-  stop-opacity: 0;
-}
-
-/* The edge of the sheet catches the light. */
-.month-leaf > svg polygon:last-of-type {
-  stroke: light-dark(rgba(28, 25, 23, 0.07), rgba(255, 255, 255, 0.09));
-  stroke-width: 1;
-}
-
-/* The back of the leaf: round where it bends, then plain paper. */
-.month-leaf__back {
-  & stop {
-    stop-color: light-dark(#f7f4ec, #2f2a26);
-  }
-
-  & stop:nth-child(1) {
-    stop-color: light-dark(#d9d3c6, #1b1815);
-  }
-
-  & stop:nth-child(2) {
-    stop-color: light-dark(#ffffff, #453f39);
-  }
 }
 
 .cal-week-row {
@@ -4096,137 +4061,111 @@ dialog::backdrop {
 .log-feed-list {
   display: flex;
   flex-direction: column;
-  gap: 14px;
 }
 
+/* A day of the archive: when, what, and how much. The rest is told by the article. */
 .archive-row-card {
-  padding: 18px 24px 18px 20px;
-  border-radius: var(--radius-card);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-card);
-  display: flex;
+  position: relative;
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr) auto 36px;
   align-items: center;
-  gap: 22px;
+  column-gap: 24px;
+  padding: 20px 16px 20px 20px;
+  border-radius: 24px;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  transition: background-color 0.15s ease;
 }
 
-.archive-row-card:hover {
-  background: var(--card-hover);
-  border-color: var(--border-strong);
-}
-
-.archive-score-box {
-  width: 104px;
-  height: 92px;
-  padding: 12px 10px;
-  border-radius: var(--radius-md);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.archive-score-box--above {
-  background: var(--accent-growth-bg);
-}
-
-.archive-score-box--neutral {
+.archive-row-card:is(:hover, :focus-within, :has(.menu-card)) {
   background: var(--bg-subtle);
 }
 
-.archive-score-box__date {
-  font-family: var(--font-mono);
-  font-weight: 500;
-  font-size: 12px;
+/* A hairline between two days; it gives way to the rounded ground of the one under the pointer. */
+.archive-row-card + .archive-row-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 20px auto;
+  height: 1px;
+  background: var(--border-subtle);
+  transition: opacity 0.15s ease;
+}
+
+.archive-row-card:is(:hover, :focus-within, :has(.menu-card))::before,
+.archive-row-card:is(:hover, :focus-within, :has(.menu-card)) + .archive-row-card::before {
+  opacity: 0;
+}
+
+.archive-entry-date,
+.archive-entry-score {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+  line-height: 1.35;
   color: var(--ink-secondary);
 }
 
-.archive-score-box__pts {
-  font-family: var(--font-mono);
-  font-weight: 700;
-  font-size: 14px;
+.archive-entry-date b,
+.archive-entry-score b {
+  font-size: 15px;
+  font-weight: 600;
   color: var(--ink-primary);
 }
 
-.archive-score-box--above .archive-score-box__pts {
+.archive-entry-score {
+  align-items: flex-end;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.archive-entry-score .is-above {
   color: var(--accent-growth-text);
 }
 
-.archive-score-box__pace {
-  font-family: var(--font-mono);
-  text-align: center;
-  font-size: 12px;
-  color: var(--ink-secondary);
-}
-
 .archive-entry-body {
-  flex: 1 1 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-}
-
-.archive-entry-eyebrow {
-  font-family: var(--font-mono);
-  font-weight: 500;
-  font-size: 12px;
-  letter-spacing: 0.48px;
-  color: var(--ink-secondary);
+  gap: 4px;
 }
 
 .archive-entry-title {
   margin: 0;
   font-family: var(--font-serif);
   font-weight: 600;
-  font-size: 22px;
+  font-size: 21px;
+  line-height: 1.25;
   color: var(--ink-primary);
 }
 
 .archive-entry-excerpt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  max-width: 72ch;
   margin: 0;
-  font-size: 13.5px;
-  line-height: 1.48;
+  font-size: 14px;
+  line-height: 1.5;
   color: var(--ink-secondary);
 }
 
-.archive-entry-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-top: 2px;
-  flex-wrap: wrap;
+.archive-row-card > .action-menu {
+  justify-self: end;
 }
 
-.archive-entry-counts {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--ink-secondary);
-}
+/* With a pointer the menu waits for it; a finger always sees it. */
+@media (hover: hover) {
+  .archive-row-card > .action-menu {
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
 
-.archive-read-btn {
-  padding: 10px 16px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border-strong);
-  background: var(--bg-canvas);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 600;
-  font-size: 13px;
-  color: var(--ink-primary);
-  white-space: nowrap;
-  flex-shrink: 0;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
-}
-
-.archive-read-btn:hover {
-  background: var(--bg-subtle);
-  border-color: var(--ink-secondary);
+  .archive-row-card:is(:hover, :focus-within, :has(.menu-card)) > .action-menu {
+    opacity: 1;
+  }
 }
 
 /* ==========================================================================
@@ -4315,15 +4254,16 @@ dialog::backdrop {
   filter: grayscale(1);
 }
 
-:root[data-theme='dark'] :is(.reader-score-pill.is-neutral, .ed-status.is-dirty) img {
+:root[data-theme='dark'] .reader-score-pill.is-neutral img {
   filter: grayscale(1) invert(1);
 }
 
 /* The workspace nav stays where it is on every page; the controls of the article, or of its editor,
-   stand on both sides of it as two light capsules of the same height, so the three read as one bar. */
+   stand on both sides of it as separate buttons of one height, with nothing under them. */
 .reader-page {
   --bar-top: 22px;
   --bar-height: 53px;
+  --bar-control: 44px;
 }
 
 .reader-page > .ws-top-nav-wrap {
@@ -4342,30 +4282,28 @@ dialog::backdrop {
 
 .reader-topbar__left,
 .reader-topbar__right {
-  height: var(--bar-height);
-  padding: 0 8px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-pill);
+  gap: 8px;
   pointer-events: auto;
-}
-
-.reader-topbar__left:has(.reader-breadcrumb) {
-  padding-right: 20px;
 }
 
 .reader-topbar
   :is(.reader-back-btn, .reader-edit-btn, .reader-score-pill, .ed-save-btn) {
-  height: 35px;
-  padding-block: 0;
-  border-color: transparent;
+  height: var(--bar-control);
+  padding: 0 18px;
+  font-size: 14px;
   white-space: nowrap;
 }
 
 .reader-topbar .action-menu__trigger {
-  width: 35px;
-  height: 35px;
+  width: var(--bar-control);
+  height: var(--bar-control);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+}
+
+.reader-topbar .action-menu__trigger:hover {
+  background: var(--bg-subtle);
 }
 
 @media (max-height: 840px) {
@@ -4382,10 +4320,6 @@ dialog::backdrop {
 
   .reader-score-pill__delta {
     display: none;
-  }
-
-  .reader-topbar__left:has(.reader-breadcrumb) {
-    padding-right: 8px;
   }
 }
 
@@ -4429,11 +4363,6 @@ dialog::backdrop {
     --bar-height: 47px;
     gap: 20px;
     padding-bottom: 104px;
-  }
-
-  .reader-topbar__left,
-  .reader-topbar__right {
-    padding: 0 5px;
   }
 }
 
@@ -5462,28 +5391,6 @@ button.settings-row:hover {
     width: 100%;
   }
 
-  .archive-row-card {
-    flex-wrap: wrap;
-    gap: 14px;
-    padding: 18px 20px 14px;
-  }
-
-  .archive-entry-body {
-    flex-basis: 100%;
-  }
-
-  .archive-row-card > .action-menu {
-    margin-left: auto;
-  }
-
-  .archive-score-box {
-    width: 100%;
-    height: auto;
-    flex-direction: row;
-    justify-content: space-between;
-    padding: 10px 14px;
-  }
-
   .reader-photo-split {
     grid-template-columns: 1fr;
   }
@@ -6102,7 +6009,7 @@ button.settings-row:hover {
 
   .cal-grid-card,
   .cal-inspector-card,
-  .cal-leaves,
+  .cal-months,
   .cal-weeks-stack {
     min-height: 0;
   }
@@ -6296,13 +6203,13 @@ button.settings-row:hover {
 
   /* The weeks share the whole screen, and scroll only when the sheet covers some of them. */
   .cal-mobile-scroll {
-    /* Aside a finger turns the month (lib/monthLeaf.ts). */
+    /* Aside a finger turns the month (lib/monthGlide.ts). */
     position: relative;
     touch-action: pan-y;
     flex: 1 1 0;
     min-height: 0;
     container-type: size;
-    overflow-y: auto;
+    overflow: hidden auto;
     overscroll-behavior: contain;
     scrollbar-width: none;
   }
@@ -7454,10 +7361,10 @@ a.parsed-action-pill {
   -webkit-backdrop-filter: blur(8px);
   box-shadow: 0 8px 12px light-dark(rgba(28, 25, 23, 0.18), rgba(0, 0, 0, 0.4));
   /* As long as it is large, the page does not shine through; only the small bar is glass. */
-  transition: background-color 0.16s 0.2s ease, box-shadow 0.25s ease;
+  transition: background-color 0.1s 0.1s ease, box-shadow 0.15s ease;
 
   &.is-open {
-    transition: background-color 0.1s ease, box-shadow 0.25s ease;
+    transition: background-color 0.08s ease, box-shadow 0.15s ease;
     background: light-dark(#1f1c1a, #292522);
     box-shadow: 0 16px 44px light-dark(rgba(28, 25, 23, 0.26), rgba(0, 0, 0, 0.55));
   }

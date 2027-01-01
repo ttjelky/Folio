@@ -1272,6 +1272,7 @@ function DumpDayPage({
                     actions={[
                       {
                         label: t('Delete entry'),
+                        icon: 'bin',
                         danger: true,
                         onSelect: () => void handleDeleteEntry(),
                       },
@@ -1391,9 +1392,10 @@ function DumpDayPage({
                           <ActionMenu
                             label={t('Actions for {name}', { name: item.title })}
                             actions={[
-                              { label: t('Edit item'), onSelect: () => openItemDialog(item) },
+                              { label: t('Edit item'), icon: 'pen', onSelect: () => openItemDialog(item) },
                               {
                                 label: t('Remove'),
+                                icon: 'bin',
                                 danger: true,
                                 onSelect: () => void handleDeleteItem(item),
                               },

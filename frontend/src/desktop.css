@@ -16,6 +16,10 @@
     display: none;
   }
 
+  .desktop-hide {
+    display: none;
+  }
+
   /* A pillar is its sign, name and colour; only the ones to press keep a fill. */
   .ws-pillar-chip:not(.ws-pillar-chip--interactive) {
     padding: 0;
@@ -26,7 +30,6 @@
     column-gap: 16px;
   }
 
-  .archive-entry-meta,
   .reader-accomplished-row__right {
     column-gap: 12px;
   }
@@ -152,41 +155,6 @@
     background: var(--accent-growth-ink);
   }
 
-  .log-feed-list {
-    gap: 0;
-  }
-
-  .archive-row-card {
-    padding: 18px 8px;
-    border: 0;
-    border-radius: 0;
-    background: none;
-    box-shadow: none;
-  }
-
-  .archive-row-card + .archive-row-card {
-    border-top: 1px solid var(--border-subtle);
-  }
-
-  .archive-row-card:hover {
-    background: var(--bg-subtle);
-  }
-
-  /* The whole row opens the article, so an arrow is enough. */
-  .archive-read-btn {
-    padding: 0;
-    border: 0;
-  }
-
-  .archive-read-btn,
-  .archive-read-btn:hover {
-    background: none;
-  }
-
-  .archive-read-btn > span:first-child {
-    display: none;
-  }
-
   /* ---------- Article ---------- */
 
   .reader-accomplished-card {
@@ -296,10 +264,6 @@ html[lang='uk'] {
     font-size: 11.5px;
     letter-spacing: -0.01em;
     hyphens: auto;
-  }
-
-  .archive-score-box {
-    width: 116px;
   }
 }
 

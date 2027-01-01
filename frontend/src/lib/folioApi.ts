@@ -180,6 +180,8 @@ export interface CalendarMonthResponse {
   month_name: string
   today: string
   weeks: CalendarWeekRow[]
+  /** Only the dates so far (lib/blankMonth.ts): the server has not answered yet. */
+  isBlank?: boolean
 }
 
 export interface LogsArchiveResponse extends ArchivePage {

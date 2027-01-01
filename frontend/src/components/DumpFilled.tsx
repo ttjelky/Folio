@@ -76,8 +76,8 @@ function DoneRow({ item, onToggle, onEdit, onRemove }: DoneRowProps) {
       <ActionMenu
         label={t('Actions for {name}', { name: item.title })}
         actions={[
-          { label: t('Edit item'), onSelect: () => onEdit(item) },
-          { label: t('Remove'), danger: true, onSelect: () => onRemove(item) },
+          { label: t('Edit item'), icon: 'pen', onSelect: () => onEdit(item) },
+          { label: t('Remove'), icon: 'bin', danger: true, onSelect: () => onRemove(item) },
         ]}
       />
     </li>
