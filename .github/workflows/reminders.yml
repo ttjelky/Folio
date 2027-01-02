@@ -1,0 +1,32 @@
+name: Reminders
+
+# Render does not wake a sleeping site for cron-job.org, so the evening reminders are asked for from here.
+# The second time is for a late or failed first one; nobody is reminded twice a day.
+on:
+  schedule:
+    - cron: '37 20 * * *'
+      timezone: Europe/Kyiv
+    - cron: '37 21 * * *'
+      timezone: Europe/Kyiv
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency: reminders
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      URL: https://folio-7jkz.onrender.com/api/reminders/
+    steps:
+      - name: Wake the site and send what is due
+        run: |
+          # While the site wakes, Render answers with a page of its own, so only Folio's answer counts.
+          for _ in $(seq 20); do
+            if curl -sS --max-time 60 "$URL" | grep -q '"status":"ok"'; then exit 0; fi
+            sleep "${PAUSE:-10}"
+          done
+          echo "::error::Folio did not answer."
+          exit 1
