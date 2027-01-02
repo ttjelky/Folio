@@ -1,12 +1,11 @@
 name: Reminders
 
 # Render does not wake a sleeping site for cron-job.org, so the evening reminders are asked for from here.
-# The second time is for a late or failed first one; nobody is reminded twice a day.
+# GitHub can start a schedule hours late, so it is started early, several times, and waits for the evening itself.
+# Nobody is reminded twice a day.
 on:
   schedule:
-    - cron: '37 20 * * *'
-      timezone: Europe/Kyiv
-    - cron: '37 21 * * *'
+    - cron: '7 14,16,18,20 * * *'
       timezone: Europe/Kyiv
   workflow_dispatch:
 
@@ -17,16 +16,28 @@ concurrency: reminders
 jobs:
   send:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 355
     env:
+      TZ: Europe/Kyiv
       URL: https://folio-7jkz.onrender.com/api/reminders/
+      BY_HAND: ${{ github.event_name == 'workflow_dispatch' }}
     steps:
-      - name: Wake the site and send what is due
+      - name: Wait for the evening, wake the site and send what is due
         run: |
           # While the site wakes, Render answers with a page of its own, so only Folio's answer counts.
-          for _ in $(seq 20); do
-            if curl -sS --max-time 60 "$URL" | grep -q '"status":"ok"'; then exit 0; fi
-            sleep "${PAUSE:-10}"
+          ask() {
+            for _ in $(seq 20); do
+              if curl -sS --max-time 60 "$URL" | grep -q '"status":"ok"'; then return; fi
+              sleep 10
+            done
+            echo "::error::Folio did not answer."
+            exit 1
+          }
+          if [ "$BY_HAND" = true ]; then ask; exit; fi
+          for at in 20:37 21:37; do
+            left=$(( $(date -d "$at" +%s) - $(date +%s) ))
+            # A job may last six hours; a later start of this workflow takes the evening.
+            if [ "$left" -gt 16800 ]; then echo "Too early."; exit; fi
+            if [ "$left" -gt 0 ]; then sleep "$left"; fi
+            ask
           done
-          echo "::error::Folio did not answer."
-          exit 1

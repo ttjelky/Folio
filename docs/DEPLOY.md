@@ -14,7 +14,8 @@ deleted after a month, so it is not used.
 3. **Copy the key.** In the service, under *Environment*, save `FIELD_ENCRYPTION_KEYS` somewhere else: without it the saved
    AI keys and Google tokens are lost.
 4. **Timer.** GitHub opens `https://<address>/api/reminders/` every evening (`.github/workflows/reminders.yml`): write your
-   address and times there. It wakes the site and sends the reminders that are due. cron-job.org cannot do it: Render does
+   address and times there. It starts hours earlier and waits, because GitHub can be late with a schedule. It wakes the site
+   and sends the reminders that are due. cron-job.org cannot do it: Render does
    not wake a sleeping site for it.
 5. **Backups.** Neon can go back only 6 hours, so GitHub makes a copy every night (`.github/workflows/backup.yml`) and
    keeps each for 30 days. In the repository open *Settings → Secrets and variables → Actions* and add two secrets:
